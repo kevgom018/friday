@@ -70,7 +70,7 @@ def displayInfo():
 # **This function is the one that will later be used to analyze task complexities, where the AI action happens**
 # TODO: Research the parameters and read documentation for the API
 def testSummarizer():
-    file = open("APIToken.txt", "r")
+    file = open("api_token.txt", "r")
     token = file.readline()
     inference = InferenceClient(token = token)
     classifier = pipeline("text-classification", model = "roberta-large-mnli")
