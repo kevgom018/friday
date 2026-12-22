@@ -1,0 +1,82 @@
+= Project Friday: AI OS Automation Layer
+:toc: left
+:sectnums:
+:author: Kevin Gomez
+:revdate: 2026-10-29
+
+== Introduction
+Project Friday is a cross-platform, voice-first "middleware" agent designed to sit between the user and the operating system. The goal is to automate life through natural language, transforming a computer from a tool you operate into an assistant that executes for you.
+
+== Core Philosophy
+* *Model Agnostic:* No lock-in. Support for local (Ollama) and cloud (Anthropic, OpenAI) providers.
+* *Extensible:* A plugin-based architecture allowing users to add "Skills" for any OS task.
+* *Privacy-First:* Ability to run the entire stack (STT -> LLM -> DB -> TTS) locally.
+* *Agentic:* Friday should not just respond, but reason, execute, and report status.
+
+== System Architecture
+
+=== 1. The Brain (Orchestration Layer)
+The central engine that handles the loop: `Listen` -> `Understand` -> `Plan` -> `Execute` -> `Speak`. Note that this loop may run more than once for any given task. For example, Friday might be tasked with setting an event in the calendar on to a spot that is already occupied by something else. Instead of overwriting the previous activity, or cancelling the add to calendar operation, Friday would ask the user how to proceed, coming up with options either given by the developers for very common situations, or derived by other reasoning models.
+
+[cols="1,3"]
+|===
+| Component | Description
+
+| *Model Gateway* | Unified API to switch between Ollama, Claude, and GPT. Handles API keys and prompt templates.
+| *Tool Registry* | A library of available "Skills" (Python functions) that the LLM can invoke.
+| *Reasoning Loop* | An agentic loop that handles error recovery (e.g., "I couldn't find that file, should I search the cloud?").
+|===
+
+=== 2. Sensory Layer (I/O)
+[cols="1,3"]
+|===
+| Component | Description
+
+| *STT (Speech-to-Text)* | Implementation via OpenAI Whisper (Local/Cloud).
+| *TTS (Text-to-Speech)* | Configurable voices via ElevenLabs (Cloud) or Piper/Coqui (Local).
+| *Wake Word* | A lightweight listener to trigger the agent without manual input.
+|===
+
+=== 3. Memory & State
+The system requires two types of memory to function effectively.
+
+==== A. Long-term Memory (RAG)
+* *Purpose:* Remembering user preferences, past facts, and habits.
+* *Implementation:* Vector Database.
+* *Configurability:* Support for local (ChromaDB, LanceDB) or cloud (Pinecone, Weaviate).
+
+==== B. Interaction History (Audit Log)
+* *Purpose:* A record of requests, chat history, and action logs for the GUI.
+* *Implementation:* Relational Database.
+* *Configurability:* Support for local (PostgreSQL) or cloud (Supabase/Managed Postgres).
+
+=== 4. The Hands (OS Automation)
+To maintain cross-platform compatibility (Mac, Linux, Windows), Friday uses an abstraction layer.
+
+[source,python]
+----
+# Conceptual Skill Interface
+class BaseSkill:
+    def execute(self, **kwargs):
+        pass
+
+class CalendarSkill(BaseSkill):
+    def execute(self, event_name, time):
+        # OS-specific logic handled via internal wrapper
+        return OSWrapper.set_calendar(event_name, time)
+----
+
+== User Customization
+To ensure the product is "neat" and personal, the following must be configurable via the GUI: 
+
+* *Identity:* Friday's name, personality traits, and "tone" of voice.
+* *Voice:* Selection of TTS providers and specific voice IDs.
+* *Intelligence:* Selection of the active LLM and temperature settings.
+* *Infrastructure:* Toggling between Local vs. Cloud for the LLM, Vector DB, and SQL DB.
+
+== Hardware Target (Current)
+* *Machine:* MacBook Pro M4 (16GB RAM).
+* *Optimization Strategy:*
+** Use `whisper.cpp` for local STT.
+** Use Ollama for local LLM (8B parameter models).
+** Offload complex reasoning to Cloud APIs when local quality is insufficient.
