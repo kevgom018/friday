@@ -1,1 +1,4 @@
+/target
 api_token.txt
+*.sock
+.DS_Store

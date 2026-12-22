@@ -1,0 +1,46 @@
+# Friday configuration.
+# `friday config init` copies this file to your config folder; `friday config path` prints where that is.
+
+# Which entry under [providers] Friday talks to.
+default_provider = "claude"
+
+[assistant]
+name = "Friday"
+# What Friday calls you.
+user_name = "boss"
+# Extra personality or standing instructions, appended to the system prompt.
+# persona = "Speak Spanish when I do."
+max_tokens = 16000
+# Most model calls Friday makes for a single request before it gives up.
+max_steps = 12
+# Start a fresh conversation once one grows past this many messages.
+history_messages = 200
+
+# Claude, via the official Anthropic SDK.
+# Credentials, first match wins: a key saved with `friday auth set claude`,
+# then ANTHROPIC_API_KEY, then an `ant auth login` sign-in.
+[providers.claude]
+kind = "anthropic"
+model = "claude-opus-5-5"
+# low | medium | high | xhigh | max. Lower is faster and cheaper.
+effort = "medium"
+# If Claude declines a request, the API retries it on a fallback model in the same call.
+fallbacks = true
+
+# Ollama on this machine (`ollama serve`). Any model you have pulled that supports tool calls.
+[providers.ollama]
+kind = "openai_compatible"
+base_url = "http://localhost:11434/v1"
+model = "qwen3:8b"
+# "none" turns off qwen3's silent thinking: answers in seconds instead of minutes.
+# Remove it for harder questions where the thinking is worth the wait.
+reasoning_effort = "none"
+
+# A vLLM server, e.g. on a GPU box on your network.
+[providers.vllm]
+kind = "openai_compatible"
+base_url = "http://gpu-box.local:8000/v1"
+model = "Qwen/Qwen3-32B"
+# Uncomment if the server needs a key. Friday reads it from this environment variable,
+# or from the keychain if you ran `friday auth set vllm`.
+# api_key_env = "VLLM_API_KEY"

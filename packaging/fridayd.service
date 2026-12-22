@@ -1,0 +1,15 @@
+# systemd user service that keeps fridayd running while you're logged in (Linux).
+# Install:   cp packaging/fridayd.service ~/.config/systemd/user/
+#            (edit the binary path first), then
+#            systemctl --user enable --now fridayd
+# Logs:      journalctl --user -u fridayd -f
+
+[Unit]
+Description=Friday personal assistant daemon
+
+[Service]
+ExecStart=%h/.cargo/bin/fridayd
+Restart=on-failure
+
+[Install]
+WantedBy=default.target
