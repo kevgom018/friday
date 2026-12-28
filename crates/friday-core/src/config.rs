@@ -82,7 +82,7 @@ impl Default for Config {
 
 impl Config {
     /// Loads the config from `path`, else `$FRIDAY_CONFIG`, else the standard location.
-    /// A missing file gives the defaults (Claude). Returns the path it looked at too.
+    /// A missing file gives the defaults (Gemini, with Claude also configured). Returns the path it looked at too.
     pub fn load(path: Option<&Path>) -> Result<(Self, PathBuf)> {
         let path = match path {
             Some(path) => path.to_path_buf(),
@@ -118,7 +118,7 @@ impl Config {
 }
 
 fn default_provider_name() -> String {
-    "claude".into()
+    "gemini".into()
 }
 
 fn default_claude_model() -> String {
@@ -134,14 +134,25 @@ fn yes() -> bool {
 }
 
 fn default_providers() -> BTreeMap<String, ProviderConfig> {
-    BTreeMap::from([(
-        default_provider_name(),
-        ProviderConfig::Anthropic {
-            model: default_claude_model(),
-            effort: default_effort(),
-            fallbacks: true,
-        },
-    )])
+    BTreeMap::from([
+        (
+            "gemini".into(),
+            ProviderConfig::OpenaiCompatible {
+                base_url: "https://generativelanguage.googleapis.com/v1beta/openai".into(),
+                model: "gemini-helium".into(),
+                api_key_env: Some("GEMINI_API_KEY".into()),
+                reasoning_effort: None,
+            },
+        ),
+        (
+            "claude".into(),
+            ProviderConfig::Anthropic {
+                model: default_claude_model(),
+                effort: default_effort(),
+                fallbacks: true,
+            },
+        ),
+    ])
 }
 
 #[cfg(test)]
@@ -151,8 +162,8 @@ mod tests {
     #[test]
     fn example_config_parses() {
         let config = Config::parse(include_str!("../../../friday.example.toml")).unwrap();
-        assert_eq!(config.default_provider, "claude");
-        assert_eq!(config.providers.len(), 3);
+        assert_eq!(config.default_provider, "gemini");
+        assert_eq!(config.providers.len(), 4);
         assert!(matches!(
             config.provider("ollama").unwrap(),
             ProviderConfig::OpenaiCompatible { reasoning_effort: Some(effort), .. } if effort == "none"
@@ -160,8 +171,13 @@ mod tests {
     }
 
     #[test]
-    fn empty_config_defaults_to_claude() {
+    fn empty_config_defaults_to_gemini() {
         let config = Config::parse("").unwrap();
+        assert_eq!(config.default_provider, "gemini");
+        assert!(matches!(
+            config.provider("gemini").unwrap(),
+            ProviderConfig::OpenaiCompatible { model, .. } if model == "gemini-helium"
+        ));
         assert_eq!(
             config.provider("claude").unwrap(),
             &ProviderConfig::Anthropic {

@@ -27,6 +27,10 @@ async fn main() -> Result<()> {
     let args = Args::parse();
     let (config, config_path) = friday_core::Config::load(args.config.as_deref())?;
     tracing::info!("config: {}", config_path.display());
+    tracing::info!(
+        "loading `{}` (reads its key from the OS keychain; macOS may ask you to allow that: choose Always Allow)",
+        config.default_provider
+    );
     let agent = friday_core::build_agent(&config)?;
     tracing::info!("provider: {} ({})", agent.provider().name(), agent.provider().model());
     let socket = match args.socket {

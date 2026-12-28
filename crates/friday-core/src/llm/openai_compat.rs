@@ -1,13 +1,18 @@
 //! Any server that speaks the OpenAI chat-completions API: Ollama, vLLM, OpenAI,
-//! LM Studio, llama.cpp's server, and more.
+//! Gemini, LM Studio, llama.cpp's server, and more.
 
 use anyhow::{Context, Result, bail};
 use async_trait::async_trait;
 use serde::Deserialize;
 use serde_json::{Value, json};
+use std::collections::HashMap;
 
 use super::{ChatRequest, ChatResponse, ContentBlock, Message, Provider, Role, StopReason, ToolSpec, Usage, text_of};
 use crate::secrets;
+
+/// Type of the opaque block that carries a tool call's `extra_content` (Gemini puts its
+/// thought signature there) from one request to the next.
+const TOOL_CALL_EXTRA: &str = "openai_tool_call_extra";
 
 pub struct OpenAiCompatProvider {
     name: String,
@@ -78,6 +83,14 @@ impl Provider for OpenAiCompatProvider {
         let status = response.status();
         let text = response.text().await?;
         if !status.is_success() {
+            if self.api_key.is_none() && matches!(status.as_u16(), 400 | 401 | 403) {
+                bail!(
+                    "{} returned {status} and no key is saved for `{}`: run `friday auth set {}`\n{text}",
+                    self.endpoint,
+                    self.name,
+                    self.name
+                );
+            }
             bail!("{} returned {status}: {text}", self.endpoint);
         }
         parse_response(&text)
@@ -116,15 +129,31 @@ pub(crate) fn to_wire_messages(system: &str, messages: &[Message]) -> Vec<Value>
             }
             Role::Assistant => {
                 let text = text_of(&message.content);
+                let extras: HashMap<&str, &Value> = message
+                    .content
+                    .iter()
+                    .filter_map(|block| match block {
+                        ContentBlock::Opaque(value) if value["type"] == TOOL_CALL_EXTRA => {
+                            Some((value["tool_call_id"].as_str()?, &value["extra_content"]))
+                        }
+                        _ => None,
+                    })
+                    .collect();
                 let calls: Vec<Value> = message
                     .content
                     .iter()
                     .filter_map(|block| match block {
-                        ContentBlock::ToolUse { id, name, input } => Some(json!({
-                            "id": id,
-                            "type": "function",
-                            "function": { "name": name, "arguments": input.to_string() },
-                        })),
+                        ContentBlock::ToolUse { id, name, input } => {
+                            let mut call = json!({
+                                "id": id,
+                                "type": "function",
+                                "function": { "name": name, "arguments": input.to_string() },
+                            });
+                            if let Some(extra) = extras.get(id.as_str()) {
+                                call["extra_content"] = (*extra).clone();
+                            }
+                            Some(call)
+                        }
                         _ => None,
                     })
                     .collect();
@@ -180,6 +209,9 @@ struct WireMessage {
 struct WireToolCall {
     id: Option<String>,
     function: WireFunction,
+    /// Provider-specific data, such as Gemini's thought signature, which must be sent back.
+    #[serde(default)]
+    extra_content: Option<Value>,
 }
 
 #[derive(Deserialize)]
@@ -211,8 +243,14 @@ pub(crate) fn parse_response(text: &str) -> Result<ChatResponse> {
     let calls = choice.message.tool_calls.unwrap_or_default();
     let has_calls = !calls.is_empty();
     for (index, call) in calls.into_iter().enumerate() {
+        let id = call.id.unwrap_or_else(|| format!("call_{index}"));
+        if let Some(extra) = call.extra_content {
+            content.push(ContentBlock::Opaque(
+                json!({ "type": TOOL_CALL_EXTRA, "tool_call_id": id, "extra_content": extra }),
+            ));
+        }
         content.push(ContentBlock::ToolUse {
-            id: call.id.unwrap_or_else(|| format!("call_{index}")),
+            id,
             name: call.function.name,
             input: parse_arguments(call.function.arguments),
         });
@@ -319,6 +357,32 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn gemini_thought_signatures_are_sent_back() {
+        let reply = r#"{
+            "choices": [{
+                "message": {"role": "assistant", "tool_calls": [{
+                    "id": "function-call-1", "type": "function",
+                    "function": {"name": "get_current_time", "arguments": "{}"},
+                    "extra_content": {"google": {"thought_signature": "c2ln"}}
+                }]},
+                "finish_reason": "stop"
+            }]
+        }"#;
+        let response = parse_response(reply).unwrap();
+        assert_eq!(response.stop_reason, StopReason::ToolUse);
+
+        let messages = vec![
+            Message::user(vec![ContentBlock::Text { text: "Time?".into() }]),
+            Message::assistant(response.content),
+        ];
+        let wire = to_wire_messages("sys", &messages);
+        let call = &wire[2]["tool_calls"][0];
+        assert_eq!(call["id"], "function-call-1");
+        assert_eq!(call["extra_content"], json!({"google": {"thought_signature": "c2ln"}}));
+        assert_eq!(wire[2]["tool_calls"].as_array().unwrap().len(), 1);
     }
 
     #[test]

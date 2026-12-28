@@ -1,9 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- launchd agent that keeps fridayd running while you're logged in (macOS).
-     Install:   cp packaging/dev.friday.fridayd.plist ~/Library/LaunchAgents/
-                (edit the binary path first), then
-                launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/dev.friday.fridayd.plist
-     Uninstall: launchctl bootout gui/$(id -u)/dev.friday.fridayd -->
+     scripts/install.sh fills in @FRIDAYD@ and @LOG@ and loads it; you don't need to copy it by hand. -->
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
@@ -11,13 +8,13 @@
   <string>dev.friday.fridayd</string>
   <key>ProgramArguments</key>
   <array>
-    <string>/usr/local/bin/fridayd</string>
+    <string>@FRIDAYD@</string>
   </array>
   <key>RunAtLoad</key>
   <true/>
   <key>KeepAlive</key>
   <true/>
   <key>StandardErrorPath</key>
-  <string>/tmp/fridayd.log</string>
+  <string>@LOG@</string>
 </dict>
 </plist>

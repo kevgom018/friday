@@ -2,7 +2,7 @@
 # `friday config init` copies this file to your config folder; `friday config path` prints where that is.
 
 # Which entry under [providers] Friday talks to.
-default_provider = "claude"
+default_provider = "gemini"
 
 [assistant]
 name = "Friday"
@@ -15,6 +15,18 @@ max_tokens = 16000
 max_steps = 12
 # Start a fresh conversation once one grows past this many messages.
 history_messages = 200
+
+# Google's Gemini API through its OpenAI-compatible endpoint. Create a key at
+# https://aistudio.google.com/apikey, then save it with `friday auth set gemini`
+# (or set GEMINI_API_KEY). On the free tier, Google may use what you send to improve
+# its products, and it has daily request limits.
+[providers.gemini]
+kind = "openai_compatible"
+base_url = "https://generativelanguage.googleapis.com/v1beta/openai"
+model = "gemini-helium"
+api_key_env = "GEMINI_API_KEY"
+# minimal | low | medium | high | xhigh. Leave it out to use the model's default.
+# reasoning_effort = "low"
 
 # Claude, via the official Anthropic SDK.
 # Credentials, first match wins: a key saved with `friday auth set claude`,
