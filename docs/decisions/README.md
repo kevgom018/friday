@@ -1,0 +1,61 @@
+# Architecture decision records
+
+Each record (ADR) captures one significant decision: the situation, what was decided,
+what it costs, and what else was considered. They explain *why* Friday is built the way
+it is, so a decision isn't re-argued without new information and isn't reversed by
+accident.
+
+## Rules
+
+- One decision per file: `NNNN-short-title.md`, numbered in order. Copy
+  [the template](#template).
+- **Status**: `Proposed` (under discussion), `Accepted` (in force), `Superseded by NNNN`
+  (replaced; keep the file), or `Deprecated` (no longer relevant).
+- Records are not rewritten after acceptance. To change a decision, write a new record
+  that supersedes the old one, and update the old one's status line only.
+- "Accepted" means agreed, not necessarily built: the record says which phase
+  implements it.
+
+## Index
+
+| # | Decision | Status |
+| --- | --- | --- |
+| [0001](0001-rust.md) | Rust for the whole core | Accepted |
+| [0002](0002-daemon-and-thin-clients.md) | A daemon plus thin clients over a local socket | Accepted |
+| [0003](0003-provider-abstraction.md) | One provider trait, two adapters, neutral messages with opaque passthrough | Accepted |
+| [0004](0004-gemini-free-tier-default.md) | Gemini API free tier as the default model | Accepted (supersedes the Claude default) |
+| [0005](0005-secrets-in-os-keychain.md) | Secrets only in the OS keychain | Accepted |
+| [0006](0006-confirm-external-side-effects.md) | Confirm external side effects; internal changes are reversible and audited | Accepted |
+| [0007](0007-restart-context-instead-of-trimming.md) | Restart the model context instead of trimming history | Accepted |
+| [0008](0008-sqlite-local-storage.md) | One local SQLite database | Accepted |
+| [0009](0009-integrations-as-mcp-servers.md) | Integrations as MCP servers | Accepted (Phase 4) |
+| [0010](0010-planner-llm-estimates-code-schedules.md) | Planner: the model estimates, code schedules | Accepted (Phase 5) |
+| [0011](0011-desktop-app-tauri-typescript.md) | Desktop app in Tauri with TypeScript | Accepted (Phase 3) |
+| [0012](0012-local-speech.md) | Local speech only | Accepted (Phase 6) |
+| [0013](0013-moodle-via-mobile-web-service-token.md) | Moodle through its mobile web-service token | Accepted (Phase 4) |
+
+## Template
+
+```markdown
+# NNNN. Title
+
+- **Status**: Proposed | Accepted | Superseded by NNNN | Deprecated
+- **Date**: YYYY-MM-DD
+- **Requirements**: FR-*, NFR-* (from ../requirements.md)
+
+## Context
+
+The situation and the forces at play. What problem needs deciding, and why now?
+
+## Decision
+
+What we will do, stated plainly.
+
+## Consequences
+
+What becomes easier, what becomes harder, what we must now do or watch.
+
+## Alternatives considered
+
+Each option and why it lost.
+```

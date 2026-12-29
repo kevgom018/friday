@@ -10,7 +10,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::config::AssistantConfig;
-use crate::llm::{ChatRequest, ContentBlock, Message, Provider, StopReason, Usage};
+use crate::llm::{ChatRequest, ContentBlock, Message, Provider, RUNTIME_CONTEXT_TAG, StopReason, Usage};
+use crate::store::{AuditOutcome, Store};
 use crate::tools::ToolRegistry;
 
 /// What happens during a turn, for the client to show or speak.
@@ -31,10 +32,23 @@ pub trait TurnIo: Send {
     async fn confirm(&mut self, tool: &str, input: &Value) -> Result<bool>;
 }
 
-/// One conversation.
+/// One conversation as the model sees it. With a `conversation_id`, an agent that has a
+/// store saves each finished turn there; without one it lives only in memory.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Session {
+    pub conversation_id: Option<String>,
+    /// The messages still sent to the model (the stored transcript may be longer).
     pub messages: Vec<Message>,
+}
+
+impl Session {
+    /// Picks up a stored conversation where its model context left off.
+    pub fn resume(store: &Store, conversation_id: &str) -> Result<Self> {
+        Ok(Self {
+            conversation_id: Some(conversation_id.to_string()),
+            messages: store.context_messages(conversation_id)?,
+        })
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -65,6 +79,7 @@ pub struct Agent {
     tools: ToolRegistry,
     settings: AgentSettings,
     system_prompt: String,
+    store: Option<Arc<Store>>,
 }
 
 impl Agent {
@@ -75,28 +90,56 @@ impl Agent {
             tools,
             settings,
             system_prompt,
+            store: None,
         }
+    }
+
+    /// Saves turns of sessions that have a `conversation_id`, and logs every tool call.
+    pub fn with_store(mut self, store: Arc<Store>) -> Self {
+        self.store = Some(store);
+        self
     }
 
     pub fn provider(&self) -> &dyn Provider {
         self.provider.as_ref()
     }
 
+    pub fn store(&self) -> Option<&Arc<Store>> {
+        self.store.as_ref()
+    }
+
+    /// The store and conversation a session saves to, if both exist.
+    fn persistence<'a>(&'a self, session: &'a Session) -> Option<(&'a Store, &'a str)> {
+        Some((self.store.as_deref()?, session.conversation_id.as_deref()?))
+    }
+
     /// Runs one user request to completion and returns everything the assistant said.
-    /// If the turn fails, the session is left as it was before the turn.
+    /// If the turn fails, the session (and the store) are left as they were before it.
     pub async fn run_turn(&self, session: &mut Session, user_text: &str, io: &mut dyn TurnIo) -> Result<String> {
         if session.messages.len() > self.settings.history_messages {
-            // Start over rather than cut the history: editing a conversation the model
-            // has thought about can break the provider's checks. Long-term memory
-            // (Phase 2) carries facts across conversations.
+            // Restart the model's context rather than cut the history: editing a
+            // conversation the model has thought about can break the provider's checks.
+            // The stored transcript keeps everything (docs/decisions/0007).
             tracing::info!(
-                "conversation reached {} messages; starting a new one",
+                "conversation reached {} messages; restarting the model's context",
                 session.messages.len()
             );
+            if let Some((store, id)) = self.persistence(session) {
+                store.restart_context(id)?;
+            }
             session.messages.clear();
         }
         let start = session.messages.len();
         let result = self.run_steps(session, user_text, io).await;
+        let result = match result {
+            Ok(said) => match self.persistence(session) {
+                Some((store, id)) => store
+                    .append_messages(id, &session.messages[start..], self.provider.name())
+                    .map(|()| said),
+                None => Ok(said),
+            },
+            Err(err) => Err(err),
+        };
         if result.is_err() {
             session.messages.truncate(start);
         }
@@ -107,7 +150,7 @@ impl Agent {
         // The time goes in the user message, not the system prompt, so the system
         // prompt stays byte-identical across requests and can be cached.
         let context = format!(
-            "<context>Local time: {}</context>",
+            "{RUNTIME_CONTEXT_TAG}Local time: {}</context>",
             Local::now().format("%A, %B %-d, %Y, %H:%M (UTC%:z)")
         );
         session.messages.push(Message::user(vec![
@@ -157,7 +200,8 @@ impl Agent {
                     // Every call needs a result, and all results go back in one message.
                     let mut results = Vec::with_capacity(calls.len());
                     for (id, name, input) in calls {
-                        results.push(self.run_tool(id, &name, input, io).await?);
+                        let conversation = session.conversation_id.as_deref();
+                        results.push(self.run_tool(conversation, id, &name, input, io).await?);
                     }
                     session.messages.push(Message::user(results));
                 }
@@ -176,16 +220,33 @@ impl Agent {
         bail!("no final answer after {} steps", self.settings.max_steps)
     }
 
-    async fn run_tool(&self, id: String, name: &str, input: Value, io: &mut dyn TurnIo) -> Result<ContentBlock> {
+    async fn run_tool(
+        &self,
+        conversation: Option<&str>,
+        id: String,
+        name: &str,
+        input: Value,
+        io: &mut dyn TurnIo,
+    ) -> Result<ContentBlock> {
         let result = |content: String, is_error: bool| ContentBlock::ToolResult {
             tool_use_id: id.clone(),
             content,
             is_error,
         };
+        // A failure to write the audit log is reported but doesn't stop the turn.
+        let audit = |outcome: AuditOutcome, detail: Option<&str>| {
+            if let Some(store) = &self.store
+                && let Err(err) = store.record_tool_call(conversation, name, &input, outcome, detail)
+            {
+                tracing::warn!("could not write the audit log: {err:#}");
+            }
+        };
         let Some(tool) = self.tools.get(name) else {
+            audit(AuditOutcome::UnknownTool, None);
             return Ok(result(format!("Unknown tool: {name}"), true));
         };
         if tool.needs_confirmation() && !io.confirm(name, &input).await? {
+            audit(AuditOutcome::Declined, None);
             return Ok(result("The user declined this action.".into(), true));
         }
         io.event(AgentEvent::ToolStarted {
@@ -193,15 +254,22 @@ impl Agent {
             input: input.clone(),
         })
         .await?;
-        let outcome = tool.call(input).await;
+        let outcome = tool.call(input.clone()).await;
         io.event(AgentEvent::ToolFinished {
             name: name.into(),
             ok: outcome.is_ok(),
         })
         .await?;
         Ok(match outcome {
-            Ok(output) => result(output, false),
-            Err(err) => result(format!("{err:#}"), true),
+            Ok(output) => {
+                audit(AuditOutcome::Ok, Some(&output));
+                result(output, false)
+            }
+            Err(err) => {
+                let message = format!("{err:#}");
+                audit(AuditOutcome::Error, Some(&message));
+                result(message, true)
+            }
         })
     }
 }
@@ -223,8 +291,12 @@ and heavy formatting unless asked.
 happened and suggest a next step.
 - Tools that change things (send, delete, book, write) ask {user} for approval first. \
 If {user} declines, accept it and offer an alternative.
-- If you don't have access to something yet, such as email, the calendar or Moodle, \
-say so plainly instead of pretending.
+- You keep the user's goals, tasks, events and weekly routines in your own records \
+(list_work, list_schedule and the save_* tools). Check them before answering questions \
+about what is due or planned, and keep them up to date as {user} tells you things. \
+Records change only when asked or clearly implied; say what you changed.
+- If you don't have access to something yet, such as email, external calendars or \
+Moodle, say so plainly instead of pretending.
 - Each user message starts with a <context> block from Friday's runtime with the \
 local time. Use it; don't repeat it back."
     );
@@ -424,6 +496,91 @@ mod tests {
 
         assert!(agent.run_turn(&mut session, "echo hi", &mut io).await.is_err());
         assert!(session.messages.is_empty());
+    }
+
+    #[tokio::test]
+    async fn turns_and_tool_calls_are_stored() {
+        let store = Arc::new(Store::open_in_memory().unwrap());
+        let id = store.create_conversation("cli").unwrap().id;
+        let provider = ScriptedProvider::new(tool_call_then_answer());
+        let agent = agent(provider, false).with_store(store.clone());
+        let mut session = Session::resume(&store, &id).unwrap();
+        let mut io = TestIo {
+            approve: true,
+            events: vec![],
+            asked: 0,
+        };
+
+        agent.run_turn(&mut session, "echo hi", &mut io).await.unwrap();
+
+        let stored = store.messages(&id).unwrap();
+        assert_eq!(stored.len(), 4);
+        assert_eq!(stored[3].provider.as_deref(), Some("scripted"));
+        assert_eq!(Session::resume(&store, &id).unwrap().messages, session.messages);
+        assert_eq!(
+            store.conversation(&id).unwrap().unwrap().title.as_deref(),
+            Some("echo hi")
+        );
+        let audit = store.recent_tool_calls(10).unwrap();
+        assert_eq!(audit.len(), 1);
+        assert_eq!(audit[0].tool, "echo");
+        assert_eq!(audit[0].outcome, AuditOutcome::Ok);
+        assert_eq!(audit[0].detail.as_deref(), Some("HI"));
+        assert_eq!(audit[0].conversation_id.as_deref(), Some(id.as_str()));
+    }
+
+    #[tokio::test]
+    async fn failed_turns_are_not_stored() {
+        let store = Arc::new(Store::open_in_memory().unwrap());
+        let id = store.create_conversation("cli").unwrap().id;
+        let provider = ScriptedProvider::new(tool_call_then_answer().into_iter().take(1).collect());
+        let agent = agent(provider, true).with_store(store.clone());
+        let mut session = Session::resume(&store, &id).unwrap();
+        let mut io = TestIo {
+            approve: false,
+            events: vec![],
+            asked: 0,
+        };
+
+        assert!(agent.run_turn(&mut session, "echo hi", &mut io).await.is_err());
+        assert!(store.messages(&id).unwrap().is_empty());
+        // The declined call is still on record.
+        assert_eq!(store.recent_tool_calls(10).unwrap()[0].outcome, AuditOutcome::Declined);
+    }
+
+    #[tokio::test]
+    async fn long_conversations_restart_the_context() {
+        let store = Arc::new(Store::open_in_memory().unwrap());
+        let id = store.create_conversation("cli").unwrap().id;
+        let answer = || ChatResponse {
+            content: vec![text("ok")],
+            stop_reason: StopReason::EndTurn,
+            usage: Usage::default(),
+        };
+        let provider = ScriptedProvider::new(vec![answer(), answer(), answer()]);
+        let mut tools = ToolRegistry::new();
+        tools.register(Echo { confirm: false });
+        let settings = AgentSettings {
+            history_messages: 3,
+            ..AgentSettings::from(&AssistantConfig::default())
+        };
+        let agent = Agent::new(provider.clone(), tools, settings).with_store(store.clone());
+        let mut session = Session::resume(&store, &id).unwrap();
+        let mut io = TestIo {
+            approve: true,
+            events: vec![],
+            asked: 0,
+        };
+
+        for question in ["one", "two", "three"] {
+            agent.run_turn(&mut session, question, &mut io).await.unwrap();
+        }
+
+        // Turns one and two filled 4 messages (> 3), so turn three started fresh.
+        assert_eq!(provider.requests.lock().unwrap()[2].len(), 1);
+        assert_eq!(session.messages.len(), 2);
+        assert_eq!(store.messages(&id).unwrap().len(), 6);
+        assert_eq!(store.context_messages(&id).unwrap(), session.messages);
     }
 
     #[tokio::test]

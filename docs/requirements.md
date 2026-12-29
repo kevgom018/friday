@@ -1,0 +1,93 @@
+# Requirements
+
+What Friday must do (functional requirements, `FR-*`) and the qualities it must have
+(non-functional requirements, `NFR-*`). Each has a stable ID: refer to it in code
+comments, commits and other docs, and never reuse a retired ID.
+
+**Sources**: the project owner's brief (December 2026), `idea.adoc` (the original concept
+note, October 2026), and decisions since ([decisions/](decisions/README.md)).
+
+**Priority** (MoSCoW): **Must** for the assistant to be useful at all, **Should** for it
+to be good, **Could** if time allows. **Status** words are defined in
+[README.md](README.md#status-words). **Phase** refers to [plan.md](plan.md).
+
+## Functional requirements
+
+### Conversation
+
+| ID | Requirement | Priority | Phase | Status |
+| --- | --- | --- | --- | --- |
+| FR-1 | The user can talk to Friday in natural language and get answers. | Must | 1 | Implemented |
+| FR-2 | Friday can use tools: it decides which to call, runs them, and uses the results in its answer. Several steps per request are allowed, up to a limit. | Must | 1 | Implemented |
+| FR-3 | Conversations are saved and survive restarts. | Must | 2 | Implemented |
+| FR-4 | The user can list, search, reopen and continue any past conversation from any client, and rename or archive it. | Must | 2 (daemon, CLI), 3 (app) | Partial: no app yet; CLI can list, show and continue but not rename or archive |
+| FR-5 | Very long conversations keep working: older messages stop being sent to the model, but remain in the transcript. | Should | 2 | Implemented |
+| FR-6 | Friday has a configurable name, form of address for the user, and personality. | Should | 1 | Implemented (config file; GUI in Phase 3) |
+
+### Safety and control
+
+| ID | Requirement | Priority | Phase | Status |
+| --- | --- | --- | --- | --- |
+| FR-10 | Friday asks before any action with effects outside its own records: sending, deleting, booking, paying, writing to external systems. The user can decline. | Must | 1 | Implemented |
+| FR-11 | Every tool call is recorded with its input and outcome (audit log). | Must | 2 | Implemented (no viewer yet) |
+| FR-12 | Changes to Friday's own records are reversible: nothing is deleted, only dropped, cancelled or deactivated. | Should | 2 | Implemented |
+| FR-13 | Pending approvals can be answered from any client, including the desktop app for a voice request. | Should | 3 | Planned |
+| FR-14 | When an action conflicts with existing commitments (such as a calendar slot already taken), Friday asks how to proceed and offers options instead of overwriting or silently giving up. | Must | 5 | Planned |
+
+### Work board and schedule
+
+| ID | Requirement | Priority | Phase | Status |
+| --- | --- | --- | --- | --- |
+| FR-20 | Friday keeps the user's goals and tasks (status, priority, due date, effort estimate, link to a goal). | Must | 2 | Implemented |
+| FR-21 | The user can keep, pause, reprioritize or drop goals and tasks, by chat and in the app; this decides what Friday keeps working on. | Must | 2 (chat), 3 (app) | Partial: chat only |
+| FR-22 | Friday keeps events (exams, appointments) and weekly routines (sleep, classes, gym). | Must | 2 | Implemented |
+| FR-23 | Friday reads the user's calendars: Google Calendar and UPR Outlook. | Must | 4 | Planned |
+| FR-24 | Friday reads the user's email: Gmail and UPR Outlook. | Should | 4 | Planned |
+| FR-25 | Friday reads Moodle (`online.upr.edu`): courses, assignments, due dates, grades. | Must | 4 | Planned |
+| FR-26 | New integrations can be added without changing Friday's core. | Should | 4 | Planned |
+
+### Planning
+
+| ID | Requirement | Priority | Phase | Status |
+| --- | --- | --- | --- | --- |
+| FR-30 | Friday turns goals into actionable steps, such as a study and review plan for a hard exam, considering the user's schedule, routine and other deadlines. | Must | 5 | Planned |
+| FR-31 | The planning horizon adapts to how busy the user is: Friday decides whether an exam needs 1, 2 or 3+ weeks of lead time, and re-evaluates periodically. | Must | 5 | Planned |
+| FR-32 | Plans are proposed for approval and written to a calendar only after the user approves. | Must | 5 | Planned |
+| FR-33 | Friday re-plans when the user misses a planned block or something new arrives. | Should | 5 | Planned |
+| FR-34 | Friday gives proactive briefings and reminders (morning summary, upcoming deadlines). | Should | 7 | Planned |
+
+### Interfaces
+
+| ID | Requirement | Priority | Phase | Status |
+| --- | --- | --- | --- | --- |
+| FR-40 | A command-line client for chatting and administration. | Must | 1 | Implemented |
+| FR-41 | A desktop GUI to see chats with Friday and decide what she keeps working on. | Must | 3 | Planned |
+| FR-42 | Voice: Friday is voice-activated by a wake word and answers aloud with a female voice; eventually free conversation. | Must | 6 | Planned |
+| FR-43 | A menu-bar / tray presence and a Today view. | Should | 7 | Planned |
+| FR-44 | Friday can start a coding session in a repository the user names and report on it. | Could | 8 | Planned |
+
+### Models
+
+| ID | Requirement | Priority | Phase | Status |
+| --- | --- | --- | --- | --- |
+| FR-50 | The model backend is the user's choice: Gemini API, Claude API, Ollama, vLLM, and OpenAI-compatible APIs. | Must | 1 | Implemented |
+| FR-51 | The default backend is the Gemini API (free tier). | Must | 1 | Implemented ([ADR 0004](decisions/0004-gemini-free-tier-default.md)) |
+| FR-52 | Friday remembers user preferences and facts across conversations (long-term memory). | Should | 7 | Planned |
+
+## Non-functional requirements
+
+| ID | Requirement | Priority | Phase | Status |
+| --- | --- | --- | --- | --- |
+| NFR-1 | **Performance and footprint**: Friday runs all the time, so the daemon must be light when idle (target: under 50 MB of memory and no measurable CPU while idle, excluding local models). | Must | 1 | Implemented (not yet measured in CI) |
+| NFR-2 | **Platforms**: macOS and Linux (any distribution) first; Windows later. | Must | 1 (macOS, Linux), 9 (Windows) | Partial |
+| NFR-3 | **Always on**: the daemon starts at login and restarts if it stops. | Must | 1 | Implemented (launchd, systemd) |
+| NFR-4 | **Privacy**: personal data stays on the user's machines unless sent to a model provider the user chose. The whole stack (speech, model, database) can run locally. | Must | all | Partial: database and CLI local; local model supported; voice planned local |
+| NFR-5 | **Secrets**: API keys and tokens are kept only in the OS keychain, never in config files, the repository or logs. | Must | 1 | Implemented |
+| NFR-6 | **Local access only**: only the user's own account can talk to the daemon. | Must | 1 | Implemented (socket and database are `0600`) |
+| NFR-7 | **Reliability**: a failed request leaves the conversation and records as they were before it; a crash loses at most the request in flight. | Must | 1–2 | Implemented |
+| NFR-8 | **Data durability**: the database survives crashes (transactions, WAL) and upgrades (versioned migrations; a newer database is never opened by an older Friday). | Must | 2 | Implemented |
+| NFR-9 | **Extensibility**: new tools, providers and integrations plug in without restructuring the core. | Should | 1, 4 | Implemented for tools and providers |
+| NFR-10 | **Maintainability**: the code is formatted, lint-clean and tested; CI enforces it on macOS and Linux. | Must | 0 | Implemented |
+| NFR-11 | **Cost**: everyday use costs nothing by default (free tier or local model). | Should | 1 | Implemented |
+| NFR-12 | **Distribution**: Friday installs or updates with one command and can be deployed to any of the user's computers, later as a network of nodes. | Should | 1 (one machine), 9 (network) | Partial |
+| NFR-13 | **Responsiveness**: simple requests answer within a few seconds on a cloud model; voice responses start speaking within about a second of the answer being ready. | Should | 1, 6 | Partial (not measured) |

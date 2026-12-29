@@ -1,0 +1,76 @@
+# Friday documentation
+
+Friday is a personal AI assistant that runs on your own computers. It keeps your goals,
+tasks and schedule, reads your email, calendars and Moodle (later phases), and turns
+them into concrete next steps: what is due, what to do today, how to prepare for an exam.
+
+These docs are written for two readers: people working on Friday, and AI coding agents
+working on it with them. Each file covers one topic, starts with a summary, and links
+to the code it describes, so either reader can jump in at any file.
+
+## Map
+
+| File | Read it to learn |
+| --- | --- |
+| [plan.md](plan.md) | The roadmap: phases, what's done, what's next. Temporary; see below. |
+| [requirements.md](requirements.md) | What Friday must do (functional) and how well (non-functional), with IDs and status. |
+| [features.md](features.md) | What exists today and what is planned, feature by feature, with how to use it. |
+| [architecture.md](architecture.md) | The components, how a request flows through them, and the security model. |
+| [data-model.md](data-model.md) | The SQLite schema, conventions for ids and time, and how migrations work. |
+| [ipc-protocol.md](ipc-protocol.md) | The daemon's socket protocol, message by message. Reference for client authors. |
+| [technology.md](technology.md) | The libraries and tools Friday uses, and why each was chosen. |
+| [configuration.md](configuration.md) | `friday.toml`, environment variables, file locations and keychain entries. |
+| [operations.md](operations.md) | Installing, updating, running as a service, logs and troubleshooting. |
+| [development.md](development.md) | Building, testing, code conventions, and how to add a tool, provider or migration. |
+| [decisions/](decisions/README.md) | Architecture decision records: the significant choices and their reasons. |
+
+New here? Read [architecture.md](architecture.md), then [development.md](development.md).
+Want to know whether something exists? Check [features.md](features.md).
+
+## Status words
+
+Used the same way in every file:
+
+- **Implemented**: in the code, tested, usable today.
+- **Partial**: some of it works; the entry says what's missing.
+- **Planned**: agreed and scheduled for a phase in [plan.md](plan.md), not built yet.
+- **Proposed**: an idea under consideration, not yet agreed.
+
+## Keeping the docs true
+
+The docs are part of the change, not a follow-up. A pull request that changes behavior
+updates the matching doc in the same commit:
+
+| If you change... | ...update |
+| --- | --- |
+| A user-visible feature | [features.md](features.md), and the status in [requirements.md](requirements.md) |
+| The database schema | [data-model.md](data-model.md) (and add a migration) |
+| A socket message | [ipc-protocol.md](ipc-protocol.md), and bump `PROTOCOL_VERSION` if incompatible |
+| A config option or env var | [configuration.md](configuration.md) and `friday.example.toml` |
+| A dependency or tool | [technology.md](technology.md) |
+| A significant design choice | A new record in [decisions/](decisions/README.md) |
+| What a phase delivers | [plan.md](plan.md) |
+
+Write plainly: short sentences, concrete examples, no marketing. Prefer a table or a
+list to a long paragraph. Link to code by path (`crates/friday-core/src/store/mod.rs`).
+Describe what *is*; put what *will be* in the planned sections, marked as such.
+
+### About plan.md
+
+[plan.md](plan.md) is the working roadmap while Friday is being built. Each phase's
+results move into the standalone docs as the phase lands. When every phase is done,
+plan.md is deleted, and these docs must stand on their own without it.
+
+## Glossary
+
+| Term | Meaning |
+| --- | --- |
+| **Agent loop** | Send the conversation to the model, run the tools it asks for, send the results back, repeat until it answers. |
+| **Client** | Anything that talks to `fridayd`: the `friday` CLI, the desktop app (Phase 3), voice (Phase 6). |
+| **Context** (model context) | The messages still sent to the model. A conversation's transcript can be longer; see [ADR 0007](decisions/0007-restart-context-instead-of-trimming.md). |
+| **Conversation** | One chat thread, saved in the database, reopenable from any client. |
+| **Daemon** | `fridayd`, the long-running background process that owns the agent and the database. |
+| **Provider** | A model backend: Gemini, Claude, Ollama, vLLM. Configured in `friday.toml`. |
+| **Routine** | A weekly commitment the planner must respect: sleep, classes, gym. |
+| **Tool** | Something Friday can do, described to the model with a JSON Schema. |
+| **Work board** | The user's goals and tasks, which decide what Friday keeps working on. |

@@ -143,6 +143,14 @@ impl Message {
     }
 }
 
+/// The tag that opens the runtime context block Friday puts at the start of each user
+/// message (local time and the like). Transcripts and titles skip it.
+pub const RUNTIME_CONTEXT_TAG: &str = "<context>";
+
+pub fn is_runtime_context(text: &str) -> bool {
+    text.starts_with(RUNTIME_CONTEXT_TAG)
+}
+
 pub fn text_of(content: &[ContentBlock]) -> String {
     content
         .iter()

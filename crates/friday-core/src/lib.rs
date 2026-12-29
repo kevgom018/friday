@@ -8,7 +8,10 @@ pub mod ipc;
 pub mod llm;
 pub mod paths;
 pub mod secrets;
+pub mod store;
 pub mod tools;
+
+use std::sync::Arc;
 
 use anyhow::Result;
 pub use async_trait::async_trait;
@@ -16,9 +19,17 @@ pub use async_trait::async_trait;
 pub use agent::{Agent, AgentEvent, AgentSettings, Session, TurnIo};
 pub use config::Config;
 
-/// Builds the agent described by `config`: its default provider plus the built-in tools.
-pub fn build_agent(config: &Config) -> Result<Agent> {
+pub use store::Store;
+
+/// Opens the database in Friday's data folder (`paths::database_file()`).
+pub fn open_store() -> Result<Arc<Store>> {
+    Ok(Arc::new(Store::open(&paths::database_file()?)?))
+}
+
+/// Builds the agent described by `config`: its default provider, the built-in and work
+/// tools, and `store` for saving conversations and the audit log.
+pub fn build_agent(config: &Config, store: Arc<Store>) -> Result<Agent> {
     let provider = llm::build_provider(&config.default_provider, config.provider(&config.default_provider)?)?;
-    let tools = tools::ToolRegistry::with_builtins(paths::data_dir()?);
-    Ok(Agent::new(provider, tools, AgentSettings::from(&config.assistant)))
+    let tools = tools::ToolRegistry::with_builtins(paths::data_dir()?).with_work_tools(store.clone());
+    Ok(Agent::new(provider, tools, AgentSettings::from(&config.assistant)).with_store(store))
 }

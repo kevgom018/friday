@@ -12,7 +12,7 @@ use crate::secrets;
 
 /// Type of the opaque block that carries a tool call's `extra_content` (Gemini puts its
 /// thought signature there) from one request to the next.
-const TOOL_CALL_EXTRA: &str = "openai_tool_call_extra";
+pub(crate) const TOOL_CALL_EXTRA: &str = "openai_tool_call_extra";
 
 pub struct OpenAiCompatProvider {
     name: String,
@@ -35,6 +35,7 @@ impl OpenAiCompatProvider {
     ) -> Result<Self> {
         let api_key = api_key_env
             .and_then(|var| std::env::var(var).ok())
+            .filter(|key| !key.trim().is_empty())
             .or_else(|| secrets::get_or_none(name));
         Ok(Self {
             name: name.into(),

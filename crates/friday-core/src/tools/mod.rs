@@ -1,9 +1,11 @@
 //! Tools are the things Friday can do. Each one describes itself to the model with a
 //! JSON Schema and runs when the model calls it.
 //!
-//! Integrations (calendar, email, Moodle) arrive in Phase 3, as MCP servers registered here.
+//! Integrations (calendar, email, Moodle) arrive in Phase 4, as MCP servers registered here.
+//! See docs/development.md, "Adding a tool".
 
 mod builtin;
+mod work;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -14,6 +16,7 @@ use async_trait::async_trait;
 use serde_json::Value;
 
 use crate::llm::ToolSpec;
+use crate::store::Store;
 
 #[async_trait]
 pub trait Tool: Send + Sync {
@@ -49,6 +52,17 @@ impl ToolRegistry {
         registry.register(builtin::SaveNote::new(data_dir.join("notes.md")));
         registry.register(builtin::ReadNotes::new(data_dir.join("notes.md")));
         registry
+    }
+
+    /// Adds the work-board and schedule tools, which read and write `store`.
+    pub fn with_work_tools(mut self, store: Arc<Store>) -> Self {
+        self.register(work::ListWork::new(store.clone()));
+        self.register(work::SaveTask::new(store.clone()));
+        self.register(work::SaveGoal::new(store.clone()));
+        self.register(work::ListSchedule::new(store.clone()));
+        self.register(work::SaveEvent::new(store.clone()));
+        self.register(work::SaveRoutine::new(store));
+        self
     }
 
     pub fn register(&mut self, tool: impl Tool + 'static) {

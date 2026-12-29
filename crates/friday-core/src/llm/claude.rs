@@ -13,7 +13,8 @@ use async_trait::async_trait;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
-use super::{ChatRequest, ChatResponse, ContentBlock, Provider, StopReason, Usage};
+use super::openai_compat::TOOL_CALL_EXTRA;
+use super::{ChatRequest, ChatResponse, ContentBlock, Message, Provider, StopReason, Usage};
 use crate::secrets;
 
 const FALLBACK_BETA: &str = "server-side-fallback-2026-07-01";
@@ -48,6 +49,21 @@ impl ClaudeProvider {
     }
 }
 
+/// Drops blocks another provider left in a conversation that switched to Claude, such as
+/// Gemini's thought signatures. Claude's own opaque blocks (thinking) stay.
+fn without_foreign_blocks(message: &Message) -> Message {
+    let content = message
+        .content
+        .iter()
+        .filter(|block| !matches!(block, ContentBlock::Opaque(value) if value["type"] == TOOL_CALL_EXTRA))
+        .cloned()
+        .collect();
+    Message {
+        role: message.role,
+        content,
+    }
+}
+
 /// Builds an SDK type from its JSON wire shape.
 fn sdk<T: DeserializeOwned>(value: Value) -> Result<T> {
     serde_json::from_value(value).context("could not convert a request for the Anthropic SDK")
@@ -67,7 +83,7 @@ impl Provider for ClaudeProvider {
         let messages = request
             .messages
             .iter()
-            .map(|message| sdk::<BetaMessageParam>(serde_json::to_value(message)?))
+            .map(|message| sdk::<BetaMessageParam>(serde_json::to_value(without_foreign_blocks(message))?))
             .collect::<Result<Vec<_>>>()?;
 
         let mut params = MessageCreateParams::new(self.model.clone(), messages, i64::from(request.max_tokens))
@@ -149,6 +165,17 @@ mod tests {
         let kept = drop_declined_turn(content);
         assert_eq!(kept.len(), 2);
         assert_eq!(super::super::text_of(&kept), "from the fallback model");
+    }
+
+    #[test]
+    fn foreign_blocks_are_dropped() {
+        let message = Message::assistant(vec![
+            ContentBlock::Opaque(json!({"type": TOOL_CALL_EXTRA, "tool_call_id": "a"})),
+            ContentBlock::Opaque(json!({"type": "thinking", "thinking": ""})),
+            ContentBlock::Text { text: "hi".into() },
+        ]);
+        let kept = without_foreign_blocks(&message);
+        assert_eq!(kept.content, message.content[1..]);
     }
 
     #[test]
