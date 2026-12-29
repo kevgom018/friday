@@ -27,12 +27,14 @@ accident.
 | [0005](0005-secrets-in-os-keychain.md) | Secrets only in the OS keychain | Accepted |
 | [0006](0006-confirm-external-side-effects.md) | Confirm external side effects; internal changes are reversible and audited | Accepted |
 | [0007](0007-restart-context-instead-of-trimming.md) | Restart the model context instead of trimming history | Accepted |
-| [0008](0008-sqlite-local-storage.md) | One local SQLite database | Accepted |
+| [0008](0008-sqlite-local-storage.md) | One local SQLite database | Accepted; superseded by 0015 from Phase 11 |
 | [0009](0009-integrations-as-mcp-servers.md) | Integrations as MCP servers | Accepted (Phase 4) |
 | [0010](0010-planner-llm-estimates-code-schedules.md) | Planner: the model estimates, code schedules | Accepted (Phase 5) |
 | [0011](0011-desktop-app-tauri-typescript.md) | Desktop app in Tauri with TypeScript | Accepted (Phase 3) |
 | [0012](0012-local-speech.md) | Local speech only | Accepted (Phase 6) |
 | [0013](0013-moodle-via-mobile-web-service-token.md) | Moodle through its mobile web-service token | Accepted (Phase 4) |
+| [0014](0014-remote-access-over-private-network.md) | Remote access: one always-on daemon, reached over a private network | Accepted (Phase 10) |
+| [0015](0015-supabase-postgres-storage.md) | Move storage to Supabase Postgres | Accepted (Phase 11) |
 
 ## Template
 

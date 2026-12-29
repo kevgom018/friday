@@ -130,6 +130,9 @@ Service; `friday auth remove <name>` deletes it.
 | **Moodle** (`online.upr.edu`): courses, assignments, due dates, grades | 4 | FR-25 |
 | Integrations as MCP servers | 4 | FR-26, NFR-9 |
 | **Planner**: study plans with an adaptive 1–3+ week horizon, proposed for approval, written to a calendar | 5 | FR-14, FR-30–FR-33 |
+| **iPhone access**: chats, work board and approvals from anywhere, through the daemon on the Mac over a private network (Tailscale); device pairing and revocation | 10 | FR-60, FR-61, NFR-14 |
+| **Automatic backups**: nightly copies to a folder you choose; `friday backup` and `friday restore` | 10 | FR-62, NFR-15 |
+| **Cloud storage** on Supabase Postgres, with a one-command migration; move the daemon to another machine without losing anything | 11 | FR-63, FR-64, NFR-15 |
 | **Voice**: wake word, local speech-to-text and text-to-speech, female voice | 6 | FR-42, NFR-4 |
 | Morning briefing, reminders, menu-bar icon, Today view | 7 | FR-34, FR-43 |
 | Long-term memory across conversations | 7 | FR-52 |

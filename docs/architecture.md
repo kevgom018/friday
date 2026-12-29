@@ -155,13 +155,15 @@ switch providers ([ADR 0003](decisions/0003-provider-abstraction.md)).
 One SQLite file, `friday.db`, in the data folder; schema and conventions in
 [data-model.md](data-model.md) ([ADR 0008](decisions/0008-sqlite-local-storage.md)).
 `Store` holds one connection behind a mutex; calls are short and synchronous. WAL mode
-and a busy timeout let the daemon and an in-process CLI share the file.
+and a busy timeout let the daemon and an in-process CLI share the file. Phase 11 moves
+the main store to Supabase Postgres behind the same interface
+([ADR 0015](decisions/0015-supabase-postgres-storage.md)).
 
 ## Security model
 
 | Concern | Measure |
 | --- | --- |
-| Who can talk to Friday | Only the user's OS account: the socket and the database are mode `0600`. There is no network listener. |
+| Who can talk to Friday | Only the user's OS account: the socket and the database are mode `0600`. There is no network listener yet; Phase 10 adds one for paired devices over a private network ([ADR 0014](decisions/0014-remote-access-over-private-network.md)). |
 | API keys and tokens | OS keychain only (macOS Keychain, Linux Secret Service), service `friday`, one entry per provider or integration. Never in `friday.toml`, the repository or logs ([ADR 0005](decisions/0005-secrets-in-os-keychain.md)). Environment variables are an opt-in alternative for keys. |
 | Unwanted actions | Tools with external effects require confirmation; internal changes are reversible and audited ([ADR 0006](decisions/0006-confirm-external-side-effects.md)). |
 | Prompt injection (Phase 4+) | Email, calendar and Moodle content is untrusted. Confirmation on external effects is the main defense; read-only integrations come first. |
@@ -179,5 +181,11 @@ Windows support is Phase 9.
   client; work-board requests in the protocol.
 - **Phase 4**: an MCP client in `friday-core`; integrations run as MCP servers.
 - **Phase 5**: a scheduler task in the daemon for nightly re-planning.
+- **Phase 10**: an optional WebSocket listener on localhost, published to the owner's
+  devices over Tailscale, with per-device tokens; an iPhone client
+  ([ADR 0014](decisions/0014-remote-access-over-private-network.md)). Nightly backups.
+- **Phase 11**: `Store` becomes an async interface with SQLite and PostgreSQL backends;
+  Supabase Postgres becomes the main store
+  ([ADR 0015](decisions/0015-supabase-postgres-storage.md)).
 - **Phase 6**: a voice front end process (wake word, speech-to-text, text-to-speech).
 - **Phase 9**: daemons on several machines with one "brain" node.

@@ -1,6 +1,6 @@
 # 0008. One local SQLite database
 
-- **Status**: Accepted
+- **Status**: Accepted; superseded by [0015](0015-supabase-postgres-storage.md) from Phase 11
 - **Date**: 2026-12-28
 - **Requirements**: FR-3, FR-11, FR-20, FR-22, NFR-4, NFR-8
 

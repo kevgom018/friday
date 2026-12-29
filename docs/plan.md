@@ -19,14 +19,19 @@ the reasons behind major choices are in [decisions/](decisions/README.md).
 | 3 | Desktop app v1 | **Next** |
 | 4 | Read-only integrations: calendars, email, Moodle | Planned |
 | 5 | Planner and calendar writes | Planned |
+| 10 | Remote access and iPhone, with the Mac as the server; automatic backups | Planned |
+| 11 | Cloud storage on Supabase Postgres | Planned |
 | 6 | Voice | Planned |
 | 7 | Proactive briefings, menu bar, Today view | Planned |
 | 8 | Coding sessions | Planned |
 | 9 | Several machines; Windows | Planned |
 
+The table is in build order. Phase numbers are names, not positions: decision records
+refer to them, so phases added later get new numbers (10 and 11) instead of renumbering.
+
 ## Phases
 
-Each phase lists what it delivers and how we know it's done.
+Each phase lists what it delivers and how we know it's done, in build order.
 
 ### 0. Foundation (done)
 
@@ -105,6 +110,60 @@ The core feature ([ADR 0010](decisions/0010-planner-llm-estimates-code-schedules
 - **Done when** Friday proposes a sensible two-week study plan for a real exam around a
   real calendar, and writes it after approval.
 
+### 10. Remote access and iPhone
+
+Use Friday from the iPhone, anywhere, with the same memory, while the Mac acts as the
+server ([ADR 0014](decisions/0014-remote-access-over-private-network.md)). Builds on the
+Phase 3 app and its approvals routing.
+
+- **Network listener in `fridayd`**, off by default: WebSocket on `127.0.0.1`, same JSON
+  messages as the Unix socket. Enabled and configured in `friday.toml`.
+- **Private network**: published to the owner's devices only, through Tailscale
+  (`tailscale serve`, HTTPS on a `*.ts.net` address). No open router ports.
+- **Device pairing**: `friday devices add <name>` issues a token (shown once, for example
+  as a QR code), stored hashed; `friday devices list` and `friday devices revoke`. Each
+  turn records the device as its `source`. Schema: a `devices` table (new migration).
+- **iPhone client**: chats (list, search, continue, live turns), work board and
+  approvals. Either an installable web app served by the daemon or a Tauri 2 iOS app
+  sharing the desktop UI; decided at the start of the phase (see open questions).
+- **Mac as a server**: the daemon already starts at login and restarts if it stops;
+  document the Energy settings that keep the Mac awake on power, and show in
+  `friday status` when remote access is on and which devices are paired.
+- **Automatic backups** (the safety net until Phase 11, and kept after): the daemon
+  writes a nightly copy of the database with SQLite's online backup to a folder the
+  owner picks (for example iCloud Drive), keeps the last N, and `friday backup` /
+  `friday restore` do it by hand.
+- **Done when** from the iPhone on cellular data (off home Wi-Fi) you can open your
+  chats, continue one, and approve a confirmation; a revoked device is refused; and a
+  nightly backup restores into a working Friday on a scratch data folder.
+
+### 11. Cloud storage on Supabase
+
+Move Friday's data to a hosted PostgreSQL database on Supabase, so chats and records
+survive losing the Mac and follow the daemon to any machine
+([ADR 0015](decisions/0015-supabase-postgres-storage.md), which supersedes
+[ADR 0008](decisions/0008-sqlite-local-storage.md) from this phase).
+
+- **`Store` as an interface** with SQLite and PostgreSQL backends; the store becomes
+  async (each call is a network round trip). Postgres client crate chosen in this
+  phase and recorded in [technology.md](technology.md).
+- **Postgres migrations** beside the SQLite ones, same numbers; store tests run against
+  both, with Postgres as a CI service.
+- **Configuration**: a `[storage]` section in `friday.toml` picks the backend; the
+  connection string is a keychain secret (`friday auth set supabase`).
+- **Locked down**: daemon-only access over TLS with a dedicated role; row-level security
+  on every table with no policies, so Supabase's public API keys can read nothing.
+- **Migration command**: `friday storage migrate --to postgres` (and `--to sqlite`)
+  copies everything, compares row counts, then switches the config.
+- **Backups stay on**: Friday's own nightly backups continue (the Supabase Free plan
+  has none), now as an export from Postgres.
+- If Phase 7 hasn't landed yet, long-term memory is built on pgvector instead of
+  sqlite-vec.
+- **Done when** the daemon runs on Supabase with all existing data migrated (counts
+  match); stopping the Mac's daemon and starting one on another machine against the same
+  database shows the same chats on the iPhone; and a restore from Friday's own backup
+  works.
+
 ### 6. Voice
 
 Everything local ([ADR 0012](decisions/0012-local-speech.md)).
@@ -126,9 +185,9 @@ Everything local ([ADR 0012](decisions/0012-local-speech.md)).
 
 ### 9. Several machines; Windows
 
-- Nodes over QUIC or gRPC with one "brain" node; the app connects to a remote daemon.
+- Nodes over QUIC or gRPC with one "brain" node (remote clients arrive in Phase 10).
+- Shared storage across machines comes from Phase 11.
 - Windows support (named pipes instead of Unix sockets; Credential Manager).
-- Revisit storage: sync or a shared database across machines.
 
 ## Open questions
 
@@ -136,10 +195,21 @@ Everything local ([ADR 0012](decisions/0012-local-speech.md)).
   route private requests to a local model?
 - Phase 4: will UPR's Microsoft 365 allow a personal app to read mail and calendar?
 - Phase 5: which calendar do plans get written to (Google, Outlook, or Friday's own)?
+- Phase 10: iPhone client as an installable web app (no Apple developer account; web
+  push for approvals) or a native Tauri iOS app (shares the desktop UI; the $99/year
+  Apple Developer Program, or reinstalling every 7 days)?
+- Phase 10: which Mac is the server, and can it stay awake (on power, lid open or an
+  external display)?
+- Phase 11: Supabase Free (500 MB, no automatic backups, pauses after a week idle) or
+  Pro ($25/month, daily backups)?
+- Phase 11: encrypt message content before it leaves the daemon (more private, but no
+  server-side search)? And what should Friday do when the internet is down?
 
 ## Settled
 
 Answers given so far, recorded in [decisions/](decisions/README.md): Rust; daemon plus
 thin clients; Gemini free tier as the default model; keys in the keychain; Tauri with
 TypeScript for the app; local speech; Google and UPR Outlook both; Moodle at
-`online.upr.edu` via its mobile web-service token; keep this repository.
+`online.upr.edu` via its mobile web-service token; keep this repository; use Friday from
+the iPhone through one always-on daemon (the Mac for now) over a private network; move
+storage to Supabase Postgres eventually so data survives losing a machine.

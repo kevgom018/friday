@@ -74,6 +74,16 @@ to be good, **Could** if time allows. **Status** words are defined in
 | FR-51 | The default backend is the Gemini API (free tier). | Must | 1 | Implemented ([ADR 0004](decisions/0004-gemini-free-tier-default.md)) |
 | FR-52 | Friday remembers user preferences and facts across conversations (long-term memory). | Should | 7 | Planned |
 
+### Devices and data
+
+| ID | Requirement | Priority | Phase | Status |
+| --- | --- | --- | --- | --- |
+| FR-60 | The user can use Friday from an iPhone, away from home: chats (list, search, continue, live turns), the work board and approvals, with the same memory as on the computer. | Should | 10 | Planned ([ADR 0014](decisions/0014-remote-access-over-private-network.md)) |
+| FR-61 | The user pairs each remote device once and can list and revoke paired devices. Remote access is off until the user turns it on. | Must | 10 | Planned |
+| FR-62 | Friday backs up its data automatically to a location the user chooses, keeps several copies, and can restore from one. | Should | 10 | Planned |
+| FR-63 | Friday's data can be stored in a hosted PostgreSQL database (Supabase) instead of a local file, and one command moves existing data between the two. | Should | 11 | Planned ([ADR 0015](decisions/0015-supabase-postgres-storage.md)) |
+| FR-64 | The daemon can move to another machine without losing chats, records or history. | Should | 11 | Planned |
+
 ## Non-functional requirements
 
 | ID | Requirement | Priority | Phase | Status |
@@ -81,9 +91,9 @@ to be good, **Could** if time allows. **Status** words are defined in
 | NFR-1 | **Performance and footprint**: Friday runs all the time, so the daemon must be light when idle (target: under 50 MB of memory and no measurable CPU while idle, excluding local models). | Must | 1 | Implemented (not yet measured in CI) |
 | NFR-2 | **Platforms**: macOS and Linux (any distribution) first; Windows later. | Must | 1 (macOS, Linux), 9 (Windows) | Partial |
 | NFR-3 | **Always on**: the daemon starts at login and restarts if it stops. | Must | 1 | Implemented (launchd, systemd) |
-| NFR-4 | **Privacy**: personal data stays on the user's machines unless sent to a model provider the user chose. The whole stack (speech, model, database) can run locally. | Must | all | Partial: database and CLI local; local model supported; voice planned local |
+| NFR-4 | **Privacy**: personal data stays on the user's machines unless sent to a model provider or storage service the user chose. The whole stack (speech, model, database) can run locally. | Must | all | Partial: database and CLI local; local model supported; voice planned local; cloud storage optional from Phase 11 |
 | NFR-5 | **Secrets**: API keys and tokens are kept only in the OS keychain, never in config files, the repository or logs. | Must | 1 | Implemented |
-| NFR-6 | **Local access only**: only the user's own account can talk to the daemon. | Must | 1 | Implemented (socket and database are `0600`) |
+| NFR-6 | **Access control**: only the user's own account, and from Phase 10 devices the user has paired (NFR-14), can talk to the daemon. | Must | 1, 10 | Implemented for local access (socket and database are `0600`) |
 | NFR-7 | **Reliability**: a failed request leaves the conversation and records as they were before it; a crash loses at most the request in flight. | Must | 1–2 | Implemented |
 | NFR-8 | **Data durability**: the database survives crashes (transactions, WAL) and upgrades (versioned migrations; a newer database is never opened by an older Friday). | Must | 2 | Implemented |
 | NFR-9 | **Extensibility**: new tools, providers and integrations plug in without restructuring the core. | Should | 1, 4 | Implemented for tools and providers |
@@ -91,3 +101,5 @@ to be good, **Could** if time allows. **Status** words are defined in
 | NFR-11 | **Cost**: everyday use costs nothing by default (free tier or local model). | Should | 1 | Implemented |
 | NFR-12 | **Distribution**: Friday installs or updates with one command and can be deployed to any of the user's computers, later as a network of nodes. | Should | 1 (one machine), 9 (network) | Partial |
 | NFR-13 | **Responsiveness**: simple requests answer within a few seconds on a cloud model; voice responses start speaking within about a second of the answer being ready. | Should | 1, 6 | Partial (not measured) |
+| NFR-14 | **Remote access security**: the network listener binds to localhost and is reachable only over the user's private network; traffic is encrypted; each device has its own revocable credential, stored only as a hash; every remote turn is attributed to its device. | Must | 10 | Planned ([ADR 0014](decisions/0014-remote-access-over-private-network.md)) |
+| NFR-15 | **Survives losing a machine**: losing or replacing the computer that runs the daemon loses at most a day of data (backups, Phase 10) and, with cloud storage, none (Phase 11). | Should | 10, 11 | Planned |
