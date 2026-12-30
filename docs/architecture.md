@@ -233,7 +233,9 @@ Windows support is Phase 9.
 
 ## Planned changes to this architecture
 
-- **Phase 4**: an MCP client in `friday-infrastructure`; integrations run as MCP servers.
+- **Phase 4**: an MCP client in `friday-infrastructure`; integrations run as MCP servers. Web
+  search goes through a separate search service
+  ([ADR 0020](decisions/0020-separate-search-service.md)).
 - **Phase 5**: a scheduler task in the daemon for nightly re-planning.
 - **Phase 10**: an optional WebSocket listener on localhost, published to the owner's
   devices over Tailscale, with per-device tokens; an iPhone client

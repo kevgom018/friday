@@ -253,6 +253,7 @@ Service; `friday auth remove <name>` deletes it.
 | Integrations as MCP servers | 4 | FR-26, NFR-9 |
 | **Web access**: search the web and read pages, with links to the sources | 4 | FR-27 |
 | **Planner**: study plans with an adaptive 1–3+ week horizon, proposed for approval, written to a calendar | 5 | FR-14, FR-30–FR-33 |
+| **Suggestions**: what to consult before a quiz or test; milestones and concrete steps for yearly and abstract goals | 5 | FR-35, FR-36 |
 | **iPhone access**: chats, work board and approvals from anywhere, through the daemon on the Mac over a private network (Tailscale); device pairing and revocation | 10 | FR-60, FR-61, NFR-14 |
 | **Automatic backups**: nightly copies to a folder you choose; `friday backup` and `friday restore` | 10 | FR-62, NFR-15 |
 | **Cloud storage** on Supabase Postgres, with a one-command migration; move the daemon to another machine without losing anything | 11 | FR-63, FR-64, NFR-15 |

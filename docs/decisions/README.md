@@ -39,6 +39,7 @@ accident.
 | [0017](0017-cli-and-app-parity.md) | The CLI and the app can always do the same things | Accepted (Phase 3) |
 | [0018](0018-turns-outlive-clients.md) | A turn belongs to its conversation, not to the client that started it | Accepted (Phase 3) |
 | [0019](0019-app-interface-react.md) | The app's interface: React behind a transport | Accepted (Phase 3) |
+| [0020](0020-separate-search-service.md) | Web search through a separate search service | Accepted (Phase 4) |
 
 ## Template
 

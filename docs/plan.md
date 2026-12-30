@@ -5,8 +5,10 @@
 > ([features.md](features.md), [architecture.md](architecture.md) and the rest). When
 > every phase is done, this file is deleted. See [README.md](README.md#about-planmd).
 
-Friday is a fresh start in Rust. The earlier Python "Blue Drop" organizer is archived at
-the git tag `blue-drop-archive`. Requirements are in [requirements.md](requirements.md);
+Friday carries on the goals of Blue Drop, the Python organizer for students it began as, and
+expands them into a personal assistant ([README](../README.md#where-it-comes-from)). The code
+is a fresh start in Rust; the Python code is archived at the git tag `blue-drop-archive`.
+Requirements are in [requirements.md](requirements.md);
 the reasons behind major choices are in [decisions/](decisions/README.md).
 
 ## Where we are
@@ -17,7 +19,7 @@ the reasons behind major choices are in [decisions/](decisions/README.md).
 | 1 | Daemon, CLI, providers, agent loop | Done |
 | 2 | Database: saved conversations, work board, schedule, audit log, event stream | Done |
 | 3 | Desktop app v1 | Done |
-| 4 | Read-only integrations: calendars, email, Moodle | Planned |
+| 4 | Web access and read-only integrations: calendars, email, Moodle | Planned |
 | 5 | Planner and calendar writes | Planned |
 | 10 | Remote access and iPhone, with the Mac as the server; automatic backups | Planned |
 | 11 | Cloud storage on Supabase Postgres | Planned |
@@ -106,6 +108,8 @@ Each integration is an MCP server Friday connects to
 
 - **Web access**, first because it needs no account of yours: `web_search` finds pages and
   `read_page` reads one as text, in both clients, with links to the sources (FR-27).
+  - Search goes through a separate search service with its own key, so it works with every
+    model ([ADR 0020](decisions/0020-separate-search-service.md)).
   - A page can contain text written to trick the model, and the address of a page can carry
     data out. So `read_page` opens addresses from search results or from you, asks before
     any other, and never opens ones on this computer or the home network.
@@ -136,6 +140,10 @@ The core feature ([ADR 0010](decisions/0010-planner-llm-estimates-code-schedules
 - Plans are proposed on the work board for approval, then written to a calendar
   behind confirmation. Conflicts are never overwritten: Friday asks, with options.
 - Re-plans when a block is missed.
+- For a quiz or test, suggests what to consult for theory and for practice, with links
+  found through web access (FR-35).
+- For a yearly or abstract goal ("be healthy"), suggests milestones and concrete steps; you
+  choose which go on the work board (FR-36).
 - **Done when** Friday proposes a sensible two-week study plan for a real exam around a
   real calendar, and writes it after approval.
 
@@ -222,9 +230,9 @@ Everything local ([ADR 0012](decisions/0012-local-speech.md)).
 
 - Phase 4: keep the Gemini free tier for personal data, pay for the paid tier, or
   route private requests to a local model?
-- Phase 4: which search service does Friday use? One with its own key (such as Brave Search
-  or Tavily) works with every model, local ones too; a model provider's built-in search
-  needs no extra key but works only with that provider.
+- Phase 4: which search service (such as Brave Search or Tavily)? Compare current prices,
+  free allowances, terms and privacy. That it's a separate service is settled
+  ([ADR 0020](decisions/0020-separate-search-service.md)).
 - Phase 4: will UPR's Microsoft 365 allow a personal app to read mail and calendar?
 - Phase 5: which calendar do plans get written to (Google, Outlook, or Friday's own)?
 - Phase 10: iPhone client as an installable web app (no Apple developer account; web
@@ -244,4 +252,5 @@ thin clients; Gemini free tier as the default model; keys in the keychain; Tauri
 TypeScript for the app; local speech; Google and UPR Outlook both; Moodle at
 `online.upr.edu` via its mobile web-service token; keep this repository; use Friday from
 the iPhone through one always-on daemon (the Mac for now) over a private network; move
-storage to Supabase Postgres eventually so data survives losing a machine.
+storage to Supabase Postgres eventually so data survives losing a machine; web search
+through a separate search service, not the model provider's.

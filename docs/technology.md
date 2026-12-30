@@ -72,6 +72,7 @@ In `apps/desktop/package.json`, exact versions in `package-lock.json`
 | Phase | Technology | Purpose |
 | --- | --- | --- |
 | 4 | **MCP** (Model Context Protocol), Rust SDK `rmcp` | Integrations as separate servers ([ADR 0009](decisions/0009-integrations-as-mcp-servers.md)). |
+| 4 | A web search service with its own key (which one is chosen in Phase 4) | Web search with any model ([ADR 0020](decisions/0020-separate-search-service.md)). |
 | 4 | Google APIs (Gmail, Calendar), Microsoft Graph, Moodle web services | Integrations. |
 | 6 | **whisper.cpp** (via `whisper-rs`), **Piper**, a local wake-word model (openWakeWord or similar, via ONNX Runtime), `cpal` for audio | Local voice ([ADR 0012](decisions/0012-local-speech.md)). |
 | 7 | **sqlite-vec** | Long-term memory (vector search inside SQLite). |

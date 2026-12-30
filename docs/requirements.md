@@ -4,8 +4,9 @@ What Friday must do (functional requirements, `FR-*`) and the qualities it must 
 (non-functional requirements, `NFR-*`). Each has a stable ID: refer to it in code
 comments, commits and other docs, and never reuse a retired ID.
 
-**Sources**: the project owner's brief (December 2026), `idea.adoc` (the original concept
-note, October 2026), and decisions since ([decisions/](decisions/README.md)).
+**Sources**: the goals of Blue Drop, the organizer Friday began as (its README at the git tag
+`blue-drop-archive`), `idea.adoc` (the note that expanded the idea, October 2026), the project
+owner's brief (December 2026), and decisions since ([decisions/](decisions/README.md)).
 
 **Priority** (MoSCoW): **Must** for the assistant to be useful at all, **Should** for it
 to be good, **Could** if time allows. **Status** words are defined in
@@ -57,6 +58,8 @@ to be good, **Could** if time allows. **Status** words are defined in
 | FR-32 | Plans are proposed for approval and written to a calendar only after the user approves. | Must | 5 | Planned |
 | FR-33 | Friday re-plans when the user misses a planned block or something new arrives. | Should | 5 | Planned |
 | FR-34 | Friday gives proactive briefings and reminders (morning summary, upcoming deadlines). | Should | 7 | Planned |
+| FR-35 | For a quiz or test, Friday recommends what to consult for theory and for practice, with links. | Should | 5 | Planned |
+| FR-36 | Friday suggests milestones for yearly goals and concrete steps toward abstract ones (for "be healthy": nearby gyms, foods to buy). The user chooses which to keep. | Should | 5 | Planned |
 
 ### Interfaces
 

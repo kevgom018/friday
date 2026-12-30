@@ -2,14 +2,34 @@
 
 A personal AI assistant that runs on your own computers. Friday keeps your goals, tasks
 and schedule, and turns them into concrete next steps: what is due, what to do today,
-how to prepare for an exam. Email, calendars and Moodle, a planner and voice are on the way.
+how to prepare for an exam. Web access, email, calendars and Moodle, a planner and voice are
+on the way.
 
-The original Python "Blue Drop" organizer is archived at the `blue-drop-archive` tag.
+## Where it comes from
 
-**Status**: Phases 0–3 are done: a background daemon, and a CLI and a desktop app that can
+Friday began as Blue Drop, an organizer for busy college students. Its goals are still
+Friday's goals:
+
+| Blue Drop's goal | In Friday |
+| --- | --- |
+| Gather what's due from Moodle, Outlook, Gmail and their calendars into one to-do list | The work board and schedule are here; the sources come in Phase 4 |
+| Judge how hard and how long each task is, and plan its preparation, work and review before the deadline | Phase 5, the planner |
+| A to-do list that develops itself over the coming day, week and month | Phase 5 |
+| Recommend what to consult, for theory and practice, before a quiz or test | Phase 5, using web access from Phase 4 |
+| Yearly goals with milestones, and concrete steps toward abstract ones such as "be healthy" | Goals are here; suggested milestones and steps come in Phase 5 |
+
+Friday expands on that idea: from a student's organizer to a personal assistant you talk to,
+by text and later by voice. She works with the model you choose, runs on your own computers,
+asks before acting, and will be reachable from your phone.
+
+The code is new, in Rust. The original Python code is kept at the `blue-drop-archive` tag.
+
+## Status
+
+Phases 0–3 are done: a background daemon, and a CLI and a desktop app that can
 both do everything: chat with tools on Gemini (default), Claude, Ollama or vLLM, saved
-conversations, a work board, a schedule, approvals and an audit log. Next: calendars, email
-and Moodle. See [docs/plan.md](docs/plan.md).
+conversations, a work board, a schedule, approvals and an audit log. Next is Phase 4: web
+access, calendars, email and Moodle. See [docs/plan.md](docs/plan.md).
 
 ## Quick start
 
