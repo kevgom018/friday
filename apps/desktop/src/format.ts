@@ -64,8 +64,8 @@ export function minutes(total: number): string {
   return [hours && `${hours} h`, rest && `${rest} min`].filter(Boolean).join(" ") || "0 min";
 }
 
-/** A conversation gets its title when its first turn is saved. Until then, the question that's
- * being answered says best what it's about. */
+/** A conversation has no title until its first turn is saved, and soon after that the model names
+ * it. Until then, the question that's being answered says best what it's about. */
 export function titleOf(summary: { title: string | null }, asked?: string): string {
   return summary.title ?? (asked || "(empty)");
 }

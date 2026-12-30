@@ -153,6 +153,7 @@ export class FakeFriday implements Transport, Host {
       case "cancel_turn":
       case "rename_conversation":
       case "archive_conversation":
+      case "delete_conversation":
       case "answer_approval":
       case "reload_credentials":
         return { type: "ok" };

@@ -23,6 +23,7 @@ use crate::approvals::ApprovalService;
 use crate::ports::{
     ChatRequest, ChatResponse, Clock, EventPublisher, Provider, SystemClock, Tool, ToolRegistry, ToolSpec,
 };
+use crate::titles::TitleService;
 use crate::turns::{ActiveTurn, TurnService};
 
 #[derive(Default)]
@@ -58,6 +59,9 @@ impl ConversationRepository for MemoryConversations {
         edit(conversation)?;
         messages.extend(conversation.take_unsaved());
         Ok(Some(conversation.clone()))
+    }
+    async fn delete(&self, id: ConversationId) -> Result<bool> {
+        Ok(self.0.lock().unwrap().remove(&id).is_some())
     }
 }
 
@@ -234,6 +238,12 @@ impl World {
             source: ClientSource::new("cli"),
         };
         self.turns.run(&self.agent, self.id, turn, &self.recorder, || {}).await
+    }
+
+    pub async fn name(&self) -> Result<()> {
+        TitleService::new(self.conversations.clone(), Arc::new(NoEvents))
+            .name(self.provider.as_ref(), self.id)
+            .await
     }
 
     /// Runs a turn while another client answers its approval.

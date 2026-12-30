@@ -21,6 +21,9 @@ impl EventPublisher for Broadcast {
             | DomainEvent::TurnRecorded(conversation) => Event::ConversationUpdated {
                 conversation: summary(&conversation),
             },
+            DomainEvent::ConversationDeleted(id) => Event::ConversationDeleted {
+                conversation: id.to_string(),
+            },
             DomainEvent::GoalSaved(goal) => Event::WorkUpdated {
                 item: WorkItem::Goal,
                 id: goal.id.to_string(),

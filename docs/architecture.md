@@ -61,7 +61,7 @@ flowchart TD
 | Crate | Role |
 | --- | --- |
 | `friday-domain` | The model and its rules, one module per bounded context: `conversations`, `work`, `schedule`, `approvals`, `audit`, `settings`, `assistant` (a turn). Repository traits. |
-| `friday-application` | Use cases, one service per context, plus the agent loop (`agent.rs`) and turns (`turns.rs`). Ports (`ports.rs`): `Provider`, `Tool`, `EventPublisher`, `Clock`. |
+| `friday-application` | Use cases, one service per context, plus the agent loop (`agent.rs`), turns (`turns.rs`) and naming conversations (`titles.rs`). Ports (`ports.rs`): `Provider`, `Tool`, `EventPublisher`, `Clock`. |
 | `friday-infrastructure` | Adapters: `sqlite/`, `llm/`, `tools/`, `secrets.rs` (keychain), `settings.rs` (`friday.toml`), `paths.rs`. |
 | `friday-protocol` | The messages between `fridayd` and clients, their framing, and a socket client. Depends on none of the others. |
 | `friday-core` | Puts it together: `Friday` (services wired to adapters), `Connection` (answers one client's messages), `convert.rs` (wire format to domain and back), `tools.rs` (the work board and schedule as tools). |

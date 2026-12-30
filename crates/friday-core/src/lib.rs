@@ -20,6 +20,7 @@ use friday_application::conversations::ConversationService;
 use friday_application::ports::{Clock, EventPublisher, SystemClock, ToolRegistry};
 use friday_application::schedule::ScheduleService;
 use friday_application::settings::SettingsService;
+use friday_application::titles::TitleService;
 use friday_application::turns::TurnService;
 use friday_application::work::WorkService;
 use friday_domain::audit::AuditLog;
@@ -43,6 +44,7 @@ pub struct Friday {
     audit: AuditService,
     approvals: Arc<ApprovalService>,
     turns: TurnService,
+    titles: TitleService,
     settings: SettingsService,
     audit_log: Arc<dyn AuditLog>,
     clock: Arc<dyn Clock>,
@@ -79,6 +81,7 @@ impl Friday {
             audit: AuditService::new(database.clone()),
             approvals: Arc::new(ApprovalService::new(clock.clone())),
             turns: TurnService::new(database.clone(), events.clone(), clock.clone()),
+            titles: TitleService::new(database.clone(), events.clone()),
             settings: SettingsService::new(Arc::new(settings), events),
             audit_log: database,
             clock,

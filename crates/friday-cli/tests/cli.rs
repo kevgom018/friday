@@ -122,7 +122,7 @@ async fn records_are_kept_from_the_command_line() {
 }
 
 #[tokio::test]
-async fn conversations_are_renamed_and_archived() {
+async fn conversations_are_renamed_archived_and_deleted() {
     let daemon = Daemon::start().await;
     daemon.script.push([text("Hello.")]);
     friday(&daemon, &["ask", "hi"], "").await;
@@ -139,6 +139,13 @@ async fn conversations_are_renamed_and_archived() {
     );
     friday(&daemon, &["unarchive", id], "").await;
     assert!(friday(&daemon, &["history"], "").await.1.contains("Small talk"));
+
+    let (_, kept) = friday(&daemon, &["delete", id], "\n").await;
+    assert!(kept.contains("Small talk") && kept.contains("Kept."), "{kept}");
+    let (_, deleted) = friday(&daemon, &["delete", id], "y\n").await;
+    assert!(deleted.contains("Deleted."), "{deleted}");
+    let (ok, again) = friday(&daemon, &["delete", id, "--yes"], "").await;
+    assert!(!ok && again.contains("no conversation matches"), "{again}");
 }
 
 #[tokio::test]

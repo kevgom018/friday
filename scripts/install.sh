@@ -74,6 +74,20 @@ app_blocker() {
     fi
 }
 
+# macOS shows a running app instead of opening a newer copy of it, so an open Friday is
+# restarted. Its turns run in fridayd and aren't affected.
+mac_restart_app() {
+    local running="Friday.app/Contents/MacOS/friday-desktop"
+    pgrep -U "$(id -u)" -f "$running" >/dev/null || return 0
+    say "Reopening the app"
+    pkill -U "$(id -u)" -f "$running" || true
+    for _ in $(seq 50); do
+        pgrep -U "$(id -u)" -f "$running" >/dev/null || break
+        sleep 0.1
+    done
+    open "$mac_app"
+}
+
 install_app() {
     say "Building the desktop app"
     # Its packages stay inside apps/desktop/node_modules; nothing is installed globally.
@@ -84,6 +98,8 @@ install_app() {
         mkdir -p "$(dirname "$mac_app")"
         rm -rf "$mac_app"
         ditto "$repo/target/release/bundle/macos/Friday.app" "$mac_app"
+        # Every copy counts as the same app to macOS, which may then open an old one.
+        rm -rf "$repo"/target/{debug,release}/bundle/macos/Friday.app
         ;;
     Linux)
         (cd "$repo/apps/desktop" && npx tauri build --no-bundle)
@@ -159,9 +175,10 @@ if [ "$app" = yes ]; then
         if [ "$app_status" -ne 0 ]; then
             app_note="The desktop app could not be built (see above); everything else is installed."
         elif [ "$os" = Darwin ]; then
+            mac_restart_app
             app_note="The app is in ~/Applications: open -a Friday"
         else
-            app_note="The app is in your applications menu, as Friday."
+            app_note="The app is in your applications menu, as Friday. If it was open, quit it and open it again."
         fi
     fi
 fi

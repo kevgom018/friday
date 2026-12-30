@@ -61,6 +61,7 @@ async fn run(cli: Cli) -> Result<()> {
         Command::Rename { conversation, title } => conversations::rename(place, conversation, title.join(" ")).await,
         Command::Archive { conversation } => conversations::set_archived(place, conversation, true).await,
         Command::Unarchive { conversation } => conversations::set_archived(place, conversation, false).await,
+        Command::Delete { conversation, yes } => conversations::delete(place, conversation, yes).await,
         Command::Approvals => approvals::list(place).await,
         Command::Approve { approval } => approvals::answer(place, approval, true).await,
         Command::Decline { approval } => approvals::answer(place, approval, false).await,

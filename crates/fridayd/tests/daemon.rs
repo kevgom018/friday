@@ -105,6 +105,55 @@ async fn conversations_are_renamed_archived_and_searched() {
 }
 
 #[tokio::test]
+async fn the_model_names_new_conversations_but_not_renamed_ones() {
+    let daemon = Daemon::start().await;
+    let mut watcher = daemon.connect().await;
+    watcher.request(json!({"type": "subscribe"})).await;
+    daemon.script.push([text("On Friday."), text("Yes.")]);
+    daemon.script.push_title("\"Calculus exam date\"");
+    let mut client = daemon.connect().await;
+    client
+        .send(json!({"type": "chat", "text": "so when is that exam again?"}))
+        .await;
+    let id = client.until("turn_started").await["conversation"].clone();
+    client.until("done").await;
+    watcher.until("turn_finished").await;
+    let named = watcher.until("conversation_updated").await["conversation"].clone();
+    assert_eq!(named["title"], "Calculus exam date");
+
+    client
+        .request(json!({"type": "rename_conversation", "conversation": id, "title": "Mine"}))
+        .await;
+    daemon.script.push_title("Not this");
+    client
+        .send(json!({"type": "chat", "conversation": id, "text": "sure?"}))
+        .await;
+    client.until("done").await;
+    let shown = client
+        .request(json!({"type": "get_conversation", "conversation": id}))
+        .await;
+    assert_eq!(shown["summary"]["title"], "Mine");
+}
+
+#[tokio::test]
+async fn deleting_a_conversation_tells_every_client() {
+    let daemon = Daemon::start().await;
+    daemon.script.push([text("Hello!")]);
+    let mut client = daemon.connect().await;
+    client.send(json!({"type": "chat", "text": "Hi"})).await;
+    let id = client.until("turn_started").await["conversation"].clone();
+    client.until("done").await;
+    let mut watcher = daemon.connect().await;
+    watcher.request(json!({"type": "subscribe"})).await;
+    let delete = json!({"type": "delete_conversation", "conversation": id});
+    assert_eq!(client.request(delete.clone()).await, json!({"type": "ok"}));
+    assert_eq!(watcher.until("conversation_deleted").await["conversation"], id);
+    let all = json!({"type": "list_conversations", "include_archived": true});
+    assert_eq!(client.request(all).await["items"], json!([]));
+    assert_eq!(client.request(delete).await["type"], "error");
+}
+
+#[tokio::test]
 async fn a_failed_turn_saves_nothing() {
     let daemon = Daemon::start().await;
     let mut client = daemon.connect().await;

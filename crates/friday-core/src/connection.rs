@@ -164,6 +164,7 @@ impl Connection {
         };
         tokio::spawn(async move {
             let result = run_turn(&friday, id, ActiveTurn { text, source }, &relay).await;
+            let answered = result.is_ok();
             let (reply, stopped, error) = match result {
                 Ok(text) => (DaemonMessage::Done { text }, false, None),
                 Err(err) if err.is::<Stopped>() => (DaemonMessage::Cancelled, true, None),
@@ -188,9 +189,18 @@ impl Connection {
             // Before the last message, so the client can send its next request right after it.
             running.store(false, Ordering::SeqCst);
             let _ = relay.starter.send(reply);
+            // Only now, so nobody waits for a title.
+            if answered && let Err(err) = name(&friday, id).await {
+                tracing::warn!("could not name a conversation; trying again after its next turn: {err:#}");
+            }
         });
         Ok(())
     }
+}
+
+async fn name(friday: &Friday, id: ConversationId) -> Result<()> {
+    let agent = friday.agent().await?;
+    friday.titles.name(agent.provider(), id).await
 }
 
 async fn run_turn(friday: &Friday, id: ConversationId, turn: ActiveTurn, relay: &Relay) -> Result<String> {

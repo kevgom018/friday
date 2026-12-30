@@ -5,6 +5,7 @@ import { createContext, type ReactNode, useContext, useEffect, useMemo, useState
 import type { DaemonMessage, Event } from "../protocol";
 import { Failure, type Host, type Request, type Transport, toFailure } from "../transport";
 import { LiveStore } from "./live";
+import { go, parse } from "./route";
 
 export type Connection =
   { state: "connecting" } | { state: "connected" } | { state: "lost"; failure: Failure };
@@ -104,11 +105,20 @@ function refresh(queries: QueryClient, live: LiveStore, event: Event) {
       return stale("list_conversations", "list_audit", "list_approvals");
     case "conversation_updated":
       // While a turn is shown live, its transcript waits for `turn_finished`, or the turn
-      // would be on screen twice.
-      if (!live.get()[event.conversation.id]) {
+      // would be on screen twice. A new title doesn't have to wait.
+      if (live.get()[event.conversation.id]) {
+        queries.setQueryData<Reply<"conversation">>(
+          conversationKey(event.conversation.id),
+          (shown) => shown && { ...shown, summary: event.conversation },
+        );
+      } else {
         void queries.invalidateQueries({ queryKey: conversationKey(event.conversation.id) });
       }
       return stale("list_conversations");
+    case "conversation_deleted":
+      // If it's the open one, there's nothing left to show.
+      if (parse(window.location.hash).id === event.conversation) go("chats");
+      return stale("list_conversations", "list_audit");
     case "work_updated":
       return stale("list_work");
     case "schedule_updated":
@@ -174,6 +184,10 @@ export function FridayProvider({ transport, host, children }: ProviderProps) {
       if (closed) return;
       if (event === null) return lost(new Failure("not_running", "fridayd stopped"));
       if (event.kind === "turn_started") notice(event.conversation);
+      if (event.kind === "conversation_deleted") {
+        notice(event.conversation);
+        setDrafts((drafts) => put(drafts, event.conversation, undefined));
+      }
       // Events were missed, so what the live turns show may be wrong.
       if (event.kind === "lagged") live.clear();
       live.apply(event);

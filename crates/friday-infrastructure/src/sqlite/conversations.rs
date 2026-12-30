@@ -12,7 +12,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use super::{Database, read, timestamp};
 
-const COLUMNS: &str = "c.id, c.title, c.source, c.created_at, c.updated_at, c.archived, c.context_start, \
+const COLUMNS: &str = "c.id, c.title, c.source, c.created_at, c.updated_at, c.archived, c.context_start, c.named, \
      (SELECT COALESCE(MAX(seq) + 1, 0) FROM messages m WHERE m.conversation_id = c.id)";
 
 fn conversation(row: &Row<'_>) -> rusqlite::Result<Conversation> {
@@ -24,7 +24,8 @@ fn conversation(row: &Row<'_>) -> rusqlite::Result<Conversation> {
         updated_at: timestamp(row.get(4)?)?,
         archived: row.get(5)?,
         context_start: row.get(6)?,
-        message_count: row.get(7)?,
+        named: row.get(7)?,
+        message_count: row.get(8)?,
     }))
 }
 
@@ -37,8 +38,8 @@ fn find(db: &Connection, id: ConversationId) -> Result<Option<Conversation>> {
 impl ConversationRepository for Database {
     async fn add(&self, conversation: &Conversation) -> Result<()> {
         self.db().execute(
-            "INSERT INTO conversations (id, title, source, created_at, updated_at, archived, context_start)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            "INSERT INTO conversations (id, title, source, created_at, updated_at, archived, context_start, named)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
             params![
                 conversation.id.to_string(),
                 conversation.title,
@@ -47,6 +48,7 @@ impl ConversationRepository for Database {
                 conversation.updated_at.to_string(),
                 conversation.archived,
                 conversation.context_start,
+                conversation.named,
             ],
         )?;
         Ok(())
@@ -136,22 +138,34 @@ impl ConversationRepository for Database {
                 )?;
             }
             tx.execute(
-                "UPDATE conversations SET title = ?2, updated_at = ?3, archived = ?4, context_start = ?5 WHERE id = ?1",
+                "UPDATE conversations SET title = ?2, updated_at = ?3, archived = ?4, context_start = ?5, named = ?6
+                 WHERE id = ?1",
                 params![
                     id.to_string(),
                     conversation.title,
                     conversation.updated_at.to_string(),
                     conversation.archived,
                     conversation.context_start,
+                    conversation.named,
                 ],
             )?;
             Ok(Some(conversation))
         })
     }
+
+    async fn delete(&self, id: ConversationId) -> Result<bool> {
+        // The schema does the rest: messages go too, and audit entries stay without the link.
+        let deleted = self
+            .db()
+            .execute("DELETE FROM conversations WHERE id = ?1", [id.to_string()])?;
+        Ok(deleted > 0)
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use friday_domain::audit::{AuditLog, AuditOutcome, AuditQuery, ToolRecord};
+
     use super::*;
 
     fn now() -> Timestamp {
@@ -188,9 +202,17 @@ mod tests {
         };
         database.update(id, restart).await.unwrap();
         record(&database, id, "two", "2").await;
+        let name = &mut |conversation: &mut Conversation| {
+            conversation.suggest_title("Counting");
+            Ok(())
+        };
+        database.update(id, name).await.unwrap();
 
         let conversation = ConversationRepository::find(&database, id).await.unwrap().unwrap();
-        assert_eq!(conversation.title.as_deref(), Some("one"));
+        assert_eq!(
+            (conversation.title.as_deref(), conversation.named),
+            (Some("Counting"), true)
+        );
         assert_eq!((conversation.message_count, conversation.context_start), (4, 2));
         let messages = database.messages(id, 0).await.unwrap();
         assert_eq!(messages.iter().map(|m| m.seq).collect::<Vec<_>>(), [0, 1, 2, 3]);
@@ -228,6 +250,29 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(ids(all).await.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn deleting_takes_the_messages_but_not_the_audit_log() {
+        let database = Database::open_in_memory().unwrap();
+        let id = saved(&database, "Hi", "Hello!").await;
+        let other = saved(&database, "Stay", "Sure.").await;
+        let input = serde_json::json!({});
+        let record = ToolRecord::new(now(), Some(id), "save_note", &input, AuditOutcome::Ok, None);
+        AuditLog::record(&database, &record).await.unwrap();
+
+        assert!(ConversationRepository::delete(&database, id).await.unwrap());
+        assert!(!ConversationRepository::delete(&database, id).await.unwrap());
+        assert!(database.messages(id, 0).await.unwrap().is_empty());
+        assert_eq!(database.messages(other, 0).await.unwrap().len(), 2);
+        let query = AuditQuery {
+            limit: 10,
+            before: None,
+            conversation: None,
+            outcome: None,
+        };
+        let audit = AuditLog::list(&database, &query).await.unwrap();
+        assert_eq!((audit.len(), audit[0].record.conversation), (1, None));
     }
 
     #[tokio::test]

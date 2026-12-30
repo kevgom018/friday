@@ -65,6 +65,14 @@ pub enum Command {
     /// Bring an archived conversation back.
     Unarchive { conversation: String },
 
+    /// Delete a conversation and everything said in it, for good. `archive` only hides it.
+    Delete {
+        conversation: String,
+        /// Don't ask first.
+        #[arg(long, short)]
+        yes: bool,
+    },
+
     /// List what Friday is waiting for you to approve.
     Approvals,
     /// Let Friday do something she asked about.

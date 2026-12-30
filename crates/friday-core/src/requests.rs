@@ -67,6 +67,11 @@ pub async fn answer(friday: &Arc<Friday>, request: ClientMessage) -> Result<Daem
             friday.conversations.set_archived(&conversation, archived).await?;
             DaemonMessage::Ok
         }
+        ClientMessage::DeleteConversation { conversation } => {
+            let id = friday.conversations.resolve(&conversation).await?;
+            friday.turns.delete_conversation(id).await?;
+            DaemonMessage::Ok
+        }
         ClientMessage::ListApprovals => DaemonMessage::Approvals {
             items: friday.approvals.list().iter().map(convert::approval).collect(),
         },

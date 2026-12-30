@@ -1,4 +1,6 @@
-//! `history`, `show`, `rename`, `archive`, `unarchive` and `stop`.
+//! `history`, `show`, `rename`, `archive`, `unarchive`, `delete` and `stop`.
+
+use std::io::Write;
 
 use anyhow::Result;
 use friday_protocol::{ClientMessage, DaemonMessage};
@@ -56,6 +58,31 @@ pub async fn set_archived(place: &Place, conversation: String, archived: bool) -
     let archive = ClientMessage::ArchiveConversation { conversation, archived };
     expect_ok(&mut Link::open(place).await?, archive).await?;
     println!("{}", if archived { "Archived." } else { "Unarchived." });
+    Ok(())
+}
+
+pub async fn delete(place: &Place, mut conversation: String, yes: bool) -> Result<()> {
+    let mut link = Link::open(place).await?;
+    if !yes {
+        // A few letters of an id are easy to get wrong, so show which one it is.
+        match link.request(ClientMessage::GetConversation { conversation }).await? {
+            DaemonMessage::Conversation { summary, .. } => {
+                println!("{}", render::conversation_line(&summary));
+                conversation = summary.id;
+            }
+            other => return unexpected(other),
+        }
+        print!("Delete it for good? [y/N] ");
+        std::io::stdout().flush()?;
+        let mut answer = String::new();
+        std::io::stdin().read_line(&mut answer)?;
+        if !matches!(answer.trim().to_lowercase().as_str(), "y" | "yes") {
+            println!("Kept.");
+            return Ok(());
+        }
+    }
+    expect_ok(&mut link, ClientMessage::DeleteConversation { conversation }).await?;
+    println!("Deleted.");
     Ok(())
 }
 

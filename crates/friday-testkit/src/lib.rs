@@ -18,6 +18,9 @@ use tokio::net::{TcpListener, TcpStream, UnixStream};
 #[derive(Clone, Default)]
 pub struct Script {
     replies: Arc<Mutex<VecDeque<Value>>>,
+    /// For requests to name a conversation, which come between the others. Without one here
+    /// they fail, and the conversation keeps its first question as the title.
+    titles: Arc<Mutex<VecDeque<Value>>>,
     /// Answer requests for a stream with "400 Bad Request", as some servers do.
     refuse_streams: Arc<AtomicBool>,
 }
@@ -40,6 +43,10 @@ pub fn tool(name: &str, input: Value) -> Value {
 impl Script {
     pub fn push(&self, replies: impl IntoIterator<Item = Value>) {
         self.replies.lock().unwrap().extend(replies);
+    }
+
+    pub fn push_title(&self, title: &str) {
+        self.titles.lock().unwrap().push_back(text(title));
     }
 
     pub fn refuse_streams(&self) {
@@ -82,7 +89,12 @@ async fn fake_model(script: Script) -> u16 {
                     {
                         ("400 Bad Request", "streaming is not supported".to_string())
                     } else {
-                        match script.replies.lock().unwrap().pop_front() {
+                        // Friday's own turns always offer tools; naming a conversation never does.
+                        let replies = match request.get("tools") {
+                            Some(_) => &script.replies,
+                            None => &script.titles,
+                        };
+                        match replies.lock().unwrap().pop_front() {
                             Some(reply) if reply.get("stream").is_some() => ("stream", reply["stream"].to_string()),
                             Some(reply) => ("200 OK", reply.to_string()),
                             None => ("500 Error", "the script ran out".to_string()),

@@ -10,6 +10,7 @@ import { useAppearance } from "./state/appearance";
 import { useFriday, useRead } from "./state/friday";
 import { useLiveTurns } from "./state/live";
 import { go, SCREENS, type Screen, useRoute } from "./state/route";
+import { useSidebar } from "./state/sidebar";
 import { Icon } from "./ui/icons";
 import { Palette, SCREEN_NAMES } from "./ui/Palette";
 
@@ -17,6 +18,7 @@ export function App() {
   const { connection } = useFriday();
   const [palette, setPalette] = useState(false);
   const [appearance, setAppearance] = useAppearance();
+  const [hasSidebar, showSidebar] = useSidebar();
   const { screen, id } = useRoute();
   const isConnected = connection.state === "connected";
 
@@ -26,6 +28,7 @@ export function App() {
       const digit = Number(event.key);
       const numbered = Number.isInteger(digit) ? SCREENS[digit - 1] : undefined;
       if (event.key === "k") setPalette((open) => !open);
+      else if (event.key === "b") showSidebar((shown) => !shown);
       else if (event.key === "n") {
         setPalette(false);
         go("chats");
@@ -36,14 +39,15 @@ export function App() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [showSidebar]);
 
   if (connection.state === "lost") return <Offline failure={connection.failure} />;
   // For the few milliseconds before the first answer, an empty window beats a flash of text.
   if (!isConnected) return <main className="offline" data-tauri-drag-region aria-busy="true" />;
   return (
-    <div className="app">
-      <Sidebar current={screen} onSearch={() => setPalette(true)} />
+    <div className={hasSidebar ? "app" : "app no-sidebar"}>
+      <SidebarButton isShown={hasSidebar} onPress={() => showSidebar(!hasSidebar)} />
+      <Sidebar isShown={hasSidebar} current={screen} onSearch={() => setPalette(true)} />
       <main>
         <SetupBanner />
         {screen === "chats" && <Chats id={id} />}
@@ -58,12 +62,41 @@ export function App() {
   );
 }
 
-function Sidebar({ current, onSearch }: { current: Screen; onSearch: () => void }) {
+/** How many approvals wait for an answer. */
+function useWaiting(): number {
+  return useRead({ type: "list_approvals" }, "approvals").data?.items.length ?? 0;
+}
+
+/** Stays in the same place, beside the window's own buttons, whether the sidebar shows or not. */
+function SidebarButton({ isShown, onPress }: { isShown: boolean; onPress: () => void }) {
+  // Friday may be waiting for the user, so hiding the sidebar must not hide that.
+  const waiting = useWaiting();
+  const isNeeded = !isShown && waiting > 0;
+  const label = isShown ? "Hide sidebar" : "Show sidebar";
+  return (
+    <button
+      type="button"
+      className="icon-action sidebar-button"
+      aria-label={isNeeded ? `${label}, ${waiting} waiting for approval` : label}
+      aria-expanded={isShown}
+      title={`${label} (⌘B)`}
+      onClick={onPress}
+    >
+      <Icon name="sidebar" />
+      {isNeeded && <span className="count">{waiting}</span>}
+    </button>
+  );
+}
+
+type SidebarProps = { isShown: boolean; current: Screen; onSearch: () => void };
+
+function Sidebar({ isShown, current, onSearch }: SidebarProps) {
   const { live } = useFriday();
   const running = Object.keys(useLiveTurns(live)).length;
-  const waiting = useRead({ type: "list_approvals" }, "approvals").data?.items.length ?? 0;
+  const waiting = useWaiting();
   return (
-    <aside className="sidebar" data-tauri-drag-region>
+    // Hidden, it's still there so that it can slide, but nothing can reach it.
+    <aside className="sidebar" inert={!isShown} aria-hidden={!isShown} data-tauri-drag-region>
       <p className="wordmark" data-tauri-drag-region>
         <span className={`orb ${running ? "busy" : ""}`} />
         Friday

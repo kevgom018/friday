@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { TextArea, TextField } from "react-aria-components";
-import { ago, titleOf, words } from "../format";
+import { titleOf, words } from "../format";
 import type { JsonValue, TranscriptItem } from "../protocol";
-import { NEW_CHAT, SOURCE, useChange, useFriday, useRead } from "../state/friday";
+import { NEW_CHAT, useChange, useFriday, useRead } from "../state/friday";
 import { type LiveTurn, type Part, useLiveTurns } from "../state/live";
 import { go } from "../state/route";
 import { ApprovalCard } from "../ui/ApprovalCard";
@@ -69,11 +69,6 @@ export function Conversation({ id }: { id: string }) {
       <Problem>{changeError}</Problem>
       <div className="transcript" ref={bottom} role="log" aria-label="Messages" aria-busy={Boolean(turn)}>
         <div className="messages">
-          {summary && (
-            <p className="mono hint">
-              {summary.id.slice(0, 8)} · started from {summary.source} · {ago(summary.created_at)}
-            </p>
-          )}
           <Transcript items={data?.transcript ?? []} />
           {turn && <Live turn={turn} />}
           {notice && (
@@ -144,12 +139,11 @@ function Transcript({ items }: { items: TranscriptItem[] }) {
   });
 }
 
-function Said({ text, source }: { text: string; source?: string }) {
+function Said({ text }: { text: string }) {
   return (
     <div className="said">
       <span className="visually-hidden">You said:</span>
       {text}
-      {source && source !== SOURCE && <span className="mono hint">from {source}</span>}
     </div>
   );
 }
@@ -188,7 +182,7 @@ function Live({ turn }: { turn: LiveTurn }) {
   const isAsking = last?.kind === "approval" && !last.answer;
   return (
     <div className="live">
-      <Said text={turn.text} source={turn.source} />
+      <Said text={turn.text} />
       {turn.parts.map((part, index) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: parts are only added at the end
         <LivePart key={index} part={part} />

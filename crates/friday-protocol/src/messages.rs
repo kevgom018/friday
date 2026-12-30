@@ -60,6 +60,10 @@ pub enum ClientMessage {
         #[serde(default = "yes")]
         archived: bool,
     },
+    /// Remove a conversation and its messages for good. Refused while a turn runs in it.
+    DeleteConversation {
+        conversation: String,
+    },
     /// Everything waiting for a yes or no, oldest first.
     ListApprovals,
     /// Answer one, whichever client's turn it came from. The first answer counts.
@@ -280,6 +284,9 @@ pub enum Event {
     /// Created, renamed, archived, or new messages saved: refresh it in lists.
     ConversationUpdated {
         conversation: ConversationSummary,
+    },
+    ConversationDeleted {
+        conversation: String,
     },
     /// A goal or task was saved, by any client or by Friday.
     WorkUpdated {

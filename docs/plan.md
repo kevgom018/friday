@@ -104,6 +104,12 @@ Progress, by slice:
 Each integration is an MCP server Friday connects to
 ([ADR 0009](decisions/0009-integrations-as-mcp-servers.md)).
 
+- **Web access**, first because it needs no account of yours: `web_search` finds pages and
+  `read_page` reads one as text, in both clients, with links to the sources (FR-27).
+  - A page can contain text written to trick the model, and the address of a page can carry
+    data out. So `read_page` opens addresses from search results or from you, asks before
+    any other, and never opens ones on this computer or the home network.
+  - Reading only: filling in forms, signing in and buying are not part of this.
 - **Google**: Gmail and Google Calendar (OAuth, your own Google Cloud client).
 - **UPR Outlook**: mail and calendar through Microsoft Graph. Risk: UPR's Microsoft 365
   may require IT approval for a third-party app. Fallback: a published calendar link
@@ -116,7 +122,8 @@ Each integration is an MCP server Friday connects to
 - Decide before this phase: whether to keep the Gemini free tier once email and Moodle
   data flow through it (Google may use free-tier content to improve its products;
   [ADR 0004](decisions/0004-gemini-free-tier-default.md)).
-- **Done when** Friday can answer "what's due this week?" from Moodle and both calendars.
+- **Done when** Friday can answer "what's due this week?" from Moodle and both calendars,
+  and a question about today's news with links to where it read the answer.
 
 ### 5. Planner
 
@@ -215,6 +222,9 @@ Everything local ([ADR 0012](decisions/0012-local-speech.md)).
 
 - Phase 4: keep the Gemini free tier for personal data, pay for the paid tier, or
   route private requests to a local model?
+- Phase 4: which search service does Friday use? One with its own key (such as Brave Search
+  or Tavily) works with every model, local ones too; a model provider's built-in search
+  needs no extra key but works only with that provider.
 - Phase 4: will UPR's Microsoft 365 allow a personal app to read mail and calendar?
 - Phase 5: which calendar do plans get written to (Google, Outlook, or Friday's own)?
 - Phase 10: iPhone client as an installable web app (no Apple developer account; web

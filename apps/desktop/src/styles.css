@@ -162,9 +162,50 @@ textarea {
 /* Frame ------------------------------------------------------------------------------ */
 
 .app {
+  --slide: 0.18s ease-out;
   display: grid;
   grid-template-columns: 208px minmax(0, 1fr);
   height: 100%;
+  transition: grid-template-columns var(--slide);
+}
+
+.app.no-sidebar {
+  grid-template-columns: 0 minmax(0, 1fr);
+}
+
+/* On the line of the macOS window buttons, to their right. */
+.icon-action.sidebar-button {
+  position: fixed;
+  top: 3px;
+  left: 80px;
+  z-index: 1;
+  height: 26px;
+}
+
+.sidebar-button .count {
+  position: absolute;
+  top: -3px;
+  right: -6px;
+  min-width: 16px;
+  padding: 0 4px;
+  font-size: 10px;
+  line-height: 16px;
+}
+
+/* Without the sidebar, whatever is in the window's corner makes room for those buttons. */
+.screen-header,
+.chat-list,
+.banner {
+  transition: padding var(--slide);
+}
+
+.no-sidebar .screen:first-child > .screen-header,
+.no-sidebar .banner {
+  padding-left: 128px;
+}
+
+.no-sidebar .chats:first-child > .chat-list {
+  padding-top: 40px;
 }
 
 .app > main {
@@ -181,6 +222,9 @@ textarea {
   /* Room for the macOS window buttons, which float over the page. */
   padding: 44px 12px 12px;
   border-right: 1px solid var(--line);
+  /* Sliding away uncovers the screen instead of squeezing what's in here. */
+  width: 208px;
+  justify-self: end;
 }
 
 .wordmark {
@@ -550,6 +594,18 @@ kbd {
   box-shadow: inset 2px 0 var(--accent);
 }
 
+.menu-item.danger {
+  color: var(--bad);
+}
+
+.menu-corner {
+  position: fixed;
+}
+
+.popover.small {
+  min-width: 140px;
+}
+
 .menu-item[data-selected] {
   color: var(--accent);
   font-weight: 600;
@@ -670,6 +726,10 @@ kbd {
   padding: 20px;
 }
 
+.sheet p + footer {
+  margin-top: 18px;
+}
+
 .sheet h2 {
   margin-bottom: 14px;
   font-size: 16px;
@@ -680,7 +740,8 @@ form {
   gap: 14px;
 }
 
-form footer {
+form footer,
+.sheet footer {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
@@ -771,7 +832,8 @@ input::-webkit-search-cancel-button {
   text-decoration: none;
 }
 
-.chat-row:hover {
+.chat-row:hover,
+.chat-row.chosen {
   background: var(--accent-soft);
 }
 
@@ -784,6 +846,22 @@ input::-webkit-search-cancel-button {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.chat-row.renaming {
+  /* As tall as it was, so the list doesn't jump. */
+  min-height: 56px;
+  align-content: center;
+  background: var(--accent-soft);
+  box-shadow: inset 2px 0 var(--accent);
+}
+
+.chat-row input {
+  width: 100%;
+  padding: 4px 7px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--bg);
 }
 
 .chat-meta {

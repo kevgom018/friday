@@ -20,7 +20,10 @@ use friday_domain::{Timestamp, Title};
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 
 /// Migrations in order; the database's `user_version` is how many have been applied.
-const MIGRATIONS: &[&str] = &[include_str!("migrations/0001_initial.sql")];
+const MIGRATIONS: &[&str] = &[
+    include_str!("migrations/0001_initial.sql"),
+    include_str!("migrations/0002_conversation_names.sql"),
+];
 
 pub struct Database {
     conn: Mutex<Connection>,
@@ -134,6 +137,43 @@ mod tests {
         // Running them again is a no-op.
         migrate(&mut database.db()).unwrap();
         assert_eq!(database.schema_version().unwrap(), MIGRATIONS.len());
+    }
+
+    #[test]
+    fn older_conversations_keep_titles_the_user_chose() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(MIGRATIONS[0]).unwrap();
+        conn.pragma_update(None, "user_version", 1).unwrap();
+        let long = "word ".repeat(40);
+        let cut = format!("{}…", long[..59].trim_end());
+        for (id, title, question) in [
+            ("question", "Plan my week", "Plan my week"),
+            ("cut", cut.as_str(), long.as_str()),
+            ("renamed", "Exam", "Plan my week"),
+        ] {
+            let content = serde_json::json!([
+                {"type": "text", "text": "<context>Local time: now</context>"},
+                {"type": "text", "text": question},
+            ]);
+            conn.execute(
+                "INSERT INTO conversations (id, title, source, created_at, updated_at) VALUES (?1, ?2, 'cli', '', '')",
+                [id, title],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO messages (conversation_id, seq, role, content, created_at) VALUES (?1, 0, 'user', ?2, '')",
+                [id, &content.to_string()],
+            )
+            .unwrap();
+        }
+        migrate(&mut conn).unwrap();
+        let mut named = conn.prepare("SELECT id FROM conversations WHERE named = 1").unwrap();
+        let named: Vec<String> = named
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(named, ["renamed"]);
     }
 
     #[test]

@@ -92,13 +92,19 @@ capabilities! {
         title: "Rename a conversation",
         messages: ["rename_conversation"],
         cli: ["rename ab12 'Exam prep'"],
-        app: "Chats → a conversation → Rename",
+        app: "Chats → right-click a conversation, or Rename",
     }
     ArchiveConversation {
         title: "Archive a conversation and bring it back",
         messages: ["archive_conversation"],
         cli: ["archive ab12", "unarchive ab12"],
-        app: "Chats → a conversation → Archive",
+        app: "Chats → right-click a conversation, or Archive",
+    }
+    DeleteConversation {
+        title: "Delete a conversation for good",
+        messages: ["delete_conversation"],
+        cli: ["delete ab12 --yes"],
+        app: "Chats → right-click a conversation → Delete",
     }
     ListApprovals {
         title: "See what is waiting for a yes or no",
@@ -214,6 +220,7 @@ pub fn of(message: &ClientMessage) -> &'static [Capability] {
         ClientMessage::GetConversation { .. } => &[ReadConversation, ContinueConversation],
         ClientMessage::RenameConversation { .. } => &[RenameConversation],
         ClientMessage::ArchiveConversation { .. } => &[ArchiveConversation],
+        ClientMessage::DeleteConversation { .. } => &[DeleteConversation],
         ClientMessage::ListApprovals => &[ListApprovals],
         ClientMessage::AnswerApproval { .. } => &[AnswerApproval],
         ClientMessage::ListWork { .. } => &[ViewWork],
@@ -269,6 +276,11 @@ pub const EXEMPTIONS: &[Exemption] = &[
         only_in: Client::App,
         what: "Light, dark or system appearance",
         reason: "A terminal has its own colors.",
+    },
+    Exemption {
+        only_in: Client::App,
+        what: "Hiding the sidebar (⌘B)",
+        reason: "A terminal has no sidebar.",
     },
 ];
 

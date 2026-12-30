@@ -34,6 +34,7 @@ daemon's answers are in `crates/friday-core/src/connection.rs` and `requests.rs`
 | `get_conversation` | `conversation` |
 | `rename_conversation` | `ok` |
 | `archive_conversation` | `ok` |
+| `delete_conversation` | `ok` |
 | `list_approvals` | `approvals` |
 | `answer_approval` | `ok` |
 | `list_work` | `work` |
@@ -153,7 +154,8 @@ and message text, case-insensitively. Newest activity first.
 ]}
 ```
 
-`title` is `null` until the first message is saved.
+`title` is `null` until the first turn is saved, then the first question. Soon after `done`,
+the model's title replaces it and a `conversation_updated` event says so.
 
 ### get_conversation
 
@@ -190,6 +192,16 @@ number; one message can produce several items.
 
 `archived` defaults to `true`; send `false` to unarchive. Both reply `ok` and publish a
 `conversation_updated` event.
+
+### delete_conversation
+
+```json
+{"type": "delete_conversation", "conversation": "c69deec9"}
+```
+
+Removes the conversation and its messages for good, replies `ok` and publishes
+`conversation_deleted`. Audit entries stay, without their `conversation`. While a turn runs
+there it's an `error`. Clients ask the user before sending this.
 
 ### list_work, save_goal, save_task
 
@@ -262,7 +274,8 @@ those.
 
 | Event `kind` | Fields | When |
 | --- | --- | --- |
-| `conversation_updated` | `conversation` (a summary, as in `list_conversations`) | Created, renamed, archived, or a turn saved |
+| `conversation_updated` | `conversation` (a summary, as in `list_conversations`) | Created, renamed (by the user or the model), archived, or a turn saved |
+| `conversation_deleted` | `conversation` (its id) | Deleted for good |
 | `turn_started` | `conversation`, `text`, `source` | A client sent `chat` |
 | `text_delta` | `conversation`, `text` | A piece of the text being written |
 | `text` | `conversation`, `text` | A whole block of text; replaces the pieces |
@@ -313,7 +326,7 @@ Answers at once, even while loading.
 | --- | --- |
 | 1 | Phase 1: `chat` with a client-chosen session name, `reset`, `status`. |
 | 2 | Phase 2: stored conversations (`turn_started`, `list_conversations`, `get_conversation`, `rename_conversation`, `archive_conversation`), `subscribe` and events, `protocol` in `status`; `reset` removed. |
-| 3 | Phase 3: approvals have ids and can be answered from any connection (`answer_approval` replaces `confirm`); turns outlive their client; `cancel_turn`, `text_delta`, work board, schedule, audit and settings requests; `status` has a `state`; a malformed line gets `error` instead of closing the connection. |
+| 3 | Phase 3: approvals have ids and can be answered from any connection (`answer_approval` replaces `confirm`); turns outlive their client; `cancel_turn`, `text_delta`, work board, schedule, audit and settings requests; `status` has a `state`; a malformed line gets `error` instead of closing the connection. Added since: `delete_conversation`, `conversation_deleted`. |
 
 ## Adding a message
 

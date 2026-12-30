@@ -21,8 +21,9 @@ each thing is done in the app, to see that it sends these messages.
 | List and search conversations, archived ones too | `friday history`<br>`friday history exam --all -n 5` | Chats, search field, Show archived | `list_conversations` |
 | Read a conversation | `friday show ab12` | Chats → a conversation | `get_conversation` |
 | Continue the latest conversation, or any other | `friday chat --conversation ab12`<br>`friday chat --resume` | Chats → a conversation (the latest is on top) | `get_conversation`, `list_conversations`, `chat` |
-| Rename a conversation | `friday rename ab12 'Exam prep'` | Chats → a conversation → Rename | `rename_conversation` |
-| Archive a conversation and bring it back | `friday archive ab12`<br>`friday unarchive ab12` | Chats → a conversation → Archive | `archive_conversation` |
+| Rename a conversation | `friday rename ab12 'Exam prep'` | Chats → right-click a conversation, or Rename | `rename_conversation` |
+| Archive a conversation and bring it back | `friday archive ab12`<br>`friday unarchive ab12` | Chats → right-click a conversation, or Archive | `archive_conversation` |
+| Delete a conversation for good | `friday delete ab12 --yes` | Chats → right-click a conversation → Delete | `delete_conversation` |
 | See what is waiting for a yes or no | `friday approvals` | Approvals | `list_approvals` |
 | Approve or decline, whichever client the request came from | `friday approve ab12`<br>`friday decline ab12` | Approvals, and in the conversation | `answer_approval` |
 | See goals and tasks, closed ones too | `friday board`<br>`friday board --all` | Work board, Show closed | `list_work` |
@@ -50,6 +51,7 @@ Only in one client, on purpose:
 | CLI | `/new`, `/quit`, ids by their first letters | Ways of typing what the app does by clicking. |
 | App | ⌘K palette, shortcuts, window controls | Ways of clicking what the CLI does by typing. |
 | App | Light, dark or system appearance | A terminal has its own colors. |
+| App | Hiding the sidebar (⌘B) | A terminal has no sidebar. |
 
 <!-- end of parity table -->
 
@@ -62,13 +64,17 @@ conversations and records, and what happens in one appears in the other at once.
 above says where everything is.
 
 - **Chats**: every conversation from every client. Turns show live, word by word, wherever
-  they were started. Stopping one gives you your text back.
+  they were started. Stopping one gives you your text back. Right-click a chat (or press
+  Shift+F10 on it) to rename, archive or delete it. While renaming, Enter or a click
+  elsewhere saves, and Escape doesn't.
 - **Work board**: goals, and tasks by status. The `⋯` menu keeps, pauses, reprioritizes,
   finishes or drops one; its title opens the rest.
 - **Schedule**: a week of events, with your routines shaded behind them.
 - **Approvals**: what's waiting for a yes or no, with a count in the sidebar. The same
   request also appears in its conversation.
 - **Audit**: what Friday did, by outcome or conversation.
+- **The sidebar** hides with the button beside the window's own (or ⌘B), and stays hidden
+  until you bring it back. The button then shows how many approvals are waiting.
 - **Settings**: provider, model, names and persona, saved to `friday.toml` with your comments
   kept; keys, saved to the OS keychain; dark, light or system appearance.
 
@@ -76,6 +82,7 @@ above says where everything is.
 | --- | --- |
 | ⌘K | Go to a screen or a chat, start something new, or type a question to ask it |
 | ⌘N | New chat |
+| ⌘B | Hide or show the sidebar |
 | ⌘1 … ⌘6, ⌘, | The six screens, Settings |
 | Enter, Shift+Enter | Send, new line |
 
@@ -102,7 +109,7 @@ reply instead. Up to `max_steps` model calls per request (default 12). Tool acti
 
 ### Saved conversations
 
-*FR-3, FR-4, FR-5.* Every conversation is saved in the database and can be continued
+*FR-3, FR-4, FR-5, FR-7.* Every conversation is saved in the database and can be continued
 later, from any client.
 
 ```sh
@@ -114,10 +121,21 @@ friday chat --resume           # continue the most recent one (shows its last li
 friday chat -c c69deec9        # continue a particular one
 friday rename c69deec9 Calculus exam prep
 friday archive c69deec9        # hide it from the usual lists; unarchive brings it back
+friday delete c69deec9         # remove it for good; asks first, unless you add --yes
 ```
 
-Titles come from the first thing you said (up to 60 characters) until you rename one. When a conversation passes `history_messages` (default 200)
-messages, Friday stops sending the older ones to the model but keeps them in the
+Deleting removes a conversation and its messages, and can't be undone. What Friday did in it
+stays: tasks, events, notes and the audit log, which no longer says where it happened. A
+conversation Friday is working in has to be stopped first. Only you can delete one: Friday
+has no tool for it.
+
+After the first reply, the model gives the conversation a short title, in the background so
+that nobody waits for it. Until then, or if that fails, your first question stands in, and
+Friday tries again after the next reply. A title you give is never replaced. Conversations
+from before this feature get their title after their next reply. Naming one costs a small
+extra request to the model. `friday ask` without the daemon ends before there's a title.
+
+When a conversation passes `history_messages` (default 200) messages, Friday stops sending the older ones to the model but keeps them in the
 transcript ([ADR 0007](decisions/0007-restart-context-instead-of-trimming.md)).
 
 ### Work board and schedule
@@ -233,6 +251,7 @@ Service; `friday auth remove <name>` deletes it.
 | **UPR Outlook**: mail and calendar via Microsoft Graph (read) | 4 | FR-23, FR-24 |
 | **Moodle** (`online.upr.edu`): courses, assignments, due dates, grades | 4 | FR-25 |
 | Integrations as MCP servers | 4 | FR-26, NFR-9 |
+| **Web access**: search the web and read pages, with links to the sources | 4 | FR-27 |
 | **Planner**: study plans with an adaptive 1–3+ week horizon, proposed for approval, written to a calendar | 5 | FR-14, FR-30–FR-33 |
 | **iPhone access**: chats, work board and approvals from anywhere, through the daemon on the Mac over a private network (Tailscale); device pairing and revocation | 10 | FR-60, FR-61, NFR-14 |
 | **Automatic backups**: nightly copies to a folder you choose; `friday backup` and `friday restore` | 10 | FR-62, NFR-15 |

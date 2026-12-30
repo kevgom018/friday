@@ -17,6 +17,7 @@ erDiagram
     conversations {
         text id PK
         text title
+        int named
         text source
         int archived
         int context_start
@@ -80,8 +81,11 @@ Every table except `messages` and `audit_log` also has `created_at` and `updated
 ### conversations and messages
 
 A conversation is one chat thread from any client. `source` records which client
-started it (`cli`, `app`, `voice`). `title` is set from the first user message (60
-characters at most) unless renamed. `archived` hides it from default lists.
+started it (`cli`, `app`, `voice`); clients don't have to show it. `title` is the first user
+message (60 characters at most) until `named` is 1, which means that the model or the user
+chose the title. Only the user can change it then. `archived` hides it from default lists.
+Deleting a conversation deletes its messages (`ON DELETE CASCADE`); its audit entries stay,
+with an empty `conversation_id`.
 
 Messages are numbered by `seq` from 0 within their conversation. `content` is the JSON
 array of content blocks of `friday_domain::messages::Message`: text, tool calls, tool results,
@@ -161,6 +165,7 @@ in-process CLI can use the database at the same time.
 | Version | File | Change |
 | --- | --- | --- |
 | 1 | `0001_initial.sql` | Conversations, messages, goals, tasks, events, routines, audit log. |
+| 2 | `0002_conversation_names.sql` | `conversations.named`. Existing titles that aren't the first question count as the user's own. |
 
 ## Planned
 

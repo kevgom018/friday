@@ -18,6 +18,7 @@ const PATHS = {
   next: "m8 5 5 5-5 5",
   down: "m5.5 8 4.5 4.5L14.5 8",
   tool: "m5 6 3.5 4L5 14M10 14h5",
+  sidebar: "M4 4.5h12a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1ZM8 4.5v11",
   close: "m5.5 5.5 9 9M14.5 5.5l-9 9",
 } as const;
 

@@ -49,6 +49,9 @@ Pull the changes and run the installer again:
 git pull && scripts/install.sh
 ```
 
+On macOS, the installer reopens the app if it was open (a message you were still typing is
+lost). On Linux, quit it and open it again.
+
 The database upgrades itself on first open (migrations, [data-model.md](data-model.md)).
 An older Friday refuses to open a database written by a newer one.
 

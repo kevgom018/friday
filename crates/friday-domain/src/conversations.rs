@@ -33,8 +33,10 @@ pub struct Conversation {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ConversationState {
     pub id: ConversationId,
-    /// Set from the first message unless renamed; `None` until something is said.
+    /// The first question until the conversation is `named`; `None` until something is said.
     pub title: Option<String>,
+    /// Whether the model or the user chose the title. Nobody but the user changes it then.
+    pub named: bool,
     pub source: ClientSource,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
@@ -56,6 +58,7 @@ impl Conversation {
         Self::restore(ConversationState {
             id: ConversationId::new(),
             title: None,
+            named: false,
             source,
             created_at: now,
             updated_at: now,
@@ -79,8 +82,24 @@ impl Conversation {
             bail!("the title is empty");
         }
         self.state.title = Some(title.to_string());
+        self.state.named = true;
         self.state.updated_at = now;
         Ok(())
+    }
+
+    /// Takes the model's idea for a title, unless the conversation already has a chosen one
+    /// or there's nothing usable in it. Returns whether it did. This isn't activity, so the
+    /// conversation keeps its place in the lists.
+    pub fn suggest_title(&mut self, suggestion: &str) -> bool {
+        if self.state.named {
+            return false;
+        }
+        let Some(title) = tidy_title(suggestion) else {
+            return false;
+        };
+        self.state.title = Some(title);
+        self.state.named = true;
+        true
     }
 
     /// Hides it from, or returns it to, the default lists.
@@ -88,7 +107,7 @@ impl Conversation {
         self.state.archived = archived;
     }
 
-    /// Adds a finished turn. The first one also names the conversation.
+    /// Adds a finished turn. The first question serves as the title until there's a better one.
     pub fn record_turn(&mut self, messages: &[Message], provider: &str, now: Timestamp) {
         for message in messages {
             self.unsaved.push(StoredMessage {
@@ -100,7 +119,7 @@ impl Conversation {
             self.state.message_count += 1;
         }
         if self.state.title.is_none() {
-            self.state.title = title_from(messages);
+            self.state.title = first_question(messages);
         }
         self.state.updated_at = now;
     }
@@ -121,23 +140,61 @@ impl Conversation {
     }
 }
 
-/// A short title from the first thing the user said.
-fn title_from(messages: &[Message]) -> Option<String> {
-    const MAX: usize = 60;
-    let text = messages
-        .iter()
-        .filter(|message| message.role == Role::User)
-        .flat_map(|message| &message.content)
-        .find_map(|block| match block {
-            ContentBlock::Text { text } if !is_runtime_context(text) && !text.trim().is_empty() => Some(text),
+/// Longest title that isn't the user's own, in characters.
+const MAX_TITLE: usize = 60;
+
+/// What was said, without tool calls and the runtime context.
+fn said(messages: &[Message]) -> impl Iterator<Item = (Role, &str)> {
+    messages.iter().flat_map(|message| {
+        message.content.iter().filter_map(|block| match block {
+            ContentBlock::Text { text } if !is_runtime_context(text) && !text.trim().is_empty() => {
+                Some((message.role, text.trim()))
+            }
             _ => None,
-        })?;
+        })
+    })
+}
+
+fn first_question(messages: &[Message]) -> Option<String> {
+    let (_, text) = said(messages).find(|(role, _)| *role == Role::User)?;
+    Some(shorten(text, MAX_TITLE))
+}
+
+/// How a conversation began: enough to see what it's about, however long it became.
+pub fn opening(messages: &[Message]) -> String {
+    const MAX_PARTS: usize = 6;
+    const MAX_PART: usize = 1000;
+    said(messages)
+        .take(MAX_PARTS)
+        .map(|(role, text)| {
+            let who = match role {
+                Role::User => "User",
+                Role::Assistant => "Assistant",
+            };
+            format!("{who}: {}", shorten(text, MAX_PART))
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Models like to decorate: `**Title: "Exam prep."**` is just Exam prep.
+fn tidy_title(suggestion: &str) -> Option<String> {
+    let decoration = ['*', '"', '“', '”', '`', ' '];
+    let line = suggestion.lines().map(str::trim).find(|line| !line.is_empty())?;
+    let line = line.trim_start_matches('#').trim_matches(decoration);
+    let line = line.strip_prefix("Title:").unwrap_or(line);
+    let line = line.trim_matches(decoration).trim_end_matches('.').trim();
+    (!line.is_empty()).then(|| shorten(line, MAX_TITLE))
+}
+
+/// On one line, and at most `max` characters long.
+fn shorten(text: &str, max: usize) -> String {
     let words = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    if words.chars().count() <= MAX {
-        return Some(words);
+    if words.chars().count() <= max {
+        return words;
     }
-    let cut: String = words.chars().take(MAX - 1).collect();
-    Some(format!("{}…", cut.trim_end()))
+    let cut: String = words.chars().take(max - 1).collect();
+    format!("{}…", cut.trim_end())
 }
 
 #[derive(Debug, Clone)]
@@ -172,6 +229,8 @@ pub trait ConversationRepository: Send + Sync {
     /// Loads, edits and saves (with any new messages) in one transaction. `None` if there's
     /// no such conversation.
     async fn update(&self, id: ConversationId, edit: Edit<'_, Conversation>) -> Result<Option<Conversation>>;
+    /// Removes it and its messages for good. Returns whether it was there.
+    async fn delete(&self, id: ConversationId) -> Result<bool>;
 }
 
 #[cfg(test)]
@@ -216,6 +275,42 @@ mod tests {
         conversation.record_turn(&turn("more"), "p", now());
         assert_eq!(conversation.title.as_deref(), Some("Exam"));
         assert!(conversation.rename("  ", now()).is_err());
+    }
+
+    #[test]
+    fn the_models_title_replaces_the_question_but_never_a_chosen_one() {
+        let mut conversation = Conversation::start(ClientSource::new("cli"), now());
+        conversation.record_turn(&turn("when is my exam"), "p", now());
+        assert!(!conversation.named);
+        assert!(!conversation.suggest_title(" \n\"\" "));
+        assert_eq!(conversation.title.as_deref(), Some("when is my exam"));
+        assert!(conversation.suggest_title("\n**Title: \"Exam date.\"**\nIt fits."));
+        assert_eq!(conversation.title.as_deref(), Some("Exam date"));
+        assert!(!conversation.suggest_title("Another"));
+
+        let mut renamed = Conversation::start(ClientSource::new("cli"), now());
+        renamed.record_turn(&turn("when is my exam"), "p", now());
+        renamed.rename("Mine", now()).unwrap();
+        assert!(!renamed.suggest_title("Exam date"));
+        assert_eq!(renamed.title.as_deref(), Some("Mine"));
+    }
+
+    #[test]
+    fn titles_keep_what_belongs_to_them() {
+        assert_eq!(tidy_title("# Learning C#").as_deref(), Some("Learning C#"));
+        let long = tidy_title(&"word ".repeat(40)).unwrap();
+        assert!(long.chars().count() <= 60 && long.ends_with('…'));
+    }
+
+    #[test]
+    fn the_opening_is_what_was_said_first() {
+        let messages: Vec<_> = (0..9).flat_map(|_| turn("Plan\nmy week")).collect();
+        let opening = opening(&messages);
+        assert!(
+            opening.starts_with("User: Plan my week\nAssistant: Sure.\n"),
+            "{opening}"
+        );
+        assert_eq!(opening.lines().count(), 6);
     }
 
     #[test]

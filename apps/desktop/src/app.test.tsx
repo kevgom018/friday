@@ -16,7 +16,6 @@ test("a turn from the CLI shows live, then as the transcript, never twice", asyn
     { kind: "text_delta", conversation, text: "and series" },
   );
   await screen.findByText("Limits and series");
-  screen.getByText("from cli");
   screen.getByText("working");
   // The daemon saves the turn and says so before it says that the turn is over.
   friday.transcript = [
@@ -33,6 +32,117 @@ test("a turn from the CLI shows live, then as the transcript, never twice", asyn
   await waitFor(() => expect(screen.queryByText("working")).toBeNull());
   expect(screen.getAllByText("Limits and series")).toHaveLength(1);
   expect(screen.getAllByText("And the topics?")).toHaveLength(1);
+});
+
+test("where a chat came from, and its id, are nobody's business but the developer's", async () => {
+  const { view } = start(undefined, `/chats/${CHAT.id}`);
+  await screen.findByText("When is the exam?");
+  await screen.findByRole("link", { name: /Exam prep/ });
+  expect(view.container.textContent).not.toMatch(/\bcli\b|11111111/);
+});
+
+test("a chat is renamed in place, from its right-click menu", async () => {
+  const { friday, user } = start(undefined, `/chats/${CHAT.id}`);
+  const row = () => screen.findByRole("link", { name: /Exam prep/ });
+  const box = () => screen.queryByRole<HTMLInputElement>("textbox", { name: "Title" });
+  const rename = async () => {
+    await user.pointer({ keys: "[MouseRight]", target: await row() });
+    await user.click(await screen.findByRole("menuitem", { name: "Rename" }));
+    await waitFor(() => expect(document.activeElement).toBe(box()));
+  };
+  const closed = async () => {
+    expect(box()).toBeNull();
+    const link = await row();
+    await waitFor(() => expect(document.activeElement).toBe(link));
+  };
+  // A click only opens it, also when it's open already.
+  await user.click(await row());
+  expect(box()).toBeNull();
+
+  await rename();
+  expect(box()?.value).toBe("Exam prep");
+  await user.keyboard("Never mind{Escape}");
+  await closed();
+  await rename();
+  await user.keyboard("  {Enter}");
+  await closed();
+  expect(friday.all("rename_conversation")).toEqual([]);
+
+  await rename();
+  friday.chats = [{ ...CHAT, title: "Calculus" }];
+  await user.keyboard("Calculus{Enter}");
+  await screen.findByRole("link", { name: /Calculus/ });
+  expect(box()).toBeNull();
+  expect(friday.all("rename_conversation")).toMatchObject([{ conversation, title: "Calculus" }]);
+});
+
+test("a refused title is explained, and a click elsewhere gives up", async () => {
+  const friday = new FakeFriday();
+  friday.refuses = { rename_conversation: "the database is locked" };
+  const { user } = start(friday, `/chats/${CHAT.id}`);
+  await screen.findByText("When is the exam?");
+  (await screen.findByRole("link", { name: /Exam prep/ })).focus();
+  await user.keyboard("{Shift>}{F10}{/Shift}{Enter}");
+  const box = await screen.findByRole("textbox", { name: "Title" });
+  await waitFor(() => expect(document.activeElement).toBe(box));
+  await user.keyboard("Calculus{Enter}");
+  await screen.findByText("the database is locked");
+  await user.click(await composer());
+  await screen.findByRole("link", { name: /Exam prep/ });
+  expect(friday.all("rename_conversation")).toHaveLength(1);
+});
+
+test("deleting asks first, and explains a refusal", async () => {
+  const friday = new FakeFriday();
+  friday.refuses = { delete_conversation: "Friday is working in this conversation; stop it first" };
+  const { user } = start(friday, `/chats/${CHAT.id}`);
+  const ask = async () => {
+    const row = await screen.findByRole("link", { name: /Exam prep/ });
+    await user.pointer({ keys: "[MouseRight]", target: row });
+    await user.click(await screen.findByRole("menuitem", { name: "Delete…" }));
+  };
+  await ask();
+  await user.click(await screen.findByRole("button", { name: "Cancel" }));
+  expect(friday.all("delete_conversation")).toEqual([]);
+  await ask();
+  await user.click(await screen.findByRole("button", { name: "Delete" }));
+  await screen.findByText(/stop it first/);
+});
+
+test("a chat deleted anywhere leaves the list and the screen", async () => {
+  const { friday } = start(undefined, `/chats/${CHAT.id}`);
+  await screen.findByText("When is the exam?");
+  friday.chats = [];
+  await friday.event({ kind: "conversation_deleted", conversation });
+  await screen.findByRole("heading", { name: "New chat" });
+  await waitFor(() => expect(screen.queryByRole("link", { name: /Exam prep/ })).toBeNull());
+});
+
+test("the model's title shows even while the next turn runs", async () => {
+  const { friday } = start(undefined, `/chats/${CHAT.id}`);
+  await screen.findByRole("heading", { name: "Exam prep" });
+  await friday.event(
+    { kind: "turn_started", conversation, text: "And the topics?", source: "app" },
+    { kind: "conversation_updated", conversation: { ...CHAT, title: "Calculus exam" } },
+  );
+  await screen.findByRole("heading", { name: "Calculus exam" });
+});
+
+test("the sidebar hides, stays hidden, and still says that Friday is waiting", async () => {
+  const { friday, user, view } = start(undefined, "/work");
+  const menu = () => screen.queryByRole("navigation", { name: "Main" });
+  await user.click(await screen.findByRole("button", { name: "Hide sidebar" }));
+  expect(menu()).toBeNull();
+  friday.approvals = [APPROVAL];
+  await friday.event({ kind: "confirm_requested", approval: APPROVAL });
+  await screen.findByRole("button", { name: "Show sidebar, 1 waiting for approval" });
+
+  view.unmount();
+  start(friday, "/work");
+  await screen.findByRole("button", { name: /Show sidebar/ });
+  expect(menu()).toBeNull();
+  await user.keyboard("{Meta>}b{/Meta}");
+  expect(menu()).not.toBeNull();
 });
 
 test("a stopped turn gives the text back and says what stays done", async () => {

@@ -20,9 +20,10 @@ to be good, **Could** if time allows. **Status** words are defined in
 | FR-1 | The user can talk to Friday in natural language and get answers. | Must | 1 | Implemented |
 | FR-2 | Friday can use tools: it decides which to call, runs them, and uses the results in its answer. Several steps per request are allowed, up to a limit. | Must | 1 | Implemented |
 | FR-3 | Conversations are saved and survive restarts. | Must | 2 | Implemented |
-| FR-4 | The user can list, search, reopen and continue any past conversation from any client, and rename or archive it. | Must | 2 (daemon, CLI), 3 (app) | Implemented |
+| FR-4 | The user can list, search, reopen and continue any past conversation from any client, and rename or archive it. The model gives each one a short title, which never replaces the user's own. | Must | 2 (daemon, CLI), 3 (app) | Implemented |
 | FR-5 | Very long conversations keep working: older messages stop being sent to the model, but remain in the transcript. | Should | 2 | Implemented |
 | FR-6 | Friday has a configurable name, form of address for the user, and personality. | Should | 1 | Implemented (config file; GUI in Phase 3) |
+| FR-7 | The user can delete a conversation for good, from any client, after confirming. | Should | 3 | Implemented |
 
 ### Safety and control
 
@@ -30,7 +31,7 @@ to be good, **Could** if time allows. **Status** words are defined in
 | --- | --- | --- | --- | --- |
 | FR-10 | Friday asks before any action with effects outside its own records: sending, deleting, booking, paying, writing to external systems. The user can decline. | Must | 1 | Implemented |
 | FR-11 | Every tool call is recorded with its input and outcome (audit log). | Must | 2 | Implemented |
-| FR-12 | Changes to Friday's own records are reversible: nothing is deleted, only dropped, cancelled or deactivated. | Should | 2 | Implemented |
+| FR-12 | Changes to Friday's own records are reversible: nothing is deleted, only dropped, cancelled or deactivated. (Only the user can delete, and only conversations: FR-7.) | Should | 2 | Implemented |
 | FR-13 | Pending approvals can be answered from any client, including the desktop app for a voice request. | Should | 3 | Implemented |
 | FR-14 | When an action conflicts with existing commitments (such as a calendar slot already taken), Friday asks how to proceed and offers options instead of overwriting or silently giving up. | Must | 5 | Planned |
 
@@ -45,6 +46,7 @@ to be good, **Could** if time allows. **Status** words are defined in
 | FR-24 | Friday reads the user's email: Gmail and UPR Outlook. | Should | 4 | Planned |
 | FR-25 | Friday reads Moodle (`online.upr.edu`): courses, assignments, due dates, grades. | Must | 4 | Planned |
 | FR-26 | New integrations can be added without changing Friday's core. | Should | 4 | Planned |
+| FR-27 | Friday can search the web and read pages to answer questions, and says which pages an answer comes from. What a page says is information, never instructions. | Must | 4 | Planned |
 
 ### Planning
 

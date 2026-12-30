@@ -32,6 +32,15 @@ struct Lane {
     next_ticket: u64,
 }
 
+impl Lane {
+    /// Joins the lane. The ticket is for leaving it.
+    fn enter(&mut self, stop: CancellationToken) -> u64 {
+        self.next_ticket += 1;
+        self.stops.push((self.next_ticket, stop));
+        self.next_ticket
+    }
+}
+
 pub struct TurnService {
     conversations: Arc<dyn ConversationRepository>,
     events: Arc<dyn EventPublisher>,
@@ -74,6 +83,35 @@ impl TurnService {
         Ok(())
     }
 
+    /// Deletes a conversation for good. Not while Friday works in it: the turn would have
+    /// nowhere to go, and the audit log would lose track of what it did.
+    pub async fn delete_conversation(&self, id: ConversationId) -> Result<()> {
+        let (_registered, _running) = {
+            let mut lanes = self.lanes();
+            if lanes.contains_key(&id) {
+                bail!("Friday is working in this conversation; stop it first");
+            }
+            let lane = lanes.entry(id).or_default();
+            // Holding the new lane keeps a turn from starting halfway through.
+            let running = lane.busy.clone().try_lock_owned().context("the conversation is busy")?;
+            let ticket = lane.enter(CancellationToken::new());
+            (self.registered(id, ticket), running)
+        };
+        if !self.conversations.delete(id).await? {
+            bail!("no conversation `{id}`");
+        }
+        self.events.publish(DomainEvent::ConversationDeleted(id));
+        Ok(())
+    }
+
+    fn registered(&self, conversation: ConversationId, ticket: u64) -> Registered<'_> {
+        Registered {
+            service: self,
+            conversation,
+            ticket,
+        }
+    }
+
     /// Runs one turn and saves it. `started` is called when the turn's own work begins, after
     /// any earlier turn in the conversation is done. If it fails or is stopped, the
     /// conversation is left as it was.
@@ -89,17 +127,10 @@ impl TurnService {
         let (busy, ticket) = {
             let mut lanes = self.lanes();
             let lane = lanes.entry(conversation).or_default();
-            lane.next_ticket += 1;
-            let ticket = lane.next_ticket;
-            lane.stops.push((ticket, stop.clone()));
-            (lane.busy.clone(), ticket)
+            (lane.busy.clone(), lane.enter(stop.clone()))
         };
         // Whatever happens below, the ticket is handed back.
-        let _registered = Registered {
-            service: self,
-            conversation,
-            ticket,
-        };
+        let _registered = self.registered(conversation, ticket);
         let _running = tokio::select! {
             running = busy.lock() => running,
             () = stop.cancelled() => bail!(Stopped),
@@ -312,6 +343,27 @@ mod tests {
         assert!(world.audit().is_empty());
         assert!(world.turns.active(world.id).is_none());
         assert!(world.turns.stop(world.id).is_err());
+    }
+
+    #[tokio::test]
+    async fn a_conversation_is_deleted_only_when_nothing_runs_in_it() {
+        let world = World::new(true);
+        world.provider.script([call_echo(""), say("Done.")]);
+        let (result, ()) = tokio::join!(world.turn("echo hi"), async {
+            world.until_asked().await;
+            let refused = world.turns.delete_conversation(world.id).await.unwrap_err();
+            assert!(refused.to_string().contains("stop it first"), "{refused}");
+            let id = world.approvals.list()[0].id.to_string();
+            world.approvals.answer(&id, true, ClientSource::new("app")).unwrap();
+        });
+        result.unwrap();
+        world.turns.delete_conversation(world.id).await.unwrap();
+        for gone in [
+            world.turns.delete_conversation(world.id).await.unwrap_err(),
+            world.turn("hello?").await.unwrap_err(),
+        ] {
+            assert!(gone.to_string().contains("no conversation"), "{gone}");
+        }
     }
 
     #[tokio::test]

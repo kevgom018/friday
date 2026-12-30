@@ -125,6 +125,7 @@ fn describe(event: &Event) -> Option<String> {
             };
             said(id, format!("{item} saved: {title} ({})", status.replace('_', " ")))
         }
+        Event::ConversationDeleted { conversation } => said(conversation, "deleted".into()),
         Event::ScheduleUpdated => "The schedule changed.".into(),
         Event::SettingsUpdated => "The settings changed.".into(),
         Event::StatusUpdated { state } => match state {

@@ -106,6 +106,16 @@ const WAYS: Record<keyof typeof CAPABILITIES, Way> = {
       expect(friday.all("archive_conversation")[1]?.archived).toBe(false);
     },
   },
+  DeleteConversation: {
+    at: "/chats",
+    do: async ({ user, friday }) => {
+      const row = await screen.findByRole("link", { name: /Exam prep/ });
+      await user.pointer({ keys: "[MouseRight]", target: row });
+      await user.click(await screen.findByRole("menuitem", { name: "Delete…" }));
+      await user.click(await button("Delete"));
+      expect(friday.all("delete_conversation")).toMatchObject([{ conversation: CHAT.id }]);
+    },
+  },
   ListApprovals: {
     at: "/work",
     given: (friday) => {

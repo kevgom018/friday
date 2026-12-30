@@ -10,6 +10,7 @@ pub mod ports;
 pub mod schedule;
 pub mod settings;
 pub mod time;
+pub mod titles;
 pub mod turns;
 pub mod work;
 
