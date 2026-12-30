@@ -1,0 +1,263 @@
+//! Goals and tasks.
+
+use anyhow::Result;
+use async_trait::async_trait;
+use friday_domain::work::{
+    DueDate, Edit, Estimate, Goal, GoalId, GoalRepository, GoalState, GoalStatus, Origin, Priority, TargetDate, Task,
+    TaskId, TaskRepository, TaskState, TaskStatus,
+};
+use rusqlite::{Connection, OptionalExtension, Row, params};
+
+use super::{Database, read, read_optional, timestamp, title};
+
+const GOAL_COLUMNS: &str = "id, title, notes, status, priority, target_date, created_at, updated_at";
+const TASK_COLUMNS: &str =
+    "id, title, notes, status, priority, due, estimate_minutes, goal_id, source, external_id, created_at, updated_at";
+
+fn priority(value: u8) -> rusqlite::Result<Priority> {
+    read(value.to_string(), |_| Priority::new(value))
+}
+
+fn goal_row(row: &Row<'_>) -> rusqlite::Result<Goal> {
+    Ok(Goal::restore(GoalState {
+        id: read(row.get(0)?, GoalId::parse)?,
+        title: title(row.get(1)?)?,
+        notes: row.get(2)?,
+        status: read(row.get(3)?, GoalStatus::parse)?,
+        priority: priority(row.get(4)?)?,
+        target_date: read_optional(row.get(5)?, TargetDate::parse)?,
+        created_at: timestamp(row.get(6)?)?,
+        updated_at: timestamp(row.get(7)?)?,
+    }))
+}
+
+fn task_row(row: &Row<'_>) -> rusqlite::Result<Task> {
+    Ok(Task::restore(TaskState {
+        id: read(row.get(0)?, TaskId::parse)?,
+        title: title(row.get(1)?)?,
+        notes: row.get(2)?,
+        status: read(row.get(3)?, TaskStatus::parse)?,
+        priority: priority(row.get(4)?)?,
+        due: read_optional(row.get(5)?, DueDate::parse)?,
+        estimate: row.get::<_, Option<u32>>(6)?.and_then(Estimate::from_minutes),
+        goal: read_optional(row.get(7)?, GoalId::parse)?,
+        origin: Origin {
+            source: row.get(8)?,
+            external_id: row.get(9)?,
+        },
+        created_at: timestamp(row.get(10)?)?,
+        updated_at: timestamp(row.get(11)?)?,
+    }))
+}
+
+fn find_goal(db: &Connection, id: GoalId) -> Result<Option<Goal>> {
+    let sql = format!("SELECT {GOAL_COLUMNS} FROM goals WHERE id = ?1");
+    Ok(db.query_row(&sql, [id.to_string()], goal_row).optional()?)
+}
+
+fn save_goal(db: &Connection, goal: &Goal) -> Result<()> {
+    db.execute(
+        "INSERT INTO goals (id, title, notes, status, priority, target_date, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+         ON CONFLICT (id) DO UPDATE SET title = ?2, notes = ?3, status = ?4, priority = ?5,
+             target_date = ?6, updated_at = ?8",
+        params![
+            goal.id.to_string(),
+            goal.title.as_str(),
+            goal.notes,
+            goal.status.as_str(),
+            goal.priority.value(),
+            goal.target_date.map(|date| date.to_string()),
+            goal.created_at.to_string(),
+            goal.updated_at.to_string(),
+        ],
+    )?;
+    Ok(())
+}
+
+fn find_task(db: &Connection, id: TaskId) -> Result<Option<Task>> {
+    let sql = format!("SELECT {TASK_COLUMNS} FROM tasks WHERE id = ?1");
+    Ok(db.query_row(&sql, [id.to_string()], task_row).optional()?)
+}
+
+fn save_task(db: &Connection, task: &Task) -> Result<()> {
+    db.execute(
+        "INSERT INTO tasks (id, title, notes, status, priority, due, estimate_minutes, goal_id, source,
+                            external_id, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+         ON CONFLICT (id) DO UPDATE SET title = ?2, notes = ?3, status = ?4, priority = ?5, due = ?6,
+             estimate_minutes = ?7, goal_id = ?8, updated_at = ?12",
+        params![
+            task.id.to_string(),
+            task.title.as_str(),
+            task.notes,
+            task.status.as_str(),
+            task.priority.value(),
+            task.due.map(|due| due.to_string()),
+            task.estimate.map(Estimate::minutes),
+            task.goal.map(|id| id.to_string()),
+            task.origin.source,
+            task.origin.external_id,
+            task.created_at.to_string(),
+            task.updated_at.to_string(),
+        ],
+    )?;
+    Ok(())
+}
+
+#[async_trait]
+impl GoalRepository for Database {
+    async fn add(&self, goal: &Goal) -> Result<()> {
+        save_goal(&self.db(), goal)
+    }
+
+    async fn find(&self, id: GoalId) -> Result<Option<Goal>> {
+        find_goal(&self.db(), id)
+    }
+
+    async fn ids_starting_with(&self, prefix: &str) -> Result<Vec<GoalId>> {
+        let ids = Database::ids_starting_with(self, "goals", prefix)?;
+        ids.iter().map(|id| GoalId::parse(id)).collect()
+    }
+
+    async fn list(&self, include_closed: bool) -> Result<Vec<Goal>> {
+        let sql = format!(
+            "SELECT {GOAL_COLUMNS} FROM goals
+             WHERE ?1 OR status IN ('active', 'paused')
+             ORDER BY status = 'paused', priority, COALESCE(target_date, '9999'), created_at"
+        );
+        let db = self.db();
+        let mut statement = db.prepare(&sql)?;
+        let rows = statement.query_map([include_closed], goal_row)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    async fn update(&self, id: GoalId, edit: Edit<'_, Goal>) -> Result<Option<Goal>> {
+        self.write(|tx| {
+            let Some(mut goal) = find_goal(tx, id)? else {
+                return Ok(None);
+            };
+            edit(&mut goal)?;
+            save_goal(tx, &goal)?;
+            Ok(Some(goal))
+        })
+    }
+}
+
+#[async_trait]
+impl TaskRepository for Database {
+    async fn add(&self, task: &Task) -> Result<()> {
+        save_task(&self.db(), task)
+    }
+
+    async fn find(&self, id: TaskId) -> Result<Option<Task>> {
+        find_task(&self.db(), id)
+    }
+
+    async fn ids_starting_with(&self, prefix: &str) -> Result<Vec<TaskId>> {
+        let ids = Database::ids_starting_with(self, "tasks", prefix)?;
+        ids.iter().map(|id| TaskId::parse(id)).collect()
+    }
+
+    async fn list(&self, include_closed: bool) -> Result<Vec<Task>> {
+        let sql = format!(
+            "SELECT {TASK_COLUMNS} FROM tasks
+             WHERE ?1 OR status IN ('todo', 'in_progress', 'paused')
+             ORDER BY status IN ('done', 'dropped'), status = 'paused', COALESCE(due, '9999'), priority, created_at"
+        );
+        let db = self.db();
+        let mut statement = db.prepare(&sql)?;
+        let rows = statement.query_map([include_closed], task_row)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    async fn update(&self, id: TaskId, edit: Edit<'_, Task>) -> Result<Option<Task>> {
+        self.write(|tx| {
+            let Some(mut task) = find_task(tx, id)? else {
+                return Ok(None);
+            };
+            edit(&mut task)?;
+            save_task(tx, &task)?;
+            Ok(Some(task))
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use friday_domain::work::{GoalChanges, TaskChanges};
+    use friday_domain::{Change, Timestamp, Title};
+
+    use super::*;
+
+    fn now() -> Timestamp {
+        Timestamp::parse("2027-01-01T00:00:00Z").unwrap()
+    }
+
+    fn goal(title: &str, priority: Priority) -> Goal {
+        let changes = GoalChanges {
+            title: Some(Title::new(title).unwrap()),
+            priority: Some(priority),
+            ..Default::default()
+        };
+        Goal::create(changes, now()).unwrap()
+    }
+
+    #[tokio::test]
+    async fn tasks_round_trip_with_every_field() {
+        let database = Database::open_in_memory().unwrap();
+        let goal = goal("Pass Calculus II", Priority::HIGH);
+        GoalRepository::add(&database, &goal).await.unwrap();
+        let changes = TaskChanges {
+            title: Some(Title::new("Review chapter 7").unwrap()),
+            notes: Change::Set("pages 200-240".into()),
+            due: Change::Set(DueDate::parse("2027-01-15T18:00").unwrap()),
+            estimate: Change::Set(Estimate::from_minutes(90).unwrap()),
+            goal: Change::Set(goal.id),
+            ..Default::default()
+        };
+        let task = Task::create(changes, now()).unwrap();
+        TaskRepository::add(&database, &task).await.unwrap();
+        assert_eq!(
+            TaskRepository::find(&database, task.id).await.unwrap(),
+            Some(task.clone())
+        );
+
+        let done = TaskChanges {
+            status: Some(TaskStatus::Done),
+            ..Default::default()
+        };
+        let edit = &mut |task: &mut Task| {
+            task.edit(done.clone(), now());
+            Ok(())
+        };
+        TaskRepository::update(&database, task.id, edit).await.unwrap().unwrap();
+        assert!(TaskRepository::list(&database, false).await.unwrap().is_empty());
+        assert_eq!(TaskRepository::list(&database, true).await.unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn goals_sort_and_close() {
+        let database = Database::open_in_memory().unwrap();
+        let low = goal("Learn guitar", Priority::LOW);
+        let high = goal("Graduate", Priority::HIGH);
+        for goal in [&low, &high] {
+            GoalRepository::add(&database, goal).await.unwrap();
+        }
+        let ids = async || {
+            let goals = GoalRepository::list(&database, false).await.unwrap();
+            goals.iter().map(|goal| goal.id).collect::<Vec<_>>()
+        };
+        assert_eq!(ids().await, [high.id, low.id]);
+        let edit = &mut |goal: &mut Goal| {
+            let dropped = GoalChanges {
+                status: Some(GoalStatus::Dropped),
+                ..Default::default()
+            };
+            goal.edit(dropped, now());
+            Ok(())
+        };
+        GoalRepository::update(&database, low.id, edit).await.unwrap();
+        assert_eq!(ids().await, [high.id]);
+    }
+}

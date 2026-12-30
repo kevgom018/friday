@@ -1,0 +1,412 @@
+//! Between the wire format and the domain model. Text from a client or the model becomes
+//! value objects here, so a bad date or priority is refused before any use case runs.
+
+use anyhow::Result;
+use friday_application::ports;
+use friday_application::schedule::ScheduleService;
+use friday_application::time::{parse_local_datetime, to_local};
+use friday_application::work::WorkService;
+use friday_domain::audit as domain_audit;
+use friday_domain::conversations::{Conversation, StoredMessage};
+use friday_domain::messages::{ContentBlock, Role, is_runtime_context};
+use friday_domain::schedule::{self as domain_schedule, ClockTime, Weekdays};
+use friday_domain::settings as domain_settings;
+use friday_domain::work::{self as domain_work, DueDate, Estimate, Priority, TargetDate};
+use friday_domain::{Change, Title};
+use friday_protocol::{
+    Approval, AuditEntry, AuditOutcome, CalendarEvent, CalendarEventChanges, ConversationSummary, EventStatus, Goal,
+    GoalChanges, GoalStatus, KeySource, ProviderInfo, Routine, RoutineChanges, RoutineKind, Settings, SettingsChanges,
+    Task, TaskChanges, TaskStatus, TranscriptItem,
+};
+
+/// Converts between a wire enum and the domain enum with the same variants. Each `match`
+/// covers every variant, so adding one on either side won't compile until the other has it.
+macro_rules! same_enum {
+    ($wire:ident, $domain:path, $to_wire:ident, $to_domain:ident, [$($variant:ident),+]) => {
+        pub fn $to_wire(value: $domain) -> $wire {
+            use $domain as Domain;
+            match value { $(Domain::$variant => $wire::$variant),+ }
+        }
+        pub fn $to_domain(value: $wire) -> $domain {
+            use $domain as Domain;
+            match value { $($wire::$variant => Domain::$variant),+ }
+        }
+    };
+}
+
+same_enum!(
+    GoalStatus,
+    domain_work::GoalStatus,
+    goal_status,
+    to_goal_status,
+    [Active, Paused, Done, Dropped]
+);
+same_enum!(
+    TaskStatus,
+    domain_work::TaskStatus,
+    task_status,
+    to_task_status,
+    [Todo, InProgress, Paused, Done, Dropped]
+);
+same_enum!(
+    EventStatus,
+    domain_schedule::EventStatus,
+    event_status,
+    to_event_status,
+    [Confirmed, Cancelled]
+);
+same_enum!(
+    RoutineKind,
+    domain_schedule::RoutineKind,
+    routine_kind,
+    to_routine_kind,
+    [Sleep, Class, Work, Exercise, Meal, Study, Other]
+);
+
+same_enum!(
+    AuditOutcome,
+    domain_audit::AuditOutcome,
+    audit_outcome,
+    to_audit_outcome,
+    [Ok, Error, Declined, UnknownTool]
+);
+
+pub fn key_source(source: ports::KeySource) -> KeySource {
+    match source {
+        ports::KeySource::Keychain => KeySource::Keychain,
+        ports::KeySource::Environment => KeySource::Environment,
+        ports::KeySource::None => KeySource::None,
+    }
+}
+
+pub fn approval(approval: &friday_domain::approvals::Approval) -> Approval {
+    Approval {
+        id: approval.id.to_string(),
+        conversation: approval.conversation.to_string(),
+        tool: approval.tool.clone(),
+        input: approval.input.clone(),
+        requested_at: approval.requested_at.to_string(),
+    }
+}
+
+pub fn audit_entry(entry: &domain_audit::AuditEntry) -> AuditEntry {
+    let record = &entry.record;
+    AuditEntry {
+        id: entry.id,
+        at: record.at.to_string(),
+        conversation: record.conversation.map(|id| id.to_string()),
+        tool: record.tool.clone(),
+        input: record.input.clone(),
+        outcome: audit_outcome(record.outcome),
+        detail: record.detail().map(str::to_string),
+    }
+}
+
+/// Leaves out what clients have no business with: providers' addresses and variables.
+pub fn settings(settings: &domain_settings::Settings, location: String, exists: bool) -> Settings {
+    let assistant = &settings.assistant;
+    Settings {
+        location,
+        exists,
+        default_provider: settings.default_provider.clone(),
+        providers: settings
+            .providers
+            .iter()
+            .map(|(name, provider)| ProviderInfo {
+                name: name.clone(),
+                model: provider.model().to_string(),
+            })
+            .collect(),
+        assistant_name: assistant.name.clone(),
+        user_name: assistant.user_name.clone(),
+        persona: assistant.persona.clone(),
+    }
+}
+
+pub fn settings_changes(wire: SettingsChanges) -> domain_settings::SettingsChanges {
+    domain_settings::SettingsChanges {
+        default_provider: wire.default_provider,
+        models: wire.models,
+        assistant_name: wire.assistant_name,
+        user_name: text_change(wire.user_name),
+        persona: text_change(wire.persona),
+    }
+}
+
+pub fn summary(conversation: &Conversation) -> ConversationSummary {
+    ConversationSummary {
+        id: conversation.id.to_string(),
+        title: conversation.title.clone(),
+        source: conversation.source.to_string(),
+        created_at: conversation.created_at.to_string(),
+        updated_at: conversation.updated_at.to_string(),
+        archived: conversation.archived,
+        message_count: conversation.message_count,
+    }
+}
+
+/// Flattens stored messages into what a chat view shows.
+pub fn transcript(messages: &[StoredMessage]) -> Vec<TranscriptItem> {
+    let mut items = Vec::new();
+    for stored in messages {
+        let (seq, at) = (stored.seq, stored.created_at.to_string());
+        for block in &stored.message.content {
+            items.push(match (block, stored.message.role) {
+                (ContentBlock::Text { text }, _) if is_runtime_context(text) => continue,
+                (ContentBlock::Text { text }, Role::User) => TranscriptItem::User {
+                    seq,
+                    at: at.clone(),
+                    text: text.clone(),
+                },
+                (ContentBlock::Text { text }, Role::Assistant) => TranscriptItem::Assistant {
+                    seq,
+                    at: at.clone(),
+                    text: text.clone(),
+                },
+                (ContentBlock::ToolUse { id, name, input }, _) => TranscriptItem::ToolCall {
+                    seq,
+                    at: at.clone(),
+                    id: id.clone(),
+                    tool: name.clone(),
+                    input: input.clone(),
+                },
+                (
+                    ContentBlock::ToolResult {
+                        tool_use_id,
+                        content,
+                        is_error,
+                    },
+                    _,
+                ) => TranscriptItem::ToolResult {
+                    seq,
+                    at: at.clone(),
+                    tool_use_id: tool_use_id.clone(),
+                    output: content.clone(),
+                    is_error: *is_error,
+                },
+                (ContentBlock::Opaque(_), _) => continue,
+            });
+        }
+    }
+    items
+}
+
+pub fn goal(goal: &domain_work::Goal) -> Goal {
+    Goal {
+        id: goal.id.to_string(),
+        title: goal.title.to_string(),
+        notes: goal.notes.clone(),
+        status: goal_status(goal.status),
+        priority: goal.priority.value(),
+        target_date: goal.target_date.map(|date| date.to_string()),
+        created_at: goal.created_at.to_string(),
+        updated_at: goal.updated_at.to_string(),
+    }
+}
+
+pub fn task(task: &domain_work::Task) -> Task {
+    Task {
+        id: task.id.to_string(),
+        title: task.title.to_string(),
+        notes: task.notes.clone(),
+        status: task_status(task.status),
+        priority: task.priority.value(),
+        due: task.due.map(|due| due.to_string()),
+        estimate_minutes: task.estimate.map(Estimate::minutes),
+        goal_id: task.goal.map(|id| id.to_string()),
+        source: task.origin.source.clone(),
+        external_id: task.origin.external_id.clone(),
+        created_at: task.created_at.to_string(),
+        updated_at: task.updated_at.to_string(),
+    }
+}
+
+pub fn event(event: &domain_schedule::CalendarEvent) -> CalendarEvent {
+    CalendarEvent {
+        id: event.id.to_string(),
+        title: event.title.to_string(),
+        start: to_local(event.span.start()),
+        end: to_local(event.span.end()),
+        all_day: event.all_day,
+        location: event.location.clone(),
+        notes: event.notes.clone(),
+        status: event_status(event.status),
+        source: event.origin.source.clone(),
+        external_id: event.origin.external_id.clone(),
+    }
+}
+
+pub fn routine(routine: &domain_schedule::Routine) -> Routine {
+    Routine {
+        id: routine.id.to_string(),
+        title: routine.title.to_string(),
+        kind: routine_kind(routine.kind),
+        days: routine.days.as_slice().iter().map(|day| day.to_string()).collect(),
+        start_time: routine.start.to_string(),
+        end_time: routine.end.to_string(),
+        active: routine.active,
+        notes: routine.notes.clone(),
+    }
+}
+
+/// Missing keeps, empty clears, anything else is parsed.
+fn change<T>(text: Option<String>, parse: impl FnOnce(&str) -> Result<T>) -> Result<Change<T>> {
+    Ok(match text {
+        None => Change::Keep,
+        Some(text) if text.trim().is_empty() => Change::Clear,
+        Some(text) => Change::Set(parse(&text)?),
+    })
+}
+
+pub fn text_change(text: Option<String>) -> Change<String> {
+    match text.map(|text| text.trim().to_string()) {
+        None => Change::Keep,
+        Some(text) if text.is_empty() => Change::Clear,
+        Some(text) => Change::Set(text),
+    }
+}
+
+fn title(text: Option<String>) -> Result<Option<Title>> {
+    text.map(|text| Title::new(&text)).transpose()
+}
+
+pub async fn save_goal(work: &WorkService, wire: GoalChanges) -> Result<Goal> {
+    let id = match &wire.id {
+        Some(id) => Some(work.resolve_goal(id).await?),
+        None => None,
+    };
+    let changes = domain_work::GoalChanges {
+        title: title(wire.title)?,
+        notes: text_change(wire.notes),
+        status: wire.status.map(to_goal_status),
+        priority: wire.priority.map(Priority::new).transpose()?,
+        target_date: change(wire.target_date, TargetDate::parse)?,
+    };
+    let saved = match id {
+        Some(id) => work.edit_goal(id, changes).await?,
+        None => work.create_goal(changes).await?,
+    };
+    Ok(goal(&saved))
+}
+
+pub async fn save_task(work: &WorkService, wire: TaskChanges) -> Result<Task> {
+    let id = match &wire.id {
+        Some(id) => Some(work.resolve_task(id).await?),
+        None => None,
+    };
+    let changes = domain_work::TaskChanges {
+        title: title(wire.title)?,
+        notes: text_change(wire.notes),
+        status: wire.status.map(to_task_status),
+        priority: wire.priority.map(Priority::new).transpose()?,
+        due: change(wire.due, DueDate::parse)?,
+        estimate: match wire.estimate_minutes {
+            None => Change::Keep,
+            Some(minutes) => Estimate::from_minutes(minutes).map_or(Change::Clear, Change::Set),
+        },
+        goal: match wire.goal_id {
+            None => Change::Keep,
+            Some(id) if id.trim().is_empty() => Change::Clear,
+            Some(id) => Change::Set(work.resolve_goal(&id).await?),
+        },
+    };
+    let saved = match id {
+        Some(id) => work.edit_task(id, changes).await?,
+        None => work.create_task(changes).await?,
+    };
+    Ok(task(&saved))
+}
+
+pub async fn save_event(schedule: &ScheduleService, wire: CalendarEventChanges) -> Result<CalendarEvent> {
+    let id = match &wire.id {
+        Some(id) => Some(schedule.resolve_event(id).await?),
+        None => None,
+    };
+    let changes = domain_schedule::CalendarEventChanges {
+        title: title(wire.title)?,
+        start: wire.start.as_deref().map(parse_local_datetime).transpose()?,
+        end: wire.end.as_deref().map(parse_local_datetime).transpose()?,
+        all_day: wire.all_day,
+        location: text_change(wire.location),
+        notes: text_change(wire.notes),
+        status: wire.status.map(to_event_status),
+    };
+    let saved = match id {
+        Some(id) => schedule.edit_event(id, changes).await?,
+        None => schedule.create_event(changes).await?,
+    };
+    Ok(event(&saved))
+}
+
+pub async fn save_routine(schedule: &ScheduleService, wire: RoutineChanges) -> Result<Routine> {
+    let id = match &wire.id {
+        Some(id) => Some(schedule.resolve_routine(id).await?),
+        None => None,
+    };
+    let changes = domain_schedule::RoutineChanges {
+        title: title(wire.title)?,
+        kind: wire.kind.map(to_routine_kind),
+        days: wire.days.map(Weekdays::new).transpose()?,
+        start: wire.start_time.as_deref().map(ClockTime::parse).transpose()?,
+        end: wire.end_time.as_deref().map(ClockTime::parse).transpose()?,
+        active: wire.active,
+        notes: text_change(wire.notes),
+    };
+    let saved = match id {
+        Some(id) => schedule.edit_routine(id, changes).await?,
+        None => schedule.create_routine(changes).await?,
+    };
+    Ok(routine(&saved))
+}
+
+#[cfg(test)]
+mod tests {
+    use friday_domain::Timestamp;
+    use friday_domain::messages::Message;
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn transcripts_hide_runtime_details() {
+        let text = |text: &str| ContentBlock::Text { text: text.into() };
+        let stored = |seq, message| StoredMessage {
+            seq,
+            message,
+            provider: None,
+            created_at: Timestamp::parse("2027-01-01T00:00:00Z").unwrap(),
+        };
+        let messages = vec![
+            stored(
+                0,
+                Message::user(vec![text("<context>Local time: now</context>"), text("Time?")]),
+            ),
+            stored(
+                1,
+                Message::assistant(vec![
+                    ContentBlock::Opaque(json!({"type": "thinking"})),
+                    ContentBlock::ToolUse {
+                        id: "t1".into(),
+                        name: "get_current_time".into(),
+                        input: json!({}),
+                    },
+                ]),
+            ),
+            stored(
+                2,
+                Message::user(vec![ContentBlock::ToolResult {
+                    tool_use_id: "t1".into(),
+                    content: "10:00".into(),
+                    is_error: false,
+                }]),
+            ),
+            stored(3, Message::assistant(vec![text("It's 10.")])),
+        ];
+        let items = transcript(&messages);
+        assert_eq!(items.len(), 4);
+        assert!(matches!(&items[0], TranscriptItem::User { text, .. } if text == "Time?"));
+        assert!(matches!(&items[1], TranscriptItem::ToolCall { tool, .. } if tool == "get_current_time"));
+        assert!(matches!(&items[2], TranscriptItem::ToolResult { output, .. } if output == "10:00"));
+        assert!(matches!(&items[3], TranscriptItem::Assistant { text, .. } if text == "It's 10."));
+    }
+}

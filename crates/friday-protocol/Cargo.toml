@@ -1,0 +1,17 @@
+[package]
+name = "friday-protocol"
+description = "The messages between fridayd and its clients"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+# None of Friday's other crates: a client needs only this one.
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+ts-rs.workspace = true

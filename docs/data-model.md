@@ -2,8 +2,8 @@
 
 Friday keeps its state in one SQLite database, `friday.db`, in the data folder
 (`~/Library/Application Support/friday/` on macOS, `~/.local/share/friday/` on Linux,
-or `$FRIDAY_DATA_DIR`). Code: `crates/friday-core/src/store/`. Schema source of truth:
-`crates/friday-core/src/store/migrations/`.
+or `$FRIDAY_DATA_DIR`). Code: `crates/friday-infrastructure/src/sqlite/`. Schema source
+of truth: its `migrations/` folder. The rules about these records are in `friday-domain`.
 
 Why SQLite: [ADR 0008](decisions/0008-sqlite-local-storage.md).
 
@@ -84,7 +84,7 @@ started it (`cli`, `app`, `voice`). `title` is set from the first user message (
 characters at most) unless renamed. `archived` hides it from default lists.
 
 Messages are numbered by `seq` from 0 within their conversation. `content` is the JSON
-array of content blocks of `friday_core::llm::Message`: text, tool calls, tool results,
+array of content blocks of `friday_domain::messages::Message`: text, tool calls, tool results,
 and opaque provider blocks (thinking, thought signatures) kept verbatim. `provider`
 records which provider wrote an assistant message. Messages are append-only.
 
@@ -92,7 +92,7 @@ records which provider wrote an assistant message. Messages are append-only.
 past `history_messages`, it moves to the end, so the model starts fresh while the
 transcript keeps everything ([ADR 0007](decisions/0007-restart-context-instead-of-trimming.md)).
 
-The **transcript** (`store::transcript`) is what people see: user text, assistant text,
+The **transcript** (`transcript` in `friday-core/src/convert.rs`) is what people see: user text, assistant text,
 tool calls and results, with the runtime `<context>` block and opaque blocks left out.
 
 ### goals and tasks (the work board)
@@ -137,20 +137,20 @@ or the first 500 characters of the output). Rows are never updated.
 | **Timestamps** | `created_at`, `updated_at`, `at`: RFC 3339 UTC with seconds (`2026-12-28T04:25:45Z`). |
 | **Instants vs. dates** | Events are instants (UTC). Due dates, target dates and routine times are calendar values in the user's local time zone, because "due Friday" means Friday wherever you are. |
 | **What tools return** | Event times as local time with offset (`2027-01-15T09:00-04:00`), which the tools also accept back. |
-| **Enums** | Stored as snake_case text, checked by `CHECK` constraints and mapped to Rust enums through serde. |
+| **Enums** | Stored as snake_case text, checked by `CHECK` constraints and mapped to the domain's enums. |
 | **No deletes** | Goals and tasks are `dropped`, events `cancelled`, routines deactivated, conversations archived. Only an explicit future "delete" feature may remove rows ([ADR 0006](decisions/0006-confirm-external-side-effects.md)). |
 | **Partial updates** | In `save_*`, a missing field is unchanged and an empty string clears an optional field. |
 
 ## Connection settings
 
-`Store::open` sets `journal_mode = WAL` (readers don't block the writer, crash-safe),
+`Database::open` sets `journal_mode = WAL` (readers don't block the writer, crash-safe),
 `foreign_keys = ON`, a 5-second busy timeout, and file mode `0600`. The daemon and an
 in-process CLI can use the database at the same time.
 
 ## Migrations
 
-- Each schema change is a new file in `crates/friday-core/src/store/migrations/`, named
-  `NNNN_description.sql`, appended to `MIGRATIONS` in `store/mod.rs`.
+- Each schema change is a new file in `crates/friday-infrastructure/src/sqlite/migrations/`,
+  named `NNNN_description.sql`, appended to `MIGRATIONS` in `sqlite/mod.rs`.
 - SQLite's `PRAGMA user_version` stores how many migrations have run. On open, the
   missing ones run in order, each in its own transaction.
 - **Never edit a migration that has shipped.** Fix forward with a new one.

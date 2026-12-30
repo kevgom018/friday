@@ -1,0 +1,372 @@
+//! Every message, and the events subscribers receive.
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::records::{
+    ActiveTurn, Approval, AssistantState, AuditEntry, AuditOutcome, CalendarEvent, ConversationSummary, Goal,
+    GoalChanges, KeySource, Routine, Settings, SettingsChanges, Task, TaskChanges, TranscriptItem, WorkItem,
+};
+
+/// Bumped when a message changes incompatibly. Clients check it when they connect.
+pub const PROTOCOL_VERSION: u32 = 3;
+
+fn default_source() -> String {
+    "cli".into()
+}
+
+fn yes() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ClientMessage {
+    /// Say something. Without `conversation`, starts a new one recorded as from `source`.
+    Chat {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        conversation: Option<String>,
+        text: String,
+        #[serde(default = "default_source")]
+        source: String,
+    },
+    /// Stop what Friday is doing in a conversation, whoever started it. Nothing is saved.
+    CancelTurn {
+        conversation: String,
+    },
+    /// Newest activity first.
+    ListConversations {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        limit: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        search: Option<String>,
+        #[serde(default)]
+        include_archived: bool,
+    },
+    /// One conversation's transcript. `conversation` may be a unique id prefix.
+    GetConversation {
+        conversation: String,
+    },
+    RenameConversation {
+        conversation: String,
+        title: String,
+    },
+    ArchiveConversation {
+        conversation: String,
+        #[serde(default = "yes")]
+        archived: bool,
+    },
+    /// Everything waiting for a yes or no, oldest first.
+    ListApprovals,
+    /// Answer one, whichever client's turn it came from. The first answer counts.
+    AnswerApproval {
+        approval: String,
+        approve: bool,
+        #[serde(default = "default_source")]
+        source: String,
+    },
+    /// The work board.
+    ListWork {
+        #[serde(default)]
+        include_closed: bool,
+    },
+    SaveGoal(GoalChanges),
+    SaveTask(TaskChanges),
+    /// Events from `from` (default today) for `days` (default 7), and active routines.
+    ListSchedule {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        from: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        days: Option<u32>,
+        #[serde(default)]
+        include_cancelled: bool,
+    },
+    /// Newest first. `before` is the id of the last entry already seen, for the next page.
+    ListAudit {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        limit: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        before: Option<i64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        conversation: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        outcome: Option<AuditOutcome>,
+    },
+    GetSettings,
+    /// Edits `friday.toml` and applies it at once.
+    UpdateSettings(SettingsChanges),
+    /// Writes the annotated example `friday.toml`, unless there is one.
+    InitConfig,
+    /// A key in the keychain changed: read it again. The key itself never travels here.
+    ReloadCredentials,
+    /// Turn this connection into a stream of `event` messages about all activity.
+    Subscribe,
+    Status,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum DaemonMessage {
+    /// The first reply to `chat`: which conversation the turn belongs to.
+    TurnStarted {
+        conversation: String,
+    },
+    /// A piece of the `text` that will follow. Clients that don't show words as they arrive
+    /// can ignore these, and providers that can't stream don't send any.
+    TextDelta {
+        text: String,
+    },
+    /// A whole block of text. It replaces the deltas since the last one.
+    Text {
+        text: String,
+    },
+    ToolStarted {
+        name: String,
+        input: Value,
+    },
+    ToolFinished {
+        name: String,
+        ok: bool,
+    },
+    /// Friday needs a yes or no. Answer with `answer_approval`, from any connection.
+    ConfirmRequest {
+        approval: String,
+        tool: String,
+        input: Value,
+    },
+    /// Someone answered, or (`approved` missing) the turn was stopped.
+    ApprovalResolved {
+        approval: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        approved: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        by: Option<String>,
+    },
+    /// The turn is over and saved.
+    Done {
+        text: String,
+    },
+    /// The turn was stopped, and nothing was saved.
+    Cancelled,
+    /// A message sent during a turn wasn't accepted. The turn goes on.
+    Rejected {
+        message: String,
+    },
+    /// The request, or the turn, failed.
+    Error {
+        message: String,
+    },
+    Status {
+        state: AssistantState,
+        /// What's wrong, when `state` is `needs_setup`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        problem: Option<String>,
+        provider: String,
+        model: String,
+        /// Where the provider's key was found. Missing until the assistant has loaded.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        key: Option<KeySource>,
+        version: String,
+        protocol: u32,
+    },
+    Conversations {
+        items: Vec<ConversationSummary>,
+    },
+    Conversation {
+        summary: ConversationSummary,
+        transcript: Vec<TranscriptItem>,
+        /// What Friday is answering right now. It isn't in the transcript until it's done.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        active_turn: Option<ActiveTurn>,
+    },
+    Approvals {
+        items: Vec<Approval>,
+    },
+    Work {
+        goals: Vec<Goal>,
+        tasks: Vec<Task>,
+    },
+    Goal {
+        goal: Goal,
+    },
+    Task {
+        task: Task,
+    },
+    Schedule {
+        events: Vec<CalendarEvent>,
+        routines: Vec<Routine>,
+    },
+    Audit {
+        items: Vec<AuditEntry>,
+    },
+    Settings {
+        settings: Settings,
+    },
+    Event {
+        event: Event,
+    },
+    Ok,
+}
+
+/// Something that happened in the daemon, sent to every subscriber.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Event {
+    TurnStarted {
+        conversation: String,
+        text: String,
+        source: String,
+    },
+    TextDelta {
+        conversation: String,
+        text: String,
+    },
+    Text {
+        conversation: String,
+        text: String,
+    },
+    ToolStarted {
+        conversation: String,
+        name: String,
+        input: Value,
+    },
+    ToolFinished {
+        conversation: String,
+        name: String,
+        ok: bool,
+    },
+    /// Friday is waiting for a yes or no, from any client.
+    ConfirmRequested {
+        approval: Approval,
+    },
+    /// `approved` is missing when the turn was stopped instead.
+    ApprovalResolved {
+        approval: String,
+        conversation: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        approved: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        by: Option<String>,
+    },
+    TurnFinished {
+        conversation: String,
+        ok: bool,
+        /// The user stopped it, so `ok` is false but nothing went wrong.
+        #[serde(default)]
+        stopped: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        error: Option<String>,
+    },
+    /// Created, renamed, archived, or new messages saved: refresh it in lists.
+    ConversationUpdated {
+        conversation: ConversationSummary,
+    },
+    /// A goal or task was saved, by any client or by Friday.
+    WorkUpdated {
+        item: WorkItem,
+        id: String,
+        title: String,
+        status: String,
+    },
+    /// An event or routine was saved.
+    ScheduleUpdated,
+    SettingsUpdated,
+    /// What `status` reports changed, such as the assistant finishing loading.
+    StatusUpdated {
+        state: AssistantState,
+    },
+    /// This subscriber fell behind and missed events; refetch what it shows.
+    Lagged {
+        missed: u64,
+    },
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn wire_shape_is_tagged() {
+        let wire = serde_json::to_value(DaemonMessage::ConfirmRequest {
+            approval: "a1".into(),
+            tool: "save_note".into(),
+            input: json!({}),
+        })
+        .unwrap();
+        assert_eq!(
+            wire,
+            json!({"type": "confirm_request", "approval": "a1", "tool": "save_note", "input": {}})
+        );
+    }
+
+    #[test]
+    fn optional_fields_have_defaults() {
+        let chat: ClientMessage = serde_json::from_value(json!({"type": "chat", "text": "hi"})).unwrap();
+        assert_eq!(
+            chat,
+            ClientMessage::Chat {
+                conversation: None,
+                text: "hi".into(),
+                source: "cli".into()
+            }
+        );
+        let archive: ClientMessage =
+            serde_json::from_value(json!({"type": "archive_conversation", "conversation": "ab12"})).unwrap();
+        assert!(matches!(
+            archive,
+            ClientMessage::ArchiveConversation { archived: true, .. }
+        ));
+        let list: ClientMessage = serde_json::from_value(json!({"type": "list_conversations"})).unwrap();
+        assert!(matches!(list, ClientMessage::ListConversations { limit: None, .. }));
+    }
+
+    #[test]
+    fn events_nest_inside_event_messages() {
+        let wire = serde_json::to_value(DaemonMessage::Event {
+            event: Event::TurnFinished {
+                conversation: "c1".into(),
+                ok: true,
+                stopped: false,
+                error: None,
+            },
+        })
+        .unwrap();
+        assert_eq!(
+            wire,
+            json!({"type": "event", "event": {"kind": "turn_finished", "conversation": "c1", "ok": true, "stopped": false}})
+        );
+    }
+
+    #[test]
+    fn edits_are_flat_and_leave_out_what_does_not_change() {
+        let edit = ClientMessage::SaveTask(TaskChanges {
+            id: Some("ab12".into()),
+            due: Some(String::new()),
+            ..Default::default()
+        });
+        let wire = json!({"type": "save_task", "id": "ab12", "due": ""});
+        assert_eq!(serde_json::to_value(&edit).unwrap(), wire);
+        assert_eq!(serde_json::from_value::<ClientMessage>(wire).unwrap(), edit);
+    }
+}

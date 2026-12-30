@@ -52,7 +52,7 @@ updates the matching doc in the same commit:
 | What a phase delivers | [plan.md](plan.md) |
 
 Write plainly: short sentences, concrete examples, no marketing. Prefer a table or a
-list to a long paragraph. Link to code by path (`crates/friday-core/src/store/mod.rs`).
+list to a long paragraph. Link to code by path (`crates/friday-domain/src/work.rs`).
 Describe what *is*; put what *will be* in the planned sections, marked as such.
 
 ### About plan.md
@@ -63,14 +63,55 @@ plan.md is deleted, and these docs must stand on their own without it.
 
 ## Glossary
 
+The words Friday's code, docs and interfaces use, each with one meaning
+([ADR 0016](decisions/0016-domain-driven-design.md)). A type has the same name as the thing.
+
+**Conversations**
+
 | Term | Meaning |
 | --- | --- |
-| **Agent loop** | Send the conversation to the model, run the tools it asks for, send the results back, repeat until it answers. |
-| **Client** | Anything that talks to `fridayd`: the `friday` CLI, the desktop app (Phase 3), voice (Phase 6). |
-| **Context** (model context) | The messages still sent to the model. A conversation's transcript can be longer; see [ADR 0007](decisions/0007-restart-context-instead-of-trimming.md). |
 | **Conversation** | One chat thread, saved in the database, reopenable from any client. |
-| **Daemon** | `fridayd`, the long-running background process that owns the agent and the database. |
-| **Provider** | A model backend: Gemini, Claude, Ollama, vLLM. Configured in `friday.toml`. |
-| **Routine** | A weekly commitment the planner must respect: sleep, classes, gym. |
+| **Transcript** | Everything said in a conversation, as people see it. |
+| **Context** (model context) | The messages still sent to the model. The transcript can be longer; see [ADR 0007](decisions/0007-restart-context-instead-of-trimming.md). |
+| **Source** | Which client something came from: `cli`, `app`. |
+
+**The assistant**
+
+| Term | Meaning |
+| --- | --- |
+| **Turn** | One thing the user says and everything Friday does until she has answered. It's saved whole or not at all. |
+| **Step** | One call to the model within a turn. |
+| **Agent loop** | Send the conversation to the model, run the tools it asks for, send the results back, repeat until it answers. |
 | **Tool** | Something Friday can do, described to the model with a JSON Schema. |
+| **Provider** | A model backend: Gemini, Claude, Ollama, vLLM. Configured in `friday.toml`. |
+
+**Approvals and audit**
+
+| Term | Meaning |
+| --- | --- |
+| **Approval** | A tool waiting for the user's yes or no. Any client can answer; the first answer counts. |
+| **Audit log** | A permanent record of what Friday did: one entry per tool call. The user's own edits aren't in it. |
+| **Outcome** | How a tool call ended: `ok`, `error`, `declined`, `unknown_tool`. |
+
+**Work board and schedule**
+
+| Term | Meaning |
+| --- | --- |
 | **Work board** | The user's goals and tasks, which decide what Friday keeps working on. |
+| **Goal** | An outcome the user is working toward, such as passing a course. |
+| **Task** | A concrete piece of work, optionally toward a goal. |
+| **Open**, **closed** | Open items are still in play (paused ones too); closed ones are done or dropped. |
+| **Dropped** | Given up, but kept. Friday deletes nothing. |
+| **Event** | Something at a fixed time in the user's schedule. In code, `CalendarEvent`. |
+| **Routine** | A weekly commitment the planner must respect: sleep, classes, gym. |
+
+**The system**
+
+| Term | Meaning |
+| --- | --- |
+| **Client** | Anything that talks to `fridayd`: the `friday` CLI, the desktop app, voice (Phase 6). |
+| **Daemon** | `fridayd`, the long-running background process that owns the agent and the database. |
+| **Domain event** | A fact about what just changed ("a task was saved"), used to keep clients up to date. |
+| **Use case** | Something a client can ask for, such as "rename a conversation". A method on a service in `friday-application`. |
+| **Port**, **adapter** | A trait saying what a use case needs, and the code that provides it. |
+| **Capability** | Something the user can do in every client ([ADR 0017](decisions/0017-cli-and-app-parity.md)). |

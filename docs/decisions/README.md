@@ -35,6 +35,10 @@ accident.
 | [0013](0013-moodle-via-mobile-web-service-token.md) | Moodle through its mobile web-service token | Accepted (Phase 4) |
 | [0014](0014-remote-access-over-private-network.md) | Remote access: one always-on daemon, reached over a private network | Accepted (Phase 10) |
 | [0015](0015-supabase-postgres-storage.md) | Move storage to Supabase Postgres | Accepted (Phase 11) |
+| [0016](0016-domain-driven-design.md) | Domain-Driven Design, in layers | Accepted (Phase 3) |
+| [0017](0017-cli-and-app-parity.md) | The CLI and the app can always do the same things | Accepted (Phase 3) |
+| [0018](0018-turns-outlive-clients.md) | A turn belongs to its conversation, not to the client that started it | Accepted (Phase 3) |
+| [0019](0019-app-interface-react.md) | The app's interface: React behind a transport | Accepted (Phase 3) |
 
 ## Template
 

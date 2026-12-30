@@ -1,10 +1,10 @@
 # Daemon protocol
 
-How clients talk to `fridayd`. This is the reference for anyone writing a client (the
-desktop app in Phase 3, voice in Phase 6). Code: `crates/friday-core/src/ipc.rs`; the
-server is in `crates/fridayd/src/main.rs`.
+How clients talk to `fridayd`. This is the reference for anyone writing a client.
+In Rust, `friday_protocol::Client` does the connecting, framing and version check. Code: `crates/friday-protocol`; the
+daemon's answers are in `crates/friday-core/src/connection.rs` and `requests.rs`.
 
-**Protocol version: 2** (`PROTOCOL_VERSION`; reported by `status`).
+**Protocol version: 3** (`PROTOCOL_VERSION`; reported by `status`).
 
 ## Transport
 
@@ -17,25 +17,41 @@ server is in `crates/fridayd/src/main.rs`.
   adding an optional field is a compatible change.
 - A connection carries one request at a time: send a request, read until its final
   reply, then send the next. Use separate connections for parallel work, such as one
-  for chatting and one subscribed to events.
+  for chatting and one subscribed to events. The exception is a running `chat`, during
+  which a client may send `answer_approval` and `cancel_turn`.
+- **On connecting, send `status` and check `protocol`.** If it isn't the version the client
+  was built for, tell the user to update instead of guessing.
+- Keys never travel over the socket. A client that saves one writes it to the keychain and
+  sends `reload_credentials`.
 
 ## Requests and replies
 
 | Client sends | Daemon replies |
 | --- | --- |
-| `chat` | `turn_started`, then any of `text` / `tool_started` / `tool_finished` / `confirm_request`, then `done` or `error` |
-| `confirm` | (only as the answer to a `confirm_request`) |
+| `chat` | `turn_started`, then any of `text_delta` / `text` / `tool_started` / `tool_finished` / `confirm_request` / `approval_resolved` / `rejected`, then `done`, `cancelled` or `error` |
+| `cancel_turn` | `ok` |
 | `list_conversations` | `conversations` |
 | `get_conversation` | `conversation` |
 | `rename_conversation` | `ok` |
 | `archive_conversation` | `ok` |
+| `list_approvals` | `approvals` |
+| `answer_approval` | `ok` |
+| `list_work` | `work` |
+| `save_goal` | `goal` |
+| `save_task` | `task` |
+| `list_schedule` | `schedule` |
+| `list_audit` | `audit` |
+| `get_settings` | `settings` |
+| `update_settings` | `settings` |
+| `init_config` | `settings` |
+| `reload_credentials` | `ok` |
 | `subscribe` | `ok`, then `event` messages until the connection closes |
 | `status` | `status` |
 
-Any request can get `error` instead: `{"type": "error", "message": "..."}`. The
-connection stays open after an error.
+Any request can get `error` instead: `{"type": "error", "message": "..."}`, and so does a
+line that isn't a message. The connection stays open after an error.
 
-Wherever a request takes `conversation`, it accepts the full id or any unique prefix.
+Wherever a request takes the id of something, it accepts the full id or any unique prefix.
 
 ### chat
 
@@ -58,20 +74,67 @@ The daemon replies, in order:
 {"type": "turn_started", "conversation": "c69deec9-12be-497d-91a6-aaf48bb252d4"}
 {"type": "tool_started", "name": "list_work", "input": {}}
 {"type": "tool_finished", "name": "list_work", "ok": true}
+{"type": "text_delta", "text": "You have two "}
+{"type": "text_delta", "text": "things due: ..."}
 {"type": "text", "text": "You have two things due: ..."}
 {"type": "done", "text": "You have two things due: ..."}
 ```
 
 - `turn_started` always comes first and carries the full conversation id; keep it to
   continue the conversation.
+- `text_delta` is a piece of the text being written. The `text` that follows has the whole
+  block and replaces the pieces, so a client can ignore the deltas. A provider that can't
+  stream sends no deltas, only `text`.
 - `text` can come several times (text before and after tool calls); `done.text` is all
   of it joined with newlines.
 - `error` instead of `done` means the turn failed and nothing was saved.
+- **The turn doesn't depend on the client.** If it disconnects, the turn goes on and is
+  saved ([ADR 0018](decisions/0018-turns-outlive-clients.md)).
 
 **Confirmation.** If a tool needs approval, the daemon sends
-`{"type": "confirm_request", "tool": "save_note", "input": {"text": "..."}}` and waits.
-The client must answer on the same connection with `{"type": "confirm", "approve": true}`
-(or `false`) before sending anything else. If the client disconnects, the turn fails.
+
+```json
+{"type": "confirm_request", "approval": "5f0c...", "tool": "save_note", "input": {"text": "..."}}
+```
+
+and the turn waits for an `answer_approval` from this connection or any other. Whoever
+answers, this client gets
+
+```json
+{"type": "approval_resolved", "approval": "5f0c...", "approved": true, "by": "app"}
+```
+
+so a client that is asking the user should stop asking. `approved` and `by` are missing if
+the turn was stopped instead.
+
+**During a turn**, `answer_approval` and `cancel_turn` get no reply of their own on this
+connection: `approval_resolved` and `cancelled` show that they worked. If they didn't, or
+for any other message, the reply is `{"type": "rejected", "message": "..."}` and the turn
+goes on.
+
+### cancel_turn
+
+```json
+{"type": "cancel_turn", "conversation": "c69deec9"}
+```
+
+Stops what Friday is doing in a conversation, whoever started it, and any turns waiting
+behind it. Nothing is saved; a tool already running finishes first. The client that started
+the turn gets `cancelled`.
+
+### list_approvals, answer_approval
+
+```json
+{"type": "list_approvals"}
+{"type": "approvals", "items": [
+  {"id": "5f0c...", "conversation": "c69deec9-...", "tool": "save_note",
+   "input": {"text": "..."}, "requested_at": "2026-12-29T15:00:00Z"}
+]}
+{"type": "answer_approval", "approval": "5f0c", "approve": true, "source": "app"}
+```
+
+Oldest first. The first answer counts; a later one gets an `error`. `source` (default `cli`)
+says which client answered.
 
 ### list_conversations
 
@@ -109,6 +172,10 @@ and message text, case-insensitively. Newest activity first.
  ]}
 ```
 
+If Friday is answering in this conversation right now, there is also
+`"active_turn": {"text": "...", "source": "cli"}`: what the user said, which joins the
+transcript when the turn is done.
+
 Transcript items (`kind`): `user`, `assistant`, `tool_call`, `tool_result`. Runtime
 context and provider-internal blocks are left out. `seq` is the stored message
 number; one message can produce several items.
@@ -123,6 +190,64 @@ number; one message can produce several items.
 
 `archived` defaults to `true`; send `false` to unarchive. Both reply `ok` and publish a
 `conversation_updated` event.
+
+### list_work, save_goal, save_task
+
+```json
+{"type": "list_work", "include_closed": false}
+{"type": "work", "goals": [{"id": "...", "title": "...", "status": "active", "priority": 2, "...": "..."}],
+ "tasks": [{"id": "...", "title": "...", "status": "todo", "priority": 1, "due": "2027-01-15", "...": "..."}]}
+{"type": "save_task", "title": "Read chapter 7", "due": "2027-01-15", "estimate_minutes": 90}
+{"type": "save_task", "id": "ab12", "status": "paused", "due": ""}
+```
+
+Without `id`, creates (a `title` is required); with one, edits. A missing field is left
+alone, an empty string clears an optional one, and `estimate_minutes: 0` clears the
+estimate. The reply is the saved record. Fields and values:
+[data-model.md](data-model.md#goals-and-tasks-the-work-board).
+
+### list_schedule
+
+```json
+{"type": "list_schedule", "from": "2027-01-11", "days": 7, "include_cancelled": false}
+{"type": "schedule",
+ "events": [{"id": "...", "title": "Exam", "start": "2027-01-15T09:00-04:00", "end": "...", "all_day": false, "status": "confirmed", "...": "..."}],
+ "routines": [{"id": "...", "title": "Sleep", "kind": "sleep", "days": ["mon"], "start_time": "23:00", "end_time": "07:00", "...": "..."}]}
+```
+
+`from` defaults to today and `days` to 7 (at most 62). Routines are the active ones.
+
+### list_audit
+
+```json
+{"type": "list_audit", "limit": 50, "before": 812, "conversation": "c69deec9", "outcome": "declined"}
+{"type": "audit", "items": [
+  {"id": 811, "at": "2026-12-29T15:00:00Z", "conversation": "c69deec9-...", "tool": "save_note",
+   "input": {"text": "..."}, "outcome": "declined", "detail": null}
+]}
+```
+
+Newest first. All fields are optional (`limit` defaults to 50, at most 500). For the next
+page, send the last `id` as `before`.
+
+### get_settings, update_settings, init_config, reload_credentials
+
+```json
+{"type": "get_settings"}
+{"type": "settings", "settings": {
+  "location": "/Users/me/Library/Application Support/friday/friday.toml", "exists": true,
+  "default_provider": "gemini", "providers": [{"name": "gemini", "model": "gemini-helium"}],
+  "assistant_name": "Friday", "user_name": "boss", "persona": null}}
+{"type": "update_settings", "default_provider": "claude", "models": {"claude": "claude-opus-5-5"}, "persona": ""}
+```
+
+`update_settings` edits `friday.toml`, keeping its comments, and applies the change at once
+(running turns finish as they began). An empty string clears `user_name` or `persona`.
+Unknown fields are refused: in particular a provider's address can only be changed in the
+file, because pointing a provider at another server would send it the user's key.
+
+`init_config` writes the annotated example if there's no file. `reload_credentials` reads
+keys from the keychain again, after a client changed one.
 
 ### subscribe
 
@@ -139,17 +264,23 @@ those.
 | --- | --- | --- |
 | `conversation_updated` | `conversation` (a summary, as in `list_conversations`) | Created, renamed, archived, or a turn saved |
 | `turn_started` | `conversation`, `text`, `source` | A client sent `chat` |
-| `text` | `conversation`, `text` | Friday said something |
+| `text_delta` | `conversation`, `text` | A piece of the text being written |
+| `text` | `conversation`, `text` | A whole block of text; replaces the pieces |
 | `tool_started` | `conversation`, `name`, `input` | A tool began |
 | `tool_finished` | `conversation`, `name`, `ok` | A tool ended |
-| `confirm_requested` | `conversation`, `tool`, `input` | A turn is waiting for approval from the client that started it |
-| `turn_finished` | `conversation`, `ok`, `error` (only when `ok` is false) | A turn ended |
+| `confirm_requested` | `approval` (as in `list_approvals`) | A turn is waiting for a yes or no, from any client |
+| `approval_resolved` | `approval` (its id), `conversation`, `approved`, `by` | Answered; without `approved` and `by`, the turn was stopped |
+| `turn_finished` | `conversation`, `ok`, `stopped`, `error` (only for a failure) | A turn ended. Only for turns that had a `turn_started`: one that never began is news only to the client that asked for it. |
+| `work_updated` | `item` (`goal` or `task`), `id`, `title`, `status` | A goal or task was saved, by anyone |
+| `schedule_updated` | | An event or routine was saved |
+| `settings_updated` | | `friday.toml` was edited through the daemon |
+| `status_updated` | `state` | What `status` reports changed |
 | `lagged` | `missed` | This subscriber fell behind and missed events: refetch what it shows |
 
 Example:
 
 ```json
-{"type": "event", "event": {"kind": "turn_finished", "conversation": "c69deec9-...", "ok": true}}
+{"type": "event", "event": {"kind": "turn_finished", "conversation": "c69deec9-...", "ok": true, "stopped": false}}
 ```
 
 ### status
@@ -159,8 +290,17 @@ Example:
 ```
 
 ```json
-{"type": "status", "provider": "gemini", "model": "gemini-helium", "version": "0.1.0", "protocol": 2}
+{"type": "status", "state": "ready", "provider": "gemini", "model": "gemini-helium",
+ "key": "keychain", "version": "0.1.0", "protocol": 3}
 ```
+
+| Field | Meaning |
+| --- | --- |
+| `state` | `loading` (macOS may be asking about the key), `ready`, or `needs_setup`: everything but `chat` works |
+| `problem` | What's missing, when `state` is `needs_setup` |
+| `key` | Where the key was found: `keychain`, `environment` or `none`. Missing until loaded |
+
+Answers at once, even while loading.
 
 ## Versioning
 
@@ -173,10 +313,10 @@ Example:
 | --- | --- |
 | 1 | Phase 1: `chat` with a client-chosen session name, `reset`, `status`. |
 | 2 | Phase 2: stored conversations (`turn_started`, `list_conversations`, `get_conversation`, `rename_conversation`, `archive_conversation`), `subscribe` and events, `protocol` in `status`; `reset` removed. |
+| 3 | Phase 3: approvals have ids and can be answered from any connection (`answer_approval` replaces `confirm`); turns outlive their client; `cancel_turn`, `text_delta`, work board, schedule, audit and settings requests; `status` has a `state`; a malformed line gets `error` instead of closing the connection. |
 
-## Planned (Phase 3, protocol 3)
+## Adding a message
 
-- Work-board requests for the app: list and save goals and tasks, with a
-  `work_updated` event.
-- Approvals from any client: a subscriber can answer a `confirm_requested` event, so
-  the app can approve an action requested by voice or the CLI.
+Add it to `ClientMessage`, and to a capability in
+`crates/friday-protocol/src/capabilities.rs`: it won't compile otherwise. A capability has to
+be offered by the CLI and the app ([ADR 0017](decisions/0017-cli-and-app-parity.md)).

@@ -1,0 +1,215 @@
+//! Runs the real `friday` against a scratch `fridayd`, and without one.
+#![cfg(unix)]
+
+use std::io::Write;
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::time::Duration;
+
+use friday_testkit::{Daemon, Scratch, program, text, tool};
+use serde_json::json;
+
+/// Runs `friday` with these arguments and lines typed on stdin; returns what it printed.
+async fn friday(scratch: &Scratch, args: &[&str], typed: &str) -> (bool, String) {
+    let mut command: Command = scratch.command(Path::new(env!("CARGO_BIN_EXE_friday")));
+    command
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let typed = typed.to_string();
+    // On another thread, because the fake model needs this one.
+    tokio::task::spawn_blocking(move || {
+        let mut process = command.spawn().unwrap();
+        process.stdin.take().unwrap().write_all(typed.as_bytes()).unwrap();
+        let output = process.wait_with_output().unwrap();
+        let text = [output.stdout, output.stderr].concat();
+        (output.status.success(), String::from_utf8(text).unwrap())
+    })
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn chats_ask_and_history_are_the_same_with_and_without_a_daemon() {
+    let daemon = Daemon::start().await;
+    let alone = Scratch::new().await;
+    let mut seen = Vec::new();
+    for scratch in [&*daemon, &alone] {
+        scratch.script.push([
+            tool("save_note", json!({"text": "milk"})),
+            text("Saved."),
+            text("Hello again."),
+        ]);
+        let (ok, asked) = friday(scratch, &["ask", "Remember", "milk"], "y\n").await;
+        assert!(ok, "{asked}");
+        assert!(asked.contains("Friday wants to run `save_note` with {\"text\":\"milk\"}"));
+        assert!(asked.contains("friday> Saved."));
+        assert!(scratch.dir.path().join("notes.md").exists());
+
+        let (_, chatted) = friday(scratch, &["chat", "--resume"], "Hi\n/quit\n").await;
+        assert!(chatted.contains("you> Remember milk"), "{chatted}");
+        assert!(chatted.contains("friday> Hello again."), "{chatted}");
+
+        let (_, listed) = friday(scratch, &["history", "milk"], "").await;
+        assert!(listed.contains("6 msgs  Remember milk"), "{listed}");
+        let (_, shown) = friday(scratch, &["show", &listed[..8]], "").await;
+        assert!(shown.contains("  · save_note"), "{shown}");
+        // The heading has the id and time, which differ.
+        seen.push(shown.lines().skip(1).map(str::to_string).collect::<Vec<_>>());
+    }
+    assert_eq!(seen[0], seen[1]);
+}
+
+#[tokio::test]
+async fn failures_are_explained() {
+    let scratch = Scratch::new().await;
+    let (ok, shown) = friday(&scratch, &["show", "zzzz"], "").await;
+    assert!(!ok && shown.contains("no conversation matches `zzzz`"), "{shown}");
+    let (ok, resumed) = friday(&scratch, &["chat", "--resume"], "").await;
+    assert!(
+        !ok && resumed.contains("there is no conversation to resume yet"),
+        "{resumed}"
+    );
+    let (ok, status) = friday(&scratch, &["status"], "").await;
+    assert!(ok && status.contains("fridayd is not running"), "{status}");
+}
+
+#[tokio::test]
+async fn records_are_kept_from_the_command_line() {
+    let daemon = Daemon::start().await;
+    let run = async |line: &str| {
+        let words = friday_testkit::words(line);
+        let args: Vec<_> = words.iter().map(String::as_str).collect();
+        friday(&daemon, &args, "").await
+    };
+    let (_, goal) = run("goal add 'Pass Calculus' --target 2027-05-20").await;
+    assert!(goal.contains("active") && goal.contains("by 2027-05-20"), "{goal}");
+    let (_, task) = run(&format!(
+        "task add 'Read chapter 7' --priority high --due 2027-01-15 --minutes 90 --goal {}",
+        &goal[..8]
+    ))
+    .await;
+    let (_, board) = run("board").await;
+    assert!(
+        board.contains("Read chapter 7  high priority, due 2027-01-15, 1 h 30 min, for Pass Calculus"),
+        "{board}"
+    );
+    let (_, edited) = run(&format!("task edit {} --status paused --due ''", &task[..8])).await;
+    assert!(edited.contains("paused") && !edited.contains("due"), "{edited}");
+    run(&format!("goal edit {} --status dropped", &goal[..8])).await;
+    assert!(!run("board").await.1.contains("Goals"));
+    assert!(run("board --all").await.1.contains("dropped"));
+    let (ok, bad) = run(&format!("task edit {} --due someday", &task[..8])).await;
+    assert!(!ok && bad.contains("`someday` is not a due date"), "{bad}");
+
+    daemon.script.push([
+        tool(
+            "save_event",
+            json!({"title": "Exam", "start": "2027-01-15T09:00", "location": "Room 204"}),
+        ),
+        text("Added."),
+    ]);
+    run("ask 'add my exam'").await;
+    let (_, schedule) = run("schedule --from 2027-01-11").await;
+    assert!(
+        schedule.contains("2027-01-15  09:00–10:00  Exam  Room 204"),
+        "{schedule}"
+    );
+    let (_, audit) = run("audit").await;
+    assert!(audit.contains("save_event") && audit.contains("ok"), "{audit}");
+    assert!(!run("audit --outcome declined").await.1.contains("save_event"));
+}
+
+#[tokio::test]
+async fn conversations_are_renamed_and_archived() {
+    let daemon = Daemon::start().await;
+    daemon.script.push([text("Hello.")]);
+    friday(&daemon, &["ask", "hi"], "").await;
+    let (_, listed) = friday(&daemon, &["history"], "").await;
+    let id = &listed[..8];
+    friday(&daemon, &["rename", id, "Small", "talk"], "").await;
+    friday(&daemon, &["archive", id], "").await;
+    assert!(!friday(&daemon, &["history"], "").await.1.contains("Small talk"));
+    assert!(
+        friday(&daemon, &["history", "--all"], "")
+            .await
+            .1
+            .contains("Small talk [archived]")
+    );
+    friday(&daemon, &["unarchive", id], "").await;
+    assert!(friday(&daemon, &["history"], "").await.1.contains("Small talk"));
+}
+
+#[tokio::test]
+async fn an_approval_answered_elsewhere_closes_the_question() {
+    let daemon = Daemon::start().await;
+    daemon
+        .script
+        .push([tool("save_note", json!({"text": "milk"})), text("Saved.")]);
+    let mut asking = daemon.command(Path::new(env!("CARGO_BIN_EXE_friday")));
+    // Its stdin stays open and silent, like a terminal nobody is typing in.
+    let mut asking = asking
+        .args(["ask", "remember milk"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let waiting = async {
+        loop {
+            let (_, listed) = friday(&daemon, &["approvals"], "").await;
+            if listed.contains("save_note") {
+                return listed;
+            }
+        }
+    };
+    let listed = tokio::time::timeout(Duration::from_secs(10), waiting).await.unwrap();
+    let (ok, _) = friday(&daemon, &["approve", &listed[..8]], "").await;
+    assert!(ok);
+    let stdin = asking.stdin.take();
+    let output = tokio::task::spawn_blocking(move || asking.wait_with_output().unwrap())
+        .await
+        .unwrap();
+    drop(stdin);
+    let output = String::from_utf8(output.stdout).unwrap();
+    assert!(output.contains("Approved from another client (cli)."), "{output}");
+    assert!(output.contains("friday> Saved."), "{output}");
+}
+
+#[tokio::test]
+async fn settings_are_changed_and_a_missing_config_created() {
+    let daemon = Daemon::start().await;
+    let (_, shown) = friday(
+        &daemon,
+        &["settings", "set", "--model", "fake-2", "--user-name", "boss"],
+        "",
+    )
+    .await;
+    assert!(
+        shown.contains("* fake       fake-2") && shown.contains("user name   boss"),
+        "{shown}"
+    );
+    let file = daemon.dir.path().join("friday.toml");
+    std::fs::remove_file(&file).unwrap();
+    friday(&daemon, &["config", "init"], "").await;
+    assert!(
+        std::fs::read_to_string(&file)
+            .unwrap()
+            .contains("# Friday configuration.")
+    );
+}
+
+#[tokio::test]
+async fn the_daemon_is_started_on_request() {
+    program("fridayd"); // `friday daemon start` looks for it beside itself
+    let scratch = Scratch::new().await;
+    let socket = scratch.dir.path().join("other.sock");
+    let start = ["--socket", socket.to_str().unwrap(), "daemon", "start"];
+    let (ok, started) = friday(&scratch, &start, "").await;
+    let (_, again) = friday(&scratch, &start, "").await;
+    // It outlives the command that started it, so it has to be found to be stopped.
+    let stopped = Command::new("pkill").arg("-f").arg(&socket).status().unwrap();
+    assert!(ok && started.contains("is running (fake / fake-1"), "{started}");
+    assert!(again.contains("already running"), "{again}");
+    assert!(stopped.success());
+}

@@ -1,0 +1,157 @@
+//! Answers requests that get exactly one reply. Each arm is thin: convert, call the use
+//! case, convert back.
+
+use std::sync::Arc;
+
+use anyhow::{Result, bail};
+use friday_domain::ClientSource;
+use friday_domain::audit::AuditQuery;
+use friday_domain::conversations::ConversationQuery;
+use friday_protocol::{ActiveTurn, ClientMessage, DaemonMessage, PROTOCOL_VERSION};
+
+use crate::{Friday, convert};
+
+const DEFAULT_CONVERSATIONS: u32 = 50;
+const DEFAULT_AUDIT_ENTRIES: u32 = 50;
+
+pub async fn answer(friday: &Arc<Friday>, request: ClientMessage) -> Result<DaemonMessage> {
+    Ok(match request {
+        ClientMessage::Status => {
+            let status = friday.status().await;
+            DaemonMessage::Status {
+                state: status.state,
+                problem: status.problem,
+                provider: status.provider,
+                model: status.model,
+                key: status.key.map(convert::key_source),
+                version: env!("CARGO_PKG_VERSION").into(),
+                protocol: PROTOCOL_VERSION,
+            }
+        }
+        ClientMessage::CancelTurn { conversation } => {
+            let id = friday.conversations.resolve(&conversation).await?;
+            friday.turns.stop(id)?;
+            DaemonMessage::Ok
+        }
+        ClientMessage::ListConversations {
+            limit,
+            search,
+            include_archived,
+        } => {
+            let query = ConversationQuery {
+                limit: limit.unwrap_or(DEFAULT_CONVERSATIONS),
+                search,
+                include_archived,
+            };
+            let found = friday.conversations.list(query).await?;
+            DaemonMessage::Conversations {
+                items: found.iter().map(convert::summary).collect(),
+            }
+        }
+        ClientMessage::GetConversation { conversation } => {
+            let (conversation, messages) = friday.conversations.read(&conversation).await?;
+            DaemonMessage::Conversation {
+                summary: convert::summary(&conversation),
+                transcript: convert::transcript(&messages),
+                active_turn: friday.turns.active(conversation.id).map(|turn| ActiveTurn {
+                    text: turn.text,
+                    source: turn.source.to_string(),
+                }),
+            }
+        }
+        ClientMessage::RenameConversation { conversation, title } => {
+            friday.conversations.rename(&conversation, &title).await?;
+            DaemonMessage::Ok
+        }
+        ClientMessage::ArchiveConversation { conversation, archived } => {
+            friday.conversations.set_archived(&conversation, archived).await?;
+            DaemonMessage::Ok
+        }
+        ClientMessage::ListApprovals => DaemonMessage::Approvals {
+            items: friday.approvals.list().iter().map(convert::approval).collect(),
+        },
+        ClientMessage::AnswerApproval {
+            approval,
+            approve,
+            source,
+        } => {
+            friday.approvals.answer(&approval, approve, ClientSource::new(source))?;
+            DaemonMessage::Ok
+        }
+        ClientMessage::ListWork { include_closed } => {
+            let board = friday.work.board(include_closed).await?;
+            DaemonMessage::Work {
+                goals: board.goals.iter().map(convert::goal).collect(),
+                tasks: board.tasks.iter().map(convert::task).collect(),
+            }
+        }
+        ClientMessage::SaveGoal(changes) => DaemonMessage::Goal {
+            goal: convert::save_goal(&friday.work, changes).await?,
+        },
+        ClientMessage::SaveTask(changes) => DaemonMessage::Task {
+            task: convert::save_task(&friday.work, changes).await?,
+        },
+        ClientMessage::ListSchedule {
+            from,
+            days,
+            include_cancelled,
+        } => {
+            let schedule = friday.schedule.list(from.as_deref(), days, include_cancelled).await?;
+            DaemonMessage::Schedule {
+                events: schedule.events.iter().map(convert::event).collect(),
+                routines: schedule.routines.iter().map(convert::routine).collect(),
+            }
+        }
+        ClientMessage::ListAudit {
+            limit,
+            before,
+            conversation,
+            outcome,
+        } => {
+            let query = AuditQuery {
+                limit: limit.unwrap_or(DEFAULT_AUDIT_ENTRIES),
+                before,
+                conversation: match conversation {
+                    Some(given) => Some(friday.conversations.resolve(&given).await?),
+                    None => None,
+                },
+                outcome: outcome.map(convert::to_audit_outcome),
+            };
+            DaemonMessage::Audit {
+                items: friday
+                    .audit
+                    .list(query)
+                    .await?
+                    .iter()
+                    .map(convert::audit_entry)
+                    .collect(),
+            }
+        }
+        ClientMessage::GetSettings => settings(friday).await?,
+        ClientMessage::UpdateSettings(changes) => {
+            friday.settings.edit(&convert::settings_changes(changes)).await?;
+            friday.reload();
+            settings(friday).await?
+        }
+        ClientMessage::InitConfig => {
+            if friday.settings.create_example().await? {
+                friday.reload();
+            }
+            settings(friday).await?
+        }
+        ClientMessage::ReloadCredentials => {
+            friday.reload();
+            DaemonMessage::Ok
+        }
+        ClientMessage::Chat { .. } | ClientMessage::Subscribe => {
+            bail!("this message isn't a request with a single reply")
+        }
+    })
+}
+
+async fn settings(friday: &Friday) -> Result<DaemonMessage> {
+    let loaded = friday.settings.load().await?;
+    Ok(DaemonMessage::Settings {
+        settings: convert::settings(&loaded, friday.settings.location(), friday.settings.exists()),
+    })
+}

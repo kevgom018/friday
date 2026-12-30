@@ -1,0 +1,67 @@
+//! `history`, `show`, `rename`, `archive`, `unarchive` and `stop`.
+
+use anyhow::Result;
+use friday_protocol::{ClientMessage, DaemonMessage};
+
+use crate::link::{Link, Place, expect_ok, unexpected};
+use crate::render;
+
+pub async fn history(place: &Place, search: Option<String>, limit: u32, all: bool) -> Result<()> {
+    let list = ClientMessage::ListConversations {
+        limit: Some(limit),
+        search,
+        include_archived: all,
+    };
+    match Link::open(place).await?.request(list).await? {
+        DaemonMessage::Conversations { items } => {
+            if items.is_empty() {
+                println!("No conversations yet.");
+            }
+            for conversation in &items {
+                println!("{}", render::conversation_line(conversation));
+            }
+            Ok(())
+        }
+        other => unexpected(other),
+    }
+}
+
+pub async fn show(place: &Place, conversation: String) -> Result<()> {
+    let get = ClientMessage::GetConversation { conversation };
+    match Link::open(place).await?.request(get).await? {
+        DaemonMessage::Conversation {
+            summary,
+            transcript,
+            active_turn,
+        } => {
+            render::print_transcript(&summary, &transcript, None);
+            if let Some(turn) = active_turn {
+                println!("you> {}", turn.text);
+                println!("{}", render::dim("  … Friday is working on it"));
+            }
+            Ok(())
+        }
+        other => unexpected(other),
+    }
+}
+
+pub async fn rename(place: &Place, conversation: String, title: String) -> Result<()> {
+    let rename = ClientMessage::RenameConversation { conversation, title };
+    expect_ok(&mut Link::open(place).await?, rename).await?;
+    println!("Renamed.");
+    Ok(())
+}
+
+pub async fn set_archived(place: &Place, conversation: String, archived: bool) -> Result<()> {
+    let archive = ClientMessage::ArchiveConversation { conversation, archived };
+    expect_ok(&mut Link::open(place).await?, archive).await?;
+    println!("{}", if archived { "Archived." } else { "Unarchived." });
+    Ok(())
+}
+
+pub async fn stop(place: &Place, conversation: String) -> Result<()> {
+    let mut daemon = Link::running(place).await?;
+    expect_ok(&mut daemon, ClientMessage::CancelTurn { conversation }).await?;
+    println!("Stopped. Nothing of that turn was saved.");
+    Ok(())
+}

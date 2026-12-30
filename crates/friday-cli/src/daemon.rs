@@ -1,0 +1,141 @@
+//! `status`, `daemon start` and `watch`.
+
+use anyhow::Result;
+use friday_infrastructure::launch::{self, Launch};
+use friday_protocol::{AssistantState, ClientMessage, DaemonMessage, Event, WorkItem};
+
+use crate::link::{Link, Place, expect_ok, unexpected};
+use crate::render::{dim, short};
+
+pub async fn status(place: &Place) -> Result<()> {
+    let Some(mut daemon) = Link::daemon(&place.socket).await? else {
+        println!("fridayd is not running (socket: {})", place.socket.display());
+        return Ok(());
+    };
+    match daemon.request(ClientMessage::Status).await? {
+        DaemonMessage::Status {
+            state,
+            problem,
+            provider,
+            model,
+            version,
+            protocol,
+            ..
+        } => {
+            println!("fridayd {version} is running ({provider} / {model}, protocol {protocol})");
+            match state {
+                AssistantState::Ready => {}
+                AssistantState::Loading => println!("Loading the model provider…"),
+                AssistantState::NeedsSetup => println!("Friday can't answer yet: {}", problem.unwrap_or_default()),
+            }
+            Ok(())
+        }
+        other => unexpected(other),
+    }
+}
+
+pub async fn start(place: &Place) -> Result<()> {
+    if Link::daemon(&place.socket).await?.is_some() {
+        println!("fridayd is already running.");
+        return Ok(());
+    }
+    let launch = Launch {
+        config: place.config.clone(),
+        socket: place.socket_given.then(|| place.socket.clone()),
+    };
+    tokio::task::spawn_blocking(move || launch::start(&launch)).await??;
+    status(place).await
+}
+
+pub async fn watch(place: &Place) -> Result<()> {
+    let mut daemon = Link::running(place).await?;
+    expect_ok(&mut daemon, ClientMessage::Subscribe).await?;
+    println!("{}", dim("Watching. Ctrl-C to leave."));
+    loop {
+        if let DaemonMessage::Event { event } = daemon.next().await?
+            && let Some(line) = describe(&event)
+        {
+            println!("{line}");
+        }
+    }
+}
+
+/// `None` for events that only repeat what another one says.
+fn describe(event: &Event) -> Option<String> {
+    let said = |conversation: &str, what: String| format!("{}  {what}", dim(short(conversation)));
+    Some(match event {
+        Event::TurnStarted {
+            conversation,
+            text,
+            source,
+        } => said(conversation, format!("you ({source})> {text}")),
+        Event::Text { conversation, text } => said(conversation, format!("friday> {text}")),
+        Event::ToolStarted {
+            conversation,
+            name,
+            input,
+        } => said(conversation, dim(&format!("· {name} {input}"))),
+        Event::ToolFinished {
+            conversation,
+            name,
+            ok: false,
+        } => said(conversation, dim(&format!("· {name} failed"))),
+        Event::ConfirmRequested { approval } => said(
+            &approval.conversation,
+            format!(
+                "may I run `{}` with {}? friday approve {id} (or decline {id})",
+                approval.tool,
+                approval.input,
+                id = short(&approval.id)
+            ),
+        ),
+        Event::ApprovalResolved {
+            conversation,
+            approved,
+            by,
+            ..
+        } => {
+            let answer = match approved {
+                Some(true) => "approved",
+                Some(false) => "declined",
+                None => "no longer needed",
+            };
+            let by = by.as_ref().map(|by| format!(" ({by})")).unwrap_or_default();
+            said(conversation, format!("{answer}{by}"))
+        }
+        Event::TurnFinished {
+            conversation,
+            stopped: true,
+            ..
+        } => said(conversation, "stopped; nothing was saved".into()),
+        Event::TurnFinished {
+            conversation,
+            error: Some(error),
+            ..
+        } => said(conversation, format!("failed: {error}")),
+        Event::WorkUpdated {
+            item,
+            id,
+            title,
+            status,
+        } => {
+            let item = match item {
+                WorkItem::Goal => "goal",
+                WorkItem::Task => "task",
+            };
+            said(id, format!("{item} saved: {title} ({})", status.replace('_', " ")))
+        }
+        Event::ScheduleUpdated => "The schedule changed.".into(),
+        Event::SettingsUpdated => "The settings changed.".into(),
+        Event::StatusUpdated { state } => match state {
+            AssistantState::Loading => "Loading the model provider…".into(),
+            AssistantState::Ready => "Friday is ready.".into(),
+            AssistantState::NeedsSetup => "Friday can't answer yet; see `friday status`.".into(),
+        },
+        Event::Lagged { missed } => format!("Missed {missed} events."),
+        Event::TextDelta { .. }
+        | Event::ToolFinished { .. }
+        | Event::TurnFinished { .. }
+        | Event::ConversationUpdated { .. } => return None,
+    })
+}

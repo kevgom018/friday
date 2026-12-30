@@ -1,0 +1,146 @@
+//! The SQLite database (`paths::database_file()`), which implements every repository.
+//!
+//! The schema lives in `migrations/`, applied in order and tracked with SQLite's
+//! `user_version`. One connection behind a mutex is plenty for one user. The daemon and an
+//! in-process CLI can share the file safely (WAL mode, busy timeout). See docs/data-model.md.
+//!
+//! The repository methods are `async` because Phase 11's Postgres versions will wait on the
+//! network. These don't: each call is short and never holds the lock across an `.await`.
+
+mod audit;
+mod conversations;
+mod schedule;
+mod work;
+
+use std::path::Path;
+use std::sync::{Mutex, MutexGuard};
+
+use anyhow::{Context, Result, bail};
+use friday_domain::{Timestamp, Title};
+use rusqlite::{Connection, Transaction, TransactionBehavior};
+
+/// Migrations in order; the database's `user_version` is how many have been applied.
+const MIGRATIONS: &[&str] = &[include_str!("migrations/0001_initial.sql")];
+
+pub struct Database {
+    conn: Mutex<Connection>,
+}
+
+impl Database {
+    /// Opens (creating if needed) the database at `path` and brings its schema up to date.
+    pub fn open(path: &Path) -> Result<Self> {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).with_context(|| format!("could not create {}", dir.display()))?;
+        }
+        let conn = Connection::open(path).with_context(|| format!("could not open {}", path.display()))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+        }
+        conn.pragma_update(None, "journal_mode", "WAL")?;
+        Self::init(conn).with_context(|| format!("could not prepare {}", path.display()))
+    }
+
+    /// A throwaway database, for tests.
+    pub fn open_in_memory() -> Result<Self> {
+        Self::init(Connection::open_in_memory()?)
+    }
+
+    fn init(mut conn: Connection) -> Result<Self> {
+        conn.pragma_update(None, "foreign_keys", "ON")?;
+        conn.busy_timeout(std::time::Duration::from_secs(5))?;
+        migrate(&mut conn)?;
+        Ok(Self { conn: Mutex::new(conn) })
+    }
+
+    fn db(&self) -> MutexGuard<'_, Connection> {
+        // A panic while holding the lock leaves SQLite itself consistent, so carry on.
+        self.conn.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Runs `work` in a transaction that takes the write lock first, so what it reads can't
+    /// change before it writes, even from another process. An error rolls it back.
+    fn write<T>(&self, work: impl FnOnce(&Transaction<'_>) -> Result<T>) -> Result<T> {
+        let mut db = self.db();
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let result = work(&tx)?;
+        tx.commit()?;
+        Ok(result)
+    }
+
+    /// Up to two ids in `table` that start with `prefix`.
+    fn ids_starting_with(&self, table: &'static str, prefix: &str) -> Result<Vec<String>> {
+        let db = self.db();
+        let mut statement = db.prepare(&format!(
+            "SELECT id FROM {table} WHERE id LIKE ?1 || '%' ESCAPE '\\' LIMIT 2"
+        ))?;
+        let escaped = prefix.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_");
+        let ids = statement.query_map([escaped], |row| row.get(0))?;
+        Ok(ids.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn schema_version(&self) -> Result<usize> {
+        let version: i64 = self.db().query_row("PRAGMA user_version", [], |row| row.get(0))?;
+        Ok(version as usize)
+    }
+}
+
+fn migrate(conn: &mut Connection) -> Result<()> {
+    let applied: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+    let applied = applied as usize;
+    if applied > MIGRATIONS.len() {
+        bail!(
+            "the database is from a newer Friday (schema {applied}, this build knows {}); update Friday",
+            MIGRATIONS.len()
+        );
+    }
+    for (index, sql) in MIGRATIONS.iter().enumerate().skip(applied) {
+        let tx = conn.transaction()?;
+        tx.execute_batch(sql)
+            .with_context(|| format!("migration {} failed", index + 1))?;
+        tx.pragma_update(None, "user_version", (index + 1) as i64)?;
+        tx.commit()?;
+        tracing::info!("database schema upgraded to version {}", index + 1);
+    }
+    Ok(())
+}
+
+/// Turns a column's text into a domain value, inside a `rusqlite` row mapper.
+fn read<T>(text: String, parse: impl FnOnce(&str) -> Result<T>) -> rusqlite::Result<T> {
+    parse(&text).map_err(|err| rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, err.into()))
+}
+
+fn read_optional<T>(text: Option<String>, parse: impl FnOnce(&str) -> Result<T>) -> rusqlite::Result<Option<T>> {
+    text.map(|text| read(text, parse)).transpose()
+}
+
+fn timestamp(text: String) -> rusqlite::Result<Timestamp> {
+    read(text, Timestamp::parse)
+}
+
+fn title(text: String) -> rusqlite::Result<Title> {
+    read(text, Title::new)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn migrations_apply_once() {
+        let database = Database::open_in_memory().unwrap();
+        assert_eq!(database.schema_version().unwrap(), MIGRATIONS.len());
+        // Running them again is a no-op.
+        migrate(&mut database.db()).unwrap();
+        assert_eq!(database.schema_version().unwrap(), MIGRATIONS.len());
+    }
+
+    #[test]
+    fn newer_databases_are_refused() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.pragma_update(None, "user_version", (MIGRATIONS.len() + 1) as i64)
+            .unwrap();
+        assert!(migrate(&mut conn).is_err());
+    }
+}

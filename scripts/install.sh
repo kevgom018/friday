@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# Builds Friday from this checkout, installs `friday` and `fridayd`, and (re)starts fridayd
-# as a background service that runs whenever you're logged in. Safe to run again after
-# every `git pull` or code change: that's how you update.
+# Builds Friday from this checkout, installs `friday`, `fridayd` and the desktop app, and
+# (re)starts fridayd as a background service that runs whenever you're logged in. Safe to
+# run again after every `git pull` or code change: that's how you update.
 #
 #   scripts/install.sh               build, install, restart the service
-#   scripts/install.sh --no-service  build and install only; run fridayd yourself
-#   scripts/install.sh --uninstall   stop the service and remove the binaries
+#   scripts/install.sh --no-service  don't touch the service; run fridayd yourself
+#   scripts/install.sh --no-app      leave out the desktop app (it needs Node.js to build)
+#   scripts/install.sh --uninstall   stop the service and remove the programs
 #                                    (keeps your config, data and keychain entries)
 set -euo pipefail
 
@@ -13,6 +14,10 @@ repo="$(cd "$(dirname "$0")/.." && pwd)"
 bin_dir="$HOME/.cargo/bin"
 fridayd="$bin_dir/fridayd"
 label="dev.friday.fridayd"
+mac_app="$HOME/Applications/Friday.app"
+linux_app="$bin_dir/friday-desktop"
+linux_entry="$HOME/.local/share/applications/dev.friday.desktop"
+linux_icon="$HOME/.local/share/icons/hicolor/128x128/apps/dev.friday.desktop.png"
 
 say() { printf '\033[1m==> %s\033[0m\n' "$*"; }
 
@@ -58,29 +63,71 @@ linux_stop() {
     fi
 }
 
+# --- desktop app -----------------------------------------------------------------------
+
+# Why the app can't be built here, or nothing if it can.
+app_blocker() {
+    if ! command -v npm >/dev/null 2>&1; then
+        echo "it needs Node.js 22 or later (https://nodejs.org)"
+    elif [ "$os" = Linux ] && ! pkg-config --exists webkit2gtk-4.1 2>/dev/null; then
+        echo "it needs WebKitGTK's development files (docs/operations.md)"
+    fi
+}
+
+install_app() {
+    say "Building the desktop app"
+    # Its packages stay inside apps/desktop/node_modules; nothing is installed globally.
+    (cd "$repo/apps/desktop" && npm ci --no-fund --no-audit --silent)
+    case "$os" in
+    Darwin)
+        (cd "$repo/apps/desktop" && npx tauri build --bundles app)
+        mkdir -p "$(dirname "$mac_app")"
+        rm -rf "$mac_app"
+        ditto "$repo/target/release/bundle/macos/Friday.app" "$mac_app"
+        ;;
+    Linux)
+        (cd "$repo/apps/desktop" && npx tauri build --no-bundle)
+        install -Dm755 "$repo/target/release/friday-desktop" "$linux_app"
+        install -Dm644 "$repo/apps/desktop/src-tauri/icons/128x128.png" "$linux_icon"
+        mkdir -p "$(dirname "$linux_entry")"
+        sed -e "s|@APP@|$linux_app|" "$repo/packaging/dev.friday.desktop" >"$linux_entry"
+        ;;
+    esac
+}
+
 # --- commands --------------------------------------------------------------------------
 
 os="$(uname -s)"
-mode="${1:-install}"
+mode=install
+service=yes
+app=yes
+for option in "$@"; do
+    case "$option" in
+    --no-service) service=no ;;
+    --no-app) app=no ;;
+    --uninstall) mode=uninstall ;;
+    *)
+        echo "usage: $0 [--no-service] [--no-app] | --uninstall" >&2
+        exit 2
+        ;;
+    esac
+done
 
-case "$mode" in
---uninstall)
+if [ "$mode" = uninstall ]; then
     say "Stopping the fridayd service"
     case "$os" in
     Darwin) mac_stop; rm -f "$mac_plist" ;;
     Linux) linux_stop ;;
     esac
-    say "Removing friday and fridayd from $bin_dir"
+    say "Removing friday, fridayd and the desktop app"
     rm -f "$bin_dir/friday" "$fridayd"
+    case "$os" in
+    Darwin) rm -rf "$mac_app" ;;
+    Linux) rm -f "$linux_app" "$linux_entry" "$linux_icon" ;;
+    esac
     echo "Your config, data and keychain entries are untouched."
     exit 0
-    ;;
-install | --no-service) ;;
-*)
-    echo "usage: $0 [--no-service | --uninstall]" >&2
-    exit 2
-    ;;
-esac
+fi
 
 if ! command -v cargo >/dev/null 2>&1; then
     [ -f "$HOME/.cargo/env" ] && . "$HOME/.cargo/env"
@@ -96,8 +143,32 @@ if [ ! -f "$("$bin_dir/friday" config path)" ]; then
     "$bin_dir/friday" config init
 fi
 
-if [ "$mode" = "--no-service" ]; then
+# A problem with the app must not keep the daemon from being updated.
+app_note=""
+if [ "$app" = yes ]; then
+    blocker="$(app_blocker)"
+    if [ -n "$blocker" ]; then
+        app_note="The desktop app was left out: $blocker."
+    else
+        # Not `if (install_app)`: inside a condition, bash ignores `set -e`, and a failed
+        # build would go on to replace the installed app.
+        set +e
+        (set -e; install_app)
+        app_status=$?
+        set -e
+        if [ "$app_status" -ne 0 ]; then
+            app_note="The desktop app could not be built (see above); everything else is installed."
+        elif [ "$os" = Darwin ]; then
+            app_note="The app is in ~/Applications: open -a Friday"
+        else
+            app_note="The app is in your applications menu, as Friday."
+        fi
+    fi
+fi
+
+if [ "$service" = no ]; then
     say "Installed. Start the daemon yourself with: fridayd"
+    [ -z "$app_note" ] || echo "$app_note"
     exit 0
 fi
 
@@ -115,3 +186,4 @@ for _ in $(seq 30); do
 done
 "$bin_dir/friday" status
 echo "Logs: $log_hint"
+[ -z "$app_note" ] || echo "$app_note"

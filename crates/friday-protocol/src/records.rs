@@ -1,0 +1,366 @@
+//! The records messages carry. Tools return the same shapes to the model, so changing one
+//! changes what the model sees too (`friday-core/tests/tool_json.rs` pins them).
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+/// A conversation as listed in history views.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct ConversationSummary {
+    pub id: String,
+    /// Set from the first message unless renamed; `None` until something is said.
+    pub title: Option<String>,
+    /// The client that started it: `cli`, `app`, `voice`...
+    pub source: String,
+    pub created_at: String,
+    pub updated_at: String,
+    pub archived: bool,
+    pub message_count: u32,
+}
+
+/// One line of a conversation as people see it: runtime context and provider-specific
+/// blocks are left out.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum TranscriptItem {
+    User {
+        seq: u32,
+        at: String,
+        text: String,
+    },
+    Assistant {
+        seq: u32,
+        at: String,
+        text: String,
+    },
+    ToolCall {
+        seq: u32,
+        at: String,
+        id: String,
+        tool: String,
+        input: Value,
+    },
+    ToolResult {
+        seq: u32,
+        at: String,
+        tool_use_id: String,
+        output: String,
+        is_error: bool,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum GoalStatus {
+    Active,
+    Paused,
+    Done,
+    Dropped,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum TaskStatus {
+    Todo,
+    InProgress,
+    Paused,
+    Done,
+    Dropped,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum EventStatus {
+    Confirmed,
+    Cancelled,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum RoutineKind {
+    Sleep,
+    Class,
+    Work,
+    Exercise,
+    Meal,
+    Study,
+    Other,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Goal {
+    pub id: String,
+    pub title: String,
+    pub notes: Option<String>,
+    pub status: GoalStatus,
+    /// 1 high, 2 normal, 3 low.
+    pub priority: u8,
+    /// Local date, `YYYY-MM-DD`.
+    pub target_date: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+/// Creates (no `id`) or edits (with one). A missing field is left alone; an empty string
+/// clears an optional one.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(default)]
+pub struct GoalChanges {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub title: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub notes: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub status: Option<GoalStatus>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub priority: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub target_date: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Task {
+    pub id: String,
+    pub title: String,
+    pub notes: Option<String>,
+    pub status: TaskStatus,
+    pub priority: u8,
+    /// Local `YYYY-MM-DD` or `YYYY-MM-DDTHH:MM`.
+    pub due: Option<String>,
+    pub estimate_minutes: Option<u32>,
+    pub goal_id: Option<String>,
+    pub source: String,
+    pub external_id: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+/// See [`GoalChanges`] for what missing and empty fields mean.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(default)]
+pub struct TaskChanges {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub title: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub notes: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub status: Option<TaskStatus>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub priority: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub due: Option<String>,
+    /// 0 clears it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub estimate_minutes: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub goal_id: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct CalendarEvent {
+    pub id: String,
+    pub title: String,
+    /// Local time with UTC offset, e.g. `2027-01-15T09:00-04:00`.
+    pub start: String,
+    pub end: String,
+    pub all_day: bool,
+    pub location: Option<String>,
+    pub notes: Option<String>,
+    pub status: EventStatus,
+    pub source: String,
+    pub external_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(default)]
+pub struct CalendarEventChanges {
+    pub id: Option<String>,
+    pub title: Option<String>,
+    /// Local `YYYY-MM-DDTHH:MM`, RFC 3339, or `YYYY-MM-DD` for all-day events.
+    pub start: Option<String>,
+    /// Defaults to an hour after `start` (the end of the day for all-day events).
+    pub end: Option<String>,
+    pub all_day: Option<bool>,
+    pub location: Option<String>,
+    pub notes: Option<String>,
+    pub status: Option<EventStatus>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Routine {
+    pub id: String,
+    pub title: String,
+    pub kind: RoutineKind,
+    /// Lowercase three-letter days, e.g. `["mon", "wed", "fri"]`.
+    pub days: Vec<String>,
+    /// Local `HH:MM`. An end earlier than the start means it ends the next day.
+    pub start_time: String,
+    pub end_time: String,
+    pub active: bool,
+    pub notes: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(default)]
+pub struct RoutineChanges {
+    pub id: Option<String>,
+    pub title: Option<String>,
+    pub kind: Option<RoutineKind>,
+    pub days: Option<Vec<String>>,
+    pub start_time: Option<String>,
+    pub end_time: Option<String>,
+    pub active: Option<bool>,
+    pub notes: Option<String>,
+}
+
+/// A turn that's running now.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct ActiveTurn {
+    /// What the user said.
+    pub text: String,
+    pub source: String,
+}
+
+/// A tool waiting for a yes or no.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Approval {
+    pub id: String,
+    pub conversation: String,
+    pub tool: String,
+    pub input: Value,
+    pub requested_at: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum AuditOutcome {
+    Ok,
+    Error,
+    Declined,
+    UnknownTool,
+}
+
+/// One tool call Friday made.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct AuditEntry {
+    pub id: i64,
+    pub at: String,
+    pub conversation: Option<String>,
+    pub tool: String,
+    pub input: Value,
+    pub outcome: AuditOutcome,
+    /// The error, or the start of the output.
+    pub detail: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum WorkItem {
+    Goal,
+    Task,
+}
+
+/// Whether Friday can answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum AssistantState {
+    Loading,
+    Ready,
+    /// Something is missing, such as a key. Everything except chatting works.
+    NeedsSetup,
+}
+
+/// Where a key was found. Never the key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum KeySource {
+    Keychain,
+    Environment,
+    None,
+}
+
+/// What clients may see of `friday.toml`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Settings {
+    /// Where the file is, or would be.
+    pub location: String,
+    /// Without a file, these are the built-in defaults.
+    pub exists: bool,
+    pub default_provider: String,
+    pub providers: Vec<ProviderInfo>,
+    pub assistant_name: String,
+    pub user_name: Option<String>,
+    pub persona: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct ProviderInfo {
+    pub name: String,
+    pub model: String,
+}
+
+/// A missing field is left alone; an empty string clears `user_name` and `persona`. A
+/// provider's address isn't here on purpose: changing it could send a key elsewhere.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(default, deny_unknown_fields)]
+pub struct SettingsChanges {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub default_provider: Option<String>,
+    /// New models, by provider.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub models: BTreeMap<String, String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub assistant_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub user_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub persona: Option<String>,
+}

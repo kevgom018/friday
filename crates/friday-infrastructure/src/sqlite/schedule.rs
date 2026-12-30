@@ -1,0 +1,269 @@
+//! Calendar events and routines.
+
+use anyhow::Result;
+use async_trait::async_trait;
+use chrono::{DateTime, SecondsFormat, Utc};
+use friday_domain::Timestamp;
+use friday_domain::schedule::{
+    CalendarEvent, CalendarEventState, ClockTime, EventId, EventRepository, EventStatus, Routine, RoutineId,
+    RoutineKind, RoutineRepository, RoutineState, TimeSpan, Weekdays,
+};
+use friday_domain::work::{Edit, Origin};
+use rusqlite::{Connection, OptionalExtension, Row, params};
+
+use super::{Database, read, timestamp, title};
+
+const EVENT_COLUMNS: &str = "id, title, starts_at, ends_at, all_day, location, notes, status, source, external_id";
+const ROUTINE_COLUMNS: &str = "id, title, kind, days, start_time, end_time, active, notes";
+
+fn utc(instant: DateTime<Utc>) -> String {
+    instant.to_rfc3339_opts(SecondsFormat::Secs, true)
+}
+
+fn event_row(row: &Row<'_>) -> rusqlite::Result<CalendarEvent> {
+    let (start, end) = (timestamp(row.get(2)?)?, timestamp(row.get(3)?)?);
+    Ok(CalendarEvent::restore(CalendarEventState {
+        id: read(row.get(0)?, EventId::parse)?,
+        title: title(row.get(1)?)?,
+        span: read(String::new(), |_| TimeSpan::new(start.instant(), end.instant()))?,
+        all_day: row.get(4)?,
+        location: row.get(5)?,
+        notes: row.get(6)?,
+        status: read(row.get(7)?, EventStatus::parse)?,
+        origin: Origin {
+            source: row.get(8)?,
+            external_id: row.get(9)?,
+        },
+    }))
+}
+
+fn routine_row(row: &Row<'_>) -> rusqlite::Result<Routine> {
+    Ok(Routine::restore(RoutineState {
+        id: read(row.get(0)?, RoutineId::parse)?,
+        title: title(row.get(1)?)?,
+        kind: read(row.get(2)?, RoutineKind::parse)?,
+        days: read(row.get(3)?, |days| Weekdays::new(days.split(',')))?,
+        start: read(row.get(4)?, ClockTime::parse)?,
+        end: read(row.get(5)?, ClockTime::parse)?,
+        active: row.get(6)?,
+        notes: row.get(7)?,
+    }))
+}
+
+fn find_event(db: &Connection, id: EventId) -> Result<Option<CalendarEvent>> {
+    let sql = format!("SELECT {EVENT_COLUMNS} FROM events WHERE id = ?1");
+    Ok(db.query_row(&sql, [id.to_string()], event_row).optional()?)
+}
+
+fn save_event(db: &Connection, event: &CalendarEvent, now: Timestamp) -> Result<()> {
+    db.execute(
+        "INSERT INTO events (id, title, starts_at, ends_at, all_day, location, notes, status, source,
+                             external_id, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11)
+         ON CONFLICT (id) DO UPDATE SET title = ?2, starts_at = ?3, ends_at = ?4, all_day = ?5,
+             location = ?6, notes = ?7, status = ?8, updated_at = ?11",
+        params![
+            event.id.to_string(),
+            event.title.as_str(),
+            utc(event.span.start()),
+            utc(event.span.end()),
+            event.all_day,
+            event.location,
+            event.notes,
+            event.status.as_str(),
+            event.origin.source,
+            event.origin.external_id,
+            now.to_string(),
+        ],
+    )?;
+    Ok(())
+}
+
+fn find_routine(db: &Connection, id: RoutineId) -> Result<Option<Routine>> {
+    let sql = format!("SELECT {ROUTINE_COLUMNS} FROM routines WHERE id = ?1");
+    Ok(db.query_row(&sql, [id.to_string()], routine_row).optional()?)
+}
+
+fn save_routine(db: &Connection, routine: &Routine, now: Timestamp) -> Result<()> {
+    db.execute(
+        "INSERT INTO routines (id, title, kind, days, start_time, end_time, active, notes, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9)
+         ON CONFLICT (id) DO UPDATE SET title = ?2, kind = ?3, days = ?4, start_time = ?5, end_time = ?6,
+             active = ?7, notes = ?8, updated_at = ?9",
+        params![
+            routine.id.to_string(),
+            routine.title.as_str(),
+            routine.kind.as_str(),
+            routine.days.as_slice().join(","),
+            routine.start.to_string(),
+            routine.end.to_string(),
+            routine.active,
+            routine.notes,
+            now.to_string(),
+        ],
+    )?;
+    Ok(())
+}
+
+#[async_trait]
+impl EventRepository for Database {
+    async fn add(&self, event: &CalendarEvent, now: Timestamp) -> Result<()> {
+        save_event(&self.db(), event, now)
+    }
+
+    async fn find(&self, id: EventId) -> Result<Option<CalendarEvent>> {
+        find_event(&self.db(), id)
+    }
+
+    async fn ids_starting_with(&self, prefix: &str) -> Result<Vec<EventId>> {
+        let ids = Database::ids_starting_with(self, "events", prefix)?;
+        ids.iter().map(|id| EventId::parse(id)).collect()
+    }
+
+    async fn list(&self, window: TimeSpan, include_cancelled: bool) -> Result<Vec<CalendarEvent>> {
+        let sql = format!(
+            "SELECT {EVENT_COLUMNS} FROM events
+             WHERE starts_at < ?2 AND ends_at > ?1 AND (?3 OR status = 'confirmed')
+             ORDER BY starts_at, ends_at"
+        );
+        let db = self.db();
+        let mut statement = db.prepare(&sql)?;
+        let rows = statement.query_map(
+            params![utc(window.start()), utc(window.end()), include_cancelled],
+            event_row,
+        )?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    async fn update(
+        &self,
+        id: EventId,
+        now: Timestamp,
+        edit: Edit<'_, CalendarEvent>,
+    ) -> Result<Option<CalendarEvent>> {
+        self.write(|tx| {
+            let Some(mut event) = find_event(tx, id)? else {
+                return Ok(None);
+            };
+            edit(&mut event)?;
+            save_event(tx, &event, now)?;
+            Ok(Some(event))
+        })
+    }
+}
+
+#[async_trait]
+impl RoutineRepository for Database {
+    async fn add(&self, routine: &Routine, now: Timestamp) -> Result<()> {
+        save_routine(&self.db(), routine, now)
+    }
+
+    async fn find(&self, id: RoutineId) -> Result<Option<Routine>> {
+        find_routine(&self.db(), id)
+    }
+
+    async fn ids_starting_with(&self, prefix: &str) -> Result<Vec<RoutineId>> {
+        let ids = Database::ids_starting_with(self, "routines", prefix)?;
+        ids.iter().map(|id| RoutineId::parse(id)).collect()
+    }
+
+    async fn list(&self, include_inactive: bool) -> Result<Vec<Routine>> {
+        let sql = format!(
+            "SELECT {ROUTINE_COLUMNS} FROM routines WHERE ?1 OR active = 1 ORDER BY active DESC, start_time, title"
+        );
+        let db = self.db();
+        let mut statement = db.prepare(&sql)?;
+        let rows = statement.query_map([include_inactive], routine_row)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    async fn update(&self, id: RoutineId, now: Timestamp, edit: Edit<'_, Routine>) -> Result<Option<Routine>> {
+        self.write(|tx| {
+            let Some(mut routine) = find_routine(tx, id)? else {
+                return Ok(None);
+            };
+            edit(&mut routine)?;
+            save_routine(tx, &routine, now)?;
+            Ok(Some(routine))
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::TimeZone;
+    use friday_domain::Title;
+    use friday_domain::schedule::{CalendarEventChanges, RoutineChanges};
+
+    use super::*;
+
+    fn now() -> Timestamp {
+        Timestamp::parse("2027-01-01T00:00:00Z").unwrap()
+    }
+
+    fn hour(hour: u32) -> DateTime<Utc> {
+        Utc.with_ymd_and_hms(2027, 1, 15, hour, 0, 0).unwrap()
+    }
+
+    #[tokio::test]
+    async fn events_are_listed_by_overlap() {
+        let database = Database::open_in_memory().unwrap();
+        let exam = CalendarEvent::create(CalendarEventChanges {
+            title: Some(Title::new("Calculus exam").unwrap()),
+            start: Some(hour(9)),
+            ..Default::default()
+        })
+        .unwrap();
+        EventRepository::add(&database, &exam, now()).await.unwrap();
+        let count = async |from, to, cancelled| {
+            let window = TimeSpan::new(hour(from), hour(to)).unwrap();
+            EventRepository::list(&database, window, cancelled).await.unwrap().len()
+        };
+        assert_eq!(count(0, 23, false).await, 1);
+        assert_eq!(count(9, 10, false).await, 1);
+        assert_eq!(count(10, 23, false).await, 0);
+
+        let cancel = &mut |event: &mut CalendarEvent| {
+            event.edit(CalendarEventChanges {
+                status: Some(EventStatus::Cancelled),
+                ..Default::default()
+            })
+        };
+        EventRepository::update(&database, exam.id, now(), cancel)
+            .await
+            .unwrap();
+        assert_eq!(count(0, 23, false).await, 0);
+        assert_eq!(count(0, 23, true).await, 1);
+    }
+
+    #[tokio::test]
+    async fn routines_round_trip_and_deactivate() {
+        let database = Database::open_in_memory().unwrap();
+        let sleep = Routine::create(RoutineChanges {
+            title: Some(Title::new("Sleep").unwrap()),
+            kind: Some(RoutineKind::Sleep),
+            days: Some(Weekdays::new(["sun", "mon"]).unwrap()),
+            start: Some(ClockTime::parse("23:00").unwrap()),
+            end: Some(ClockTime::parse("7:00").unwrap()),
+            ..Default::default()
+        })
+        .unwrap();
+        RoutineRepository::add(&database, &sleep, now()).await.unwrap();
+        assert_eq!(
+            RoutineRepository::find(&database, sleep.id).await.unwrap(),
+            Some(sleep.clone())
+        );
+        let stop = &mut |routine: &mut Routine| {
+            routine.edit(RoutineChanges {
+                active: Some(false),
+                ..Default::default()
+            });
+            Ok(())
+        };
+        RoutineRepository::update(&database, sleep.id, now(), stop)
+            .await
+            .unwrap();
+        assert!(RoutineRepository::list(&database, false).await.unwrap().is_empty());
+        assert_eq!(RoutineRepository::list(&database, true).await.unwrap().len(), 1);
+    }
+}

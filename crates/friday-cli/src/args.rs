@@ -1,0 +1,283 @@
+//! The command line. clap builds the parser and `--help` from these types: a doc comment is
+//! the help text.
+//!
+//! Every command here belongs to a capability the app has too, or to a listed exemption
+//! (`friday-protocol/src/capabilities.rs`); `parity.rs` checks it.
+
+use std::path::PathBuf;
+
+use clap::builder::{PossibleValuesParser, TypedValueParser};
+use clap::{Args, Parser, Subcommand};
+use friday_protocol::{AuditOutcome, GoalStatus, TaskStatus};
+use serde::de::DeserializeOwned;
+
+#[derive(Parser)]
+#[command(name = "friday", version, about = "Talk to Friday")]
+pub struct Cli {
+    /// Config file (default: see `friday config path`).
+    #[arg(long, global = true)]
+    pub config: Option<PathBuf>,
+    /// The daemon's socket.
+    #[arg(long, global = true)]
+    pub socket: Option<PathBuf>,
+    #[command(subcommand)]
+    pub command: Option<Command>,
+}
+
+#[derive(Subcommand)]
+pub enum Command {
+    /// Chat with Friday (the default). Starts a new conversation unless told otherwise.
+    Chat(ChatArgs),
+    /// Ask one question and exit.
+    Ask {
+        question: Vec<String>,
+        /// Run the agent in this process instead of connecting to fridayd.
+        #[arg(long)]
+        local: bool,
+    },
+    /// Stop what Friday is doing in a conversation. Nothing of that turn is saved.
+    Stop { conversation: String },
+
+    /// List saved conversations, newest first.
+    History {
+        /// Only conversations whose title or messages contain this text.
+        search: Option<String>,
+        /// How many to show.
+        #[arg(long, short = 'n', default_value_t = 20)]
+        limit: u32,
+        /// Include archived conversations.
+        #[arg(long)]
+        all: bool,
+    },
+    /// Print a saved conversation.
+    Show {
+        /// An id, or the start of one, from `friday history`.
+        conversation: String,
+    },
+    /// Give a conversation another title.
+    Rename {
+        conversation: String,
+        #[arg(required = true)]
+        title: Vec<String>,
+    },
+    /// Hide a conversation from the usual lists. Nothing is deleted.
+    Archive { conversation: String },
+    /// Bring an archived conversation back.
+    Unarchive { conversation: String },
+
+    /// List what Friday is waiting for you to approve.
+    Approvals,
+    /// Let Friday do something she asked about.
+    Approve {
+        /// An id, or the start of one, from `friday approvals`.
+        approval: String,
+    },
+    /// Don't let Friday do something she asked about.
+    Decline { approval: String },
+
+    /// Show your goals and tasks.
+    Board {
+        /// Include done and dropped ones.
+        #[arg(long)]
+        all: bool,
+    },
+    /// Add or edit a goal.
+    #[command(subcommand)]
+    Goal(GoalCommand),
+    /// Add or edit a task.
+    #[command(subcommand)]
+    Task(TaskCommand),
+    /// Show your events and weekly routines.
+    Schedule {
+        /// The first day, YYYY-MM-DD (default: today).
+        #[arg(long)]
+        from: Option<String>,
+        /// How many days, up to 62.
+        #[arg(long, default_value_t = 7)]
+        days: u32,
+        /// Include cancelled events.
+        #[arg(long)]
+        all: bool,
+    },
+    /// Show what Friday did, newest first.
+    Audit {
+        #[arg(long, short = 'n', default_value_t = 20)]
+        limit: u32,
+        /// Only calls that ended like this.
+        #[arg(long, value_parser = named::<AuditOutcome>(&["ok", "error", "declined", "unknown_tool"]))]
+        outcome: Option<AuditOutcome>,
+        /// Only calls made in this conversation.
+        #[arg(long)]
+        conversation: Option<String>,
+        /// Only entries older than this one, for the next page.
+        #[arg(long, value_name = "ENTRY")]
+        before: Option<i64>,
+    },
+
+    /// Show or change which model Friday uses and how she behaves.
+    #[command(subcommand)]
+    Settings(SettingsCommand),
+    /// Save or remove API keys in the OS keychain.
+    #[command(subcommand)]
+    Auth(AuthCommand),
+    /// Find or create the config file.
+    #[command(subcommand)]
+    Config(ConfigCommand),
+    /// Show whether fridayd is running and which model it uses.
+    Status,
+    /// Manage the background daemon.
+    #[command(subcommand)]
+    Daemon(DaemonCommand),
+    /// Print everything Friday does, as it happens, until Ctrl-C.
+    Watch,
+}
+
+#[derive(Args, Default)]
+pub struct ChatArgs {
+    /// Run the agent in this process instead of connecting to fridayd.
+    #[arg(long)]
+    pub local: bool,
+    /// Continue the most recent conversation.
+    #[arg(long, short, conflicts_with = "conversation")]
+    pub resume: bool,
+    /// Continue this conversation (an id, or the start of one, from `friday history`).
+    #[arg(long, short)]
+    pub conversation: Option<String>,
+}
+
+#[derive(Subcommand)]
+pub enum GoalCommand {
+    /// Add a goal: an outcome you're working toward.
+    Add {
+        title: String,
+        #[command(flatten)]
+        fields: GoalFields,
+    },
+    /// Change a goal. Only what you give changes.
+    Edit {
+        /// An id, or the start of one, from `friday board`.
+        goal: String,
+        #[arg(long)]
+        title: Option<String>,
+        #[command(flatten)]
+        fields: GoalFields,
+    },
+}
+
+#[derive(Args)]
+pub struct GoalFields {
+    #[arg(long, value_parser = named::<GoalStatus>(&["active", "paused", "done", "dropped"]))]
+    pub status: Option<GoalStatus>,
+    #[arg(long, value_parser = priority())]
+    pub priority: Option<u8>,
+    /// YYYY-MM-DD. "" clears it.
+    #[arg(long, value_name = "DATE")]
+    pub target: Option<String>,
+    /// "" clears them.
+    #[arg(long)]
+    pub notes: Option<String>,
+}
+
+#[derive(Subcommand)]
+pub enum TaskCommand {
+    /// Add a task.
+    Add {
+        title: String,
+        #[command(flatten)]
+        fields: TaskFields,
+    },
+    /// Change a task. Only what you give changes.
+    Edit {
+        /// An id, or the start of one, from `friday board`.
+        task: String,
+        #[arg(long)]
+        title: Option<String>,
+        #[command(flatten)]
+        fields: TaskFields,
+    },
+}
+
+#[derive(Args)]
+pub struct TaskFields {
+    #[arg(long, value_parser = named::<TaskStatus>(&["todo", "in_progress", "paused", "done", "dropped"]))]
+    pub status: Option<TaskStatus>,
+    #[arg(long, value_parser = priority())]
+    pub priority: Option<u8>,
+    /// YYYY-MM-DD or YYYY-MM-DDTHH:MM. "" clears it.
+    #[arg(long, value_name = "DATE")]
+    pub due: Option<String>,
+    /// Expected effort in minutes. 0 clears it.
+    #[arg(long)]
+    pub minutes: Option<u32>,
+    /// The goal it serves, by id. "" clears it.
+    #[arg(long)]
+    pub goal: Option<String>,
+    /// "" clears them.
+    #[arg(long)]
+    pub notes: Option<String>,
+}
+
+#[derive(Subcommand)]
+pub enum SettingsCommand {
+    /// Show the settings and where they are.
+    Show,
+    /// Change settings. They apply at once, and the file's comments stay.
+    Set(SettingsFields),
+}
+
+#[derive(Args)]
+#[group(required = true, multiple = true)]
+pub struct SettingsFields {
+    /// Use this provider, one of those in `friday settings show`.
+    #[arg(long)]
+    pub provider: Option<String>,
+    /// The model of that provider, or of the current one.
+    #[arg(long)]
+    pub model: Option<String>,
+    /// The assistant's name.
+    #[arg(long)]
+    pub name: Option<String>,
+    /// What she calls you. "" clears it.
+    #[arg(long)]
+    pub user_name: Option<String>,
+    /// Extra standing instructions. "" clears them.
+    #[arg(long)]
+    pub persona: Option<String>,
+}
+
+#[derive(Subcommand)]
+pub enum AuthCommand {
+    /// Save a key for a provider in friday.toml, such as `claude` or `vllm`.
+    Set { provider: String },
+    /// Remove a provider's saved key.
+    Remove { provider: String },
+}
+
+#[derive(Subcommand)]
+pub enum ConfigCommand {
+    /// Print where Friday reads its config.
+    Path,
+    /// Write the example config there, unless a config already exists.
+    Init,
+}
+
+#[derive(Subcommand)]
+pub enum DaemonCommand {
+    /// Start fridayd in the background, unless it's running.
+    Start,
+}
+
+/// Parses one of `names` into the protocol's enum, which knows its own names.
+fn named<T: DeserializeOwned + Clone + Send + Sync + 'static>(
+    names: &'static [&'static str],
+) -> impl TypedValueParser<Value = T> {
+    PossibleValuesParser::new(names).try_map(|name| serde_json::from_value(serde_json::Value::String(name)))
+}
+
+fn priority() -> impl TypedValueParser<Value = u8> {
+    PossibleValuesParser::new(["high", "normal", "low"]).map(|name| match name.as_str() {
+        "high" => 1,
+        "low" => 3,
+        _ => 2,
+    })
+}

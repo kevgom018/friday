@@ -16,7 +16,7 @@ the reasons behind major choices are in [decisions/](decisions/README.md).
 | 0 | Workspace, CI, archive of the old code | Done |
 | 1 | Daemon, CLI, providers, agent loop | Done |
 | 2 | Database: saved conversations, work board, schedule, audit log, event stream | Done |
-| 3 | Desktop app v1 | **Next** |
+| 3 | Desktop app v1 | Done |
 | 4 | Read-only integrations: calendars, email, Moodle | Planned |
 | 5 | Planner and calendar writes | Planned |
 | 10 | Remote access and iPhone, with the Mac as the server; automatic backups | Planned |
@@ -61,21 +61,43 @@ Each phase lists what it delivers and how we know it's done, in build order.
 - **Done when** a conversation survives a daemon restart, tasks added by chat show up in
   the database, and a subscriber sees a turn's events as it happens. ✅
 
-### 3. Desktop app v1 (next)
+### 3. Desktop app v1 (done)
 
 A Tauri app (Rust backend, TypeScript UI) that connects to `fridayd`
-([ADR 0011](decisions/0011-desktop-app-tauri-typescript.md)).
+([ADR 0011](decisions/0011-desktop-app-tauri-typescript.md)), on top of a refactor to
+Domain-Driven Design and a permanent rule that the CLI and the app can do the same things.
 
 - **Chats**: every conversation from every client, searchable; reopen and continue any;
   rename and archive. Turns stream live (event stream).
-- **Work board**: goals and tasks; keep, pause, reprioritize or drop each one.
-- **Approvals**: confirmation requests answered from the app, even for turns started
-  elsewhere (needs daemon support: route `confirm_request` to any subscribed client).
-- **Settings**: provider and model, read from and written to `friday.toml`.
-- Daemon additions this needs: work-board requests in the protocol (list and save goals
-  and tasks, emit `work_updated` events); approvals routing; protocol version 3.
+- **Work board**: goals and tasks; keep, pause, reprioritize or drop each one; create and
+  edit them.
+- **Schedule**: events and routines, read-only.
+- **Approvals**: confirmation requests answered from any client, even for turns started
+  elsewhere.
+- **Audit**: a viewer for the audit log.
+- **Settings**: provider and model, read from and written to `friday.toml`; keys go
+  straight to the OS keychain.
 - **Done when** you can do everything the CLI does from the app, plus manage the work
-  board, and a confirmation raised by a CLI turn can be approved in the app.
+  board, and a confirmation raised by a CLI turn can be approved in the app. ✅
+
+Agreed on 2026-12-29:
+
+- Replies stream word by word. **A provider or server that can't stream sends the full
+  reply instead**, and nothing else changes for the client.
+- A turn keeps running when the client that started it goes away; it can be stopped.
+- The audit log stays a record of what *Friday* did; the user's own edits aren't in it.
+- Creating events and routines by form is out of scope; chat does it in both clients.
+
+Progress, by slice:
+
+| Slice | Delivers | Status |
+| --- | --- | --- |
+| a | DDD refactor, behavior unchanged | Done |
+| b | Protocol v3 and the capability registry | Done |
+| b2 | Word-by-word streaming, with the full-reply fallback | Done |
+| c | CLI additions and the CLI half of the parity check | Done |
+| d | The app ([ADR 0019](decisions/0019-app-interface-react.md)) | Done |
+| e | Parity check in CI, installer, docs, end-to-end run | Done |
 
 ### 4. Read-only integrations
 
@@ -144,8 +166,8 @@ survive losing the Mac and follow the daemon to any machine
 ([ADR 0015](decisions/0015-supabase-postgres-storage.md), which supersedes
 [ADR 0008](decisions/0008-sqlite-local-storage.md) from this phase).
 
-- **`Store` as an interface** with SQLite and PostgreSQL backends; the store becomes
-  async (each call is a network round trip). Postgres client crate chosen in this
+- **PostgreSQL implementations of the repositories** beside the SQLite ones (the traits are
+  already async, since each call becomes a network round trip). Postgres client crate chosen in this
   phase and recorded in [technology.md](technology.md).
 - **Postgres migrations** beside the SQLite ones, same numbers; store tests run against
   both, with Postgres as a CI service.

@@ -1,0 +1,305 @@
+//! Everything the user can do with Friday, in either client. This list is how the CLI and the
+//! app are kept equal (docs/decisions/0017-cli-and-app-parity.md):
+//!
+//! - every message belongs to a capability, or this crate doesn't compile ([`of`]);
+//! - every CLI command does too, and sends what's listed here (`friday-cli/tests/parity.rs`);
+//! - the app offers each one (`apps/desktop/src/parity.test.tsx`);
+//! - the table in docs/features.md is generated from here.
+//!
+//! To add one: add it here, then follow the compiler and the failing tests.
+
+use crate::ClientMessage;
+
+/// Declares the enum and its table together, so neither can miss an entry.
+macro_rules! capabilities {
+    ($($name:ident {
+        title: $title:literal,
+        messages: [$($message:literal),*],
+        cli: [$($cli:literal),+],
+        app: $app:literal $(,)?
+    })+) => {
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+        pub enum Capability { $($name),+ }
+
+        impl Capability {
+            pub const ALL: &[Self] = &[$(Self::$name),+];
+
+            pub fn id(self) -> &'static str {
+                match self { $(Self::$name => stringify!($name)),+ }
+            }
+
+            /// What the user can do.
+            pub fn title(self) -> &'static str {
+                match self { $(Self::$name => $title),+ }
+            }
+
+            /// The messages that do it. None for what each client does on its own machine.
+            pub fn messages(self) -> &'static [&'static str] {
+                match self { $(Self::$name => &[$($message),*]),+ }
+            }
+
+            /// Example command lines, without `friday`.
+            pub fn cli(self) -> &'static [&'static str] {
+                match self { $(Self::$name => &[$($cli),+]),+ }
+            }
+
+            /// Where it is in the app.
+            pub fn app(self) -> &'static str {
+                match self { $(Self::$name => $app),+ }
+            }
+        }
+    };
+}
+
+capabilities! {
+    Chat {
+        title: "Chat with Friday, with tools, and see replies as they come",
+        messages: ["chat"],
+        cli: ["chat"],
+        app: "Chats → New chat (⌘N)",
+    }
+    AskOnce {
+        title: "Ask one quick question",
+        messages: ["chat"],
+        cli: ["ask 'what is due'"],
+        app: "⌘K, type the question",
+    }
+    StopTurn {
+        title: "Stop what Friday is doing",
+        messages: ["cancel_turn"],
+        cli: ["stop ab12"],
+        app: "Chats → Stop",
+    }
+    ListConversations {
+        title: "List and search conversations, archived ones too",
+        messages: ["list_conversations"],
+        cli: ["history", "history exam --all -n 5"],
+        app: "Chats, search field, Show archived",
+    }
+    ReadConversation {
+        title: "Read a conversation",
+        messages: ["get_conversation"],
+        cli: ["show ab12"],
+        app: "Chats → a conversation",
+    }
+    ContinueConversation {
+        title: "Continue the latest conversation, or any other",
+        messages: ["get_conversation", "list_conversations", "chat"],
+        cli: ["chat --conversation ab12", "chat --resume"],
+        app: "Chats → a conversation (the latest is on top)",
+    }
+    RenameConversation {
+        title: "Rename a conversation",
+        messages: ["rename_conversation"],
+        cli: ["rename ab12 'Exam prep'"],
+        app: "Chats → a conversation → Rename",
+    }
+    ArchiveConversation {
+        title: "Archive a conversation and bring it back",
+        messages: ["archive_conversation"],
+        cli: ["archive ab12", "unarchive ab12"],
+        app: "Chats → a conversation → Archive",
+    }
+    ListApprovals {
+        title: "See what is waiting for a yes or no",
+        messages: ["list_approvals"],
+        cli: ["approvals"],
+        app: "Approvals",
+    }
+    AnswerApproval {
+        title: "Approve or decline, whichever client the request came from",
+        messages: ["answer_approval"],
+        cli: ["approve ab12", "decline ab12"],
+        app: "Approvals, and in the conversation",
+    }
+    ViewWork {
+        title: "See goals and tasks, closed ones too",
+        messages: ["list_work"],
+        cli: ["board", "board --all"],
+        app: "Work board, Show closed",
+    }
+    CreateGoal {
+        title: "Create a goal",
+        messages: ["save_goal"],
+        cli: ["goal add 'Pass Calculus' --status active --priority high --target 2027-05-20 --notes 'Room 204'"],
+        app: "Work board → New goal",
+    }
+    EditGoal {
+        title: "Edit, keep, pause, reprioritize, finish or drop a goal",
+        messages: ["save_goal"],
+        cli: ["goal edit ab12 --title 'Pass Calculus II' --status paused --priority low --target '' --notes ''"],
+        app: "Work board → a goal",
+    }
+    CreateTask {
+        title: "Create a task",
+        messages: ["save_task"],
+        cli: ["task add 'Read chapter 7' --status todo --priority high --due 2027-01-15 --minutes 90 --goal ab12 --notes ''"],
+        app: "Work board → New task",
+    }
+    EditTask {
+        title: "Edit, keep, pause, reprioritize, finish or drop a task",
+        messages: ["save_task"],
+        cli: ["task edit ab12 --title 'Read' --status done --priority normal --due '' --minutes 0 --goal '' --notes ''"],
+        app: "Work board → a task",
+    }
+    ViewSchedule {
+        title: "See events and routines, cancelled ones too",
+        messages: ["list_schedule"],
+        cli: ["schedule", "schedule --from 2027-01-11 --days 14 --all"],
+        app: "Schedule, previous and next week, Show cancelled",
+    }
+    ViewAudit {
+        title: "See everything Friday did, filtered and page by page",
+        messages: ["list_audit"],
+        cli: ["audit", "audit --outcome declined --conversation ab12 --before 40 -n 10"],
+        app: "Audit, filters, Show older",
+    }
+    ViewSettings {
+        title: "See the settings and where they are",
+        messages: ["get_settings"],
+        cli: ["settings show", "config path"],
+        app: "Settings",
+    }
+    EditSettings {
+        title: "Change provider, model, names and persona",
+        messages: ["update_settings"],
+        cli: ["settings set --provider claude --model claude-x --name Friday --user-name boss --persona ''"],
+        app: "Settings",
+    }
+    InitConfig {
+        title: "Create the annotated friday.toml",
+        messages: ["init_config"],
+        cli: ["config init"],
+        app: "Settings → Create friday.toml (when there is none)",
+    }
+    SaveKey {
+        title: "Save a provider's key in the OS keychain",
+        messages: ["reload_credentials"],
+        cli: ["auth set gemini"],
+        app: "Settings → Keys → Save",
+    }
+    RemoveKey {
+        title: "Remove a provider's key",
+        messages: ["reload_credentials"],
+        cli: ["auth remove gemini"],
+        app: "Settings → Keys → Remove",
+    }
+    Status {
+        title: "See whether fridayd is running, and its model",
+        messages: ["status"],
+        cli: ["status"],
+        app: "Bottom of the sidebar",
+    }
+    StartDaemon {
+        title: "Start fridayd",
+        messages: [],
+        cli: ["daemon start"],
+        app: "The screen shown when it isn't running",
+    }
+    Watch {
+        title: "Watch everything Friday does, live",
+        messages: ["subscribe"],
+        cli: ["watch"],
+        app: "Everywhere: chats, badges and lists update by themselves",
+    }
+}
+
+/// The capabilities a message serves. A new message doesn't compile until it's added here.
+pub fn of(message: &ClientMessage) -> &'static [Capability] {
+    use Capability::*;
+    match message {
+        ClientMessage::Chat { .. } => &[Chat, AskOnce, ContinueConversation],
+        ClientMessage::CancelTurn { .. } => &[StopTurn],
+        ClientMessage::ListConversations { .. } => &[ListConversations, ContinueConversation],
+        ClientMessage::GetConversation { .. } => &[ReadConversation, ContinueConversation],
+        ClientMessage::RenameConversation { .. } => &[RenameConversation],
+        ClientMessage::ArchiveConversation { .. } => &[ArchiveConversation],
+        ClientMessage::ListApprovals => &[ListApprovals],
+        ClientMessage::AnswerApproval { .. } => &[AnswerApproval],
+        ClientMessage::ListWork { .. } => &[ViewWork],
+        ClientMessage::SaveGoal(_) => &[CreateGoal, EditGoal],
+        ClientMessage::SaveTask(_) => &[CreateTask, EditTask],
+        ClientMessage::ListSchedule { .. } => &[ViewSchedule],
+        ClientMessage::ListAudit { .. } => &[ViewAudit],
+        ClientMessage::GetSettings => &[ViewSettings],
+        ClientMessage::UpdateSettings(_) => &[EditSettings],
+        ClientMessage::InitConfig => &[InitConfig],
+        ClientMessage::ReloadCredentials => &[SaveKey, RemoveKey],
+        ClientMessage::Subscribe => &[Watch],
+        ClientMessage::Status => &[Status],
+    }
+}
+
+/// Something only one client has, on purpose.
+pub struct Exemption {
+    pub only_in: Client,
+    pub what: &'static str,
+    pub reason: &'static str,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Client {
+    Cli,
+    App,
+}
+
+/// Agreed with the owner on 2026-12-29. Not a place for work that isn't done yet.
+pub const EXEMPTIONS: &[Exemption] = &[
+    Exemption {
+        only_in: Client::Cli,
+        what: "`--local`",
+        reason: "Runs Friday inside the command, for development. The app starts fridayd instead.",
+    },
+    Exemption {
+        only_in: Client::Cli,
+        what: "`--config`, `--socket`",
+        reason: "Point one command at another instance. The app takes FRIDAY_CONFIG and FRIDAY_DATA_DIR.",
+    },
+    Exemption {
+        only_in: Client::Cli,
+        what: "`/new`, `/quit`, ids by their first letters",
+        reason: "Ways of typing what the app does by clicking.",
+    },
+    Exemption {
+        only_in: Client::App,
+        what: "⌘K palette, shortcuts, window controls",
+        reason: "Ways of clicking what the CLI does by typing.",
+    },
+    Exemption {
+        only_in: Client::App,
+        what: "Light, dark or system appearance",
+        reason: "A terminal has its own colors.",
+    },
+];
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::*;
+
+    /// One of each message, built from what the capabilities say exists.
+    fn example(kind: &str) -> ClientMessage {
+        let mut wire = json!({
+            "text": "x", "conversation": "x", "title": "x", "approval": "x", "approve": true, "type": kind,
+        });
+        if kind == "update_settings" {
+            wire = json!({"type": kind}); // refuses fields it doesn't know
+        }
+        serde_json::from_value(wire).unwrap_or_else(|err| panic!("`{kind}` isn't a message: {err}"))
+    }
+
+    #[test]
+    fn the_table_and_the_messages_agree() {
+        for capability in Capability::ALL {
+            for kind in capability.messages() {
+                let message = example(kind);
+                assert!(of(&message).contains(capability), "{kind} should list {capability:?}");
+                for other in of(&message) {
+                    assert!(other.messages().contains(kind), "{other:?} should list {kind}");
+                }
+                assert_eq!(serde_json::to_value(&message).unwrap()["type"], Value::from(*kind));
+            }
+        }
+    }
+}

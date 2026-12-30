@@ -21,8 +21,25 @@ jobs:
           components: rustfmt, clippy
       - name: Install Linux build dependencies
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config
+        # libdbus is for the keychain; the rest is what Tauri needs for the desktop app.
+        run: >
+          sudo apt-get update && sudo apt-get install -y
+          libdbus-1-dev pkg-config build-essential curl wget file
+          libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
       - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      # The app's half of the parity check is in its tests (docs/decisions/0017).
+      - name: Desktop app, interface
+        working-directory: apps/desktop
+        run: npm ci && npm run check
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
+      # Also fails when protocol.ts or the table in docs/features.md is out of date.
       - run: cargo test --workspace
+      - name: Desktop app, as it's installed
+        working-directory: apps/desktop
+        run: npx tauri build --debug --no-bundle

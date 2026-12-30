@@ -1,0 +1,12 @@
+[package]
+name = "friday-testkit"
+description = "Scratch daemons and a fake model server, for tests only"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+serde_json.workspace = true
+tempfile.workspace = true
+tokio.workspace = true

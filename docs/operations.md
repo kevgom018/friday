@@ -5,8 +5,16 @@ problems. Configuration details are in [configuration.md](configuration.md).
 
 ## Install
 
-Needs Rust 1.94.1 or later (<https://rustup.rs>). On Linux, also `libdbus-1-dev` and
-`pkg-config` (for the keychain) and a C compiler (SQLite is compiled in).
+Needs Rust 1.94.1 or later (<https://rustup.rs>) and, for the desktop app, Node.js 22 or
+later (<https://nodejs.org>). Without Node.js, everything but the app is installed.
+
+On Linux, also a C compiler, and the development files for the keychain and the app. On
+Debian or Ubuntu:
+
+```sh
+sudo apt install build-essential pkg-config libdbus-1-dev \
+    libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+```
 
 ```sh
 git clone <this repository> friday && cd friday
@@ -19,15 +27,19 @@ friday                        # chat
 
 1. Builds release binaries and installs `friday` and `fridayd` into `~/.cargo/bin`.
 2. Writes a starter config if there isn't one (`friday config init`).
-3. Installs the background service and (re)starts it:
+3. Builds and installs the desktop app: `~/Applications/Friday.app` on macOS; on Linux
+   `~/.cargo/bin/friday-desktop` with an entry in the applications menu. If this fails, the
+   rest is still installed.
+4. Installs the background service and (re)starts it:
    - macOS: a launchd agent, `~/Library/LaunchAgents/dev.friday.fridayd.plist`, from
      `packaging/dev.friday.fridayd.plist`.
    - Linux: a systemd user service, `~/.config/systemd/user/fridayd.service`, from
      `packaging/fridayd.service`.
-4. Waits for the daemon and prints `friday status`.
+5. Waits for the daemon and prints `friday status`.
 
-Options: `--no-service` installs the binaries only; `--uninstall` stops the service and
-removes the binaries, keeping your config, database and keychain entries.
+Options: `--no-service` leaves the service alone; `--no-app` leaves the app out;
+`--uninstall` stops the service and removes the programs and the app, keeping your config,
+database and keychain entries.
 
 ## Update
 
@@ -49,6 +61,9 @@ An older Friday refuses to open a database written by a newer one.
 | Stop until next login | `launchctl bootout gui/$(id -u)/dev.friday.fridayd` | `systemctl --user stop fridayd` |
 | Start again | `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/dev.friday.fridayd.plist` | `systemctl --user start fridayd` |
 | Logs | `tail -f ~/Library/Logs/friday/fridayd.log` | `journalctl --user -u fridayd -f` |
+
+`friday daemon start` starts it on either system, if it isn't running. Without an installed
+service it runs `fridayd` directly, logging to `fridayd.log` in the data folder.
 
 launchd's `KeepAlive` restarts the daemon if it exits, so stopping it on macOS means
 `bootout`. Running `scripts/install.sh` again also restarts it.
@@ -83,14 +98,22 @@ fridayd &          # its own database and socket in /tmp/friday-test
 friday status
 ```
 
+The app uses the same variables, and may run next to your usual one:
+`~/Applications/Friday.app/Contents/MacOS/friday-desktop` (or `npm run app` in
+`apps/desktop`).
+
 ## Troubleshooting
 
 | Symptom | Cause and fix |
 | --- | --- |
-| `fridayd` seems to hang after "loading `gemini`" | macOS is asking whether `fridayd` may read its key from the keychain. Look for the dialog; choose **Always Allow**. It can ask again after each update, because macOS treats a rebuilt binary as a new program. |
+| `friday status` keeps saying "Loading the model provider…" | macOS is asking whether `fridayd` may read its key from the keychain. Look for the dialog; choose **Always Allow**. It can ask again after each update, because macOS treats a rebuilt binary as a new program. |
 | `friday: command not found` | `~/.cargo/bin` isn't on your `PATH`. Open a new terminal (rustup adds it to your shell profile), or run `source ~/.cargo/env`. |
-| "no key is saved for `gemini`" | Run `friday auth set gemini`, then restart the daemon. |
-| "fridayd isn't running; using an in-process agent" | Fine for chatting. To start the daemon: `scripts/install.sh`, or `fridayd` in a terminal. |
+| "no key is saved for `gemini`" | Run `friday auth set gemini`. |
+| "fridayd is older than this program" | The daemon and the client were built from different versions. Run `scripts/install.sh`. |
+| "fridayd isn't running; using an in-process agent" | Fine for chatting. To start the daemon: `friday daemon start`. |
+| The app says "Friday isn't running" | Press **Start Friday**, or `friday daemon start`. If it can't start, see the logs above. |
+| The app says "Friday can't connect" and mentions versions | The app and `fridayd` were built from different versions. Run `scripts/install.sh`. |
+| The installer says the app was left out | It says what's missing. Install that and run it again. |
 | "fridayd is already running" | Another daemon owns the socket. `friday status` shows it; stop it before starting another. |
 | "the database is from a newer Friday" | You ran an older build against data from a newer one. Update (`git pull && scripts/install.sh`). |
 | qwen3 on Ollama takes minutes to answer | It's thinking silently. Set `reasoning_effort = "none"` for that provider. |

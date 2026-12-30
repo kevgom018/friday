@@ -11,10 +11,17 @@ path = "src/main.rs"
 
 [dependencies]
 friday-core.workspace = true
+friday-domain.workspace = true
+friday-infrastructure.workspace = true
+friday-protocol.workspace = true
 anyhow.workspace = true
 chrono.workspace = true
 clap.workspace = true
 rpassword.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 tracing-subscriber.workspace = true
+
+[dev-dependencies]
+friday-testkit.workspace = true

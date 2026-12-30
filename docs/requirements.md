@@ -20,7 +20,7 @@ to be good, **Could** if time allows. **Status** words are defined in
 | FR-1 | The user can talk to Friday in natural language and get answers. | Must | 1 | Implemented |
 | FR-2 | Friday can use tools: it decides which to call, runs them, and uses the results in its answer. Several steps per request are allowed, up to a limit. | Must | 1 | Implemented |
 | FR-3 | Conversations are saved and survive restarts. | Must | 2 | Implemented |
-| FR-4 | The user can list, search, reopen and continue any past conversation from any client, and rename or archive it. | Must | 2 (daemon, CLI), 3 (app) | Partial: no app yet; CLI can list, show and continue but not rename or archive |
+| FR-4 | The user can list, search, reopen and continue any past conversation from any client, and rename or archive it. | Must | 2 (daemon, CLI), 3 (app) | Implemented |
 | FR-5 | Very long conversations keep working: older messages stop being sent to the model, but remain in the transcript. | Should | 2 | Implemented |
 | FR-6 | Friday has a configurable name, form of address for the user, and personality. | Should | 1 | Implemented (config file; GUI in Phase 3) |
 
@@ -29,9 +29,9 @@ to be good, **Could** if time allows. **Status** words are defined in
 | ID | Requirement | Priority | Phase | Status |
 | --- | --- | --- | --- | --- |
 | FR-10 | Friday asks before any action with effects outside its own records: sending, deleting, booking, paying, writing to external systems. The user can decline. | Must | 1 | Implemented |
-| FR-11 | Every tool call is recorded with its input and outcome (audit log). | Must | 2 | Implemented (no viewer yet) |
+| FR-11 | Every tool call is recorded with its input and outcome (audit log). | Must | 2 | Implemented |
 | FR-12 | Changes to Friday's own records are reversible: nothing is deleted, only dropped, cancelled or deactivated. | Should | 2 | Implemented |
-| FR-13 | Pending approvals can be answered from any client, including the desktop app for a voice request. | Should | 3 | Planned |
+| FR-13 | Pending approvals can be answered from any client, including the desktop app for a voice request. | Should | 3 | Implemented |
 | FR-14 | When an action conflicts with existing commitments (such as a calendar slot already taken), Friday asks how to proceed and offers options instead of overwriting or silently giving up. | Must | 5 | Planned |
 
 ### Work board and schedule
@@ -39,7 +39,7 @@ to be good, **Could** if time allows. **Status** words are defined in
 | ID | Requirement | Priority | Phase | Status |
 | --- | --- | --- | --- | --- |
 | FR-20 | Friday keeps the user's goals and tasks (status, priority, due date, effort estimate, link to a goal). | Must | 2 | Implemented |
-| FR-21 | The user can keep, pause, reprioritize or drop goals and tasks, by chat and in the app; this decides what Friday keeps working on. | Must | 2 (chat), 3 (app) | Partial: chat only |
+| FR-21 | The user can keep, pause, reprioritize or drop goals and tasks, by chat and in the app; this decides what Friday keeps working on. | Must | 2 (chat), 3 (app) | Implemented |
 | FR-22 | Friday keeps events (exams, appointments) and weekly routines (sleep, classes, gym). | Must | 2 | Implemented |
 | FR-23 | Friday reads the user's calendars: Google Calendar and UPR Outlook. | Must | 4 | Planned |
 | FR-24 | Friday reads the user's email: Gmail and UPR Outlook. | Should | 4 | Planned |
@@ -61,7 +61,7 @@ to be good, **Could** if time allows. **Status** words are defined in
 | ID | Requirement | Priority | Phase | Status |
 | --- | --- | --- | --- | --- |
 | FR-40 | A command-line client for chatting and administration. | Must | 1 | Implemented |
-| FR-41 | A desktop GUI to see chats with Friday and decide what she keeps working on. | Must | 3 | Planned |
+| FR-41 | A desktop GUI to see chats with Friday and decide what she keeps working on. | Must | 3 | Implemented |
 | FR-42 | Voice: Friday is voice-activated by a wake word and answers aloud with a female voice; eventually free conversation. | Must | 6 | Planned |
 | FR-43 | A menu-bar / tray presence and a Today view. | Should | 7 | Planned |
 | FR-44 | Friday can start a coding session in a repository the user names and report on it. | Could | 8 | Planned |
@@ -103,3 +103,5 @@ to be good, **Could** if time allows. **Status** words are defined in
 | NFR-13 | **Responsiveness**: simple requests answer within a few seconds on a cloud model; voice responses start speaking within about a second of the answer being ready. | Should | 1, 6 | Partial (not measured) |
 | NFR-14 | **Remote access security**: the network listener binds to localhost and is reachable only over the user's private network; traffic is encrypted; each device has its own revocable credential, stored only as a hash; every remote turn is attributed to its device. | Must | 10 | Planned ([ADR 0014](decisions/0014-remote-access-over-private-network.md)) |
 | NFR-15 | **Survives losing a machine**: losing or replacing the computer that runs the daemon loses at most a day of data (backups, Phase 10) and, with cloud storage, none (Phase 11). | Should | 10, 11 | Planned |
+| NFR-16 | **Domain-Driven Design**: the code is organized by bounded context and layer (domain, application, infrastructure, presentation); business rules live only in the domain, and every client uses the same use cases. | Must | 3 onwards | Implemented ([ADR 0016](decisions/0016-domain-driven-design.md)) |
+| NFR-17 | **CLI and GUI parity**: everything the CLI can do, the GUI can do, and the reverse. Exemptions are listed with a reason, and CI checks it. | Must | 3 onwards | Implemented ([ADR 0017](decisions/0017-cli-and-app-parity.md)) |

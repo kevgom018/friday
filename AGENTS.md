@@ -1,7 +1,7 @@
 # Working on Friday (for AI agents and people)
 
-Friday is a personal AI assistant in Rust: a daemon (`fridayd`), a CLI (`friday`) and a
-core library (`friday-core`). Start with [docs/README.md](docs/README.md); the
+Friday is a personal AI assistant in Rust: a daemon (`fridayd`) and clients that talk to
+it (the `friday` CLI, and a desktop app in Tauri and TypeScript), on top of a layered core. Start with [docs/README.md](docs/README.md); the
 architecture is in [docs/architecture.md](docs/architecture.md).
 
 ## Before you change anything
@@ -19,14 +19,24 @@ cargo build --workspace
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings   # must be clean
 cargo fmt --all                                         # CI checks formatting
+cd apps/desktop && npm run check                        # the app: lint, types, tests
 ```
 
-All three checks must pass before a commit. Test a running instance without touching
+All of these must pass before a commit. Test a running instance without touching
 the owner's data by setting `FRIDAY_DATA_DIR` and `FRIDAY_CONFIG` to a scratch folder
 ([docs/operations.md](docs/operations.md#a-test-instance)).
 
 ## Rules
 
+- **Domain-Driven Design, everywhere** (NFR-16,
+  [ADR 0016](docs/decisions/0016-domain-driven-design.md)). Rules live in
+  `friday-domain`, use cases in `friday-application`, SQL and HTTP in
+  `friday-infrastructure`. Clients and tools call use cases; they never repeat a rule.
+  Use the words in the [glossary](docs/README.md#glossary).
+- **The CLI and the app can always do the same things** (NFR-17,
+  [ADR 0017](docs/decisions/0017-cli-and-app-parity.md)). A capability ships in both in
+  the same change, or it's a listed exemption with a reason. Tests enforce it; follow
+  [docs/development.md](docs/development.md#add-something-the-user-can-do).
 - **Docs are part of the change.** Update the matching doc in the same commit; the table
   in [docs/README.md](docs/README.md#keeping-the-docs-true) says which. Keep
   [docs/features.md](docs/features.md) and the statuses in

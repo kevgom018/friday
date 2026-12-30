@@ -1,0 +1,17 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main",
+  "description": "What the interface may ask of the Rust side: Friday's own commands and moving the window. No files, no shell, no network.",
+  "windows": ["main"],
+  "permissions": [
+    "allow-request",
+    "allow-chat",
+    "allow-subscribe",
+    "allow-save-key",
+    "allow-remove-key",
+    "allow-start-daemon",
+    "allow-open-link",
+    "core:window:allow-start-dragging",
+    "core:window:allow-internal-toggle-maximize"
+  ]
+}

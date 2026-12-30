@@ -4,7 +4,84 @@ What Friday can do today, and what is coming. Each feature links to the requirem
 meets ([requirements.md](requirements.md)) and, for planned ones, the phase that
 delivers it ([plan.md](plan.md)).
 
+## The CLI and the app
+
+Everything one client can do, the other can do (NFR-17,
+[ADR 0017](decisions/0017-cli-and-app-parity.md)). This table is generated from
+`crates/friday-protocol/src/capabilities.rs`, and tests check it against both clients: each command is run, and
+each thing is done in the app, to see that it sends these messages.
+
+<!-- parity table: generated -->
+
+| You can | CLI | App | Messages |
+| --- | --- | --- | --- |
+| Chat with Friday, with tools, and see replies as they come | `friday chat` | Chats → New chat (⌘N) | `chat` |
+| Ask one quick question | `friday ask 'what is due'` | ⌘K, type the question | `chat` |
+| Stop what Friday is doing | `friday stop ab12` | Chats → Stop | `cancel_turn` |
+| List and search conversations, archived ones too | `friday history`<br>`friday history exam --all -n 5` | Chats, search field, Show archived | `list_conversations` |
+| Read a conversation | `friday show ab12` | Chats → a conversation | `get_conversation` |
+| Continue the latest conversation, or any other | `friday chat --conversation ab12`<br>`friday chat --resume` | Chats → a conversation (the latest is on top) | `get_conversation`, `list_conversations`, `chat` |
+| Rename a conversation | `friday rename ab12 'Exam prep'` | Chats → a conversation → Rename | `rename_conversation` |
+| Archive a conversation and bring it back | `friday archive ab12`<br>`friday unarchive ab12` | Chats → a conversation → Archive | `archive_conversation` |
+| See what is waiting for a yes or no | `friday approvals` | Approvals | `list_approvals` |
+| Approve or decline, whichever client the request came from | `friday approve ab12`<br>`friday decline ab12` | Approvals, and in the conversation | `answer_approval` |
+| See goals and tasks, closed ones too | `friday board`<br>`friday board --all` | Work board, Show closed | `list_work` |
+| Create a goal | `friday goal add 'Pass Calculus' --status active --priority high --target 2027-05-20 --notes 'Room 204'` | Work board → New goal | `save_goal` |
+| Edit, keep, pause, reprioritize, finish or drop a goal | `friday goal edit ab12 --title 'Pass Calculus II' --status paused --priority low --target '' --notes ''` | Work board → a goal | `save_goal` |
+| Create a task | `friday task add 'Read chapter 7' --status todo --priority high --due 2027-01-15 --minutes 90 --goal ab12 --notes ''` | Work board → New task | `save_task` |
+| Edit, keep, pause, reprioritize, finish or drop a task | `friday task edit ab12 --title 'Read' --status done --priority normal --due '' --minutes 0 --goal '' --notes ''` | Work board → a task | `save_task` |
+| See events and routines, cancelled ones too | `friday schedule`<br>`friday schedule --from 2027-01-11 --days 14 --all` | Schedule, previous and next week, Show cancelled | `list_schedule` |
+| See everything Friday did, filtered and page by page | `friday audit`<br>`friday audit --outcome declined --conversation ab12 --before 40 -n 10` | Audit, filters, Show older | `list_audit` |
+| See the settings and where they are | `friday settings show`<br>`friday config path` | Settings | `get_settings` |
+| Change provider, model, names and persona | `friday settings set --provider claude --model claude-x --name Friday --user-name boss --persona ''` | Settings | `update_settings` |
+| Create the annotated friday.toml | `friday config init` | Settings → Create friday.toml (when there is none) | `init_config` |
+| Save a provider's key in the OS keychain | `friday auth set gemini` | Settings → Keys → Save | `reload_credentials` |
+| Remove a provider's key | `friday auth remove gemini` | Settings → Keys → Remove | `reload_credentials` |
+| See whether fridayd is running, and its model | `friday status` | Bottom of the sidebar | `status` |
+| Start fridayd | `friday daemon start` | The screen shown when it isn't running | — |
+| Watch everything Friday does, live | `friday watch` | Everywhere: chats, badges and lists update by themselves | `subscribe` |
+
+Only in one client, on purpose:
+
+| Client | What | Why |
+| --- | --- | --- |
+| CLI | `--local` | Runs Friday inside the command, for development. The app starts fridayd instead. |
+| CLI | `--config`, `--socket` | Point one command at another instance. The app takes FRIDAY_CONFIG and FRIDAY_DATA_DIR. |
+| CLI | `/new`, `/quit`, ids by their first letters | Ways of typing what the app does by clicking. |
+| App | ⌘K palette, shortcuts, window controls | Ways of clicking what the CLI does by typing. |
+| App | Light, dark or system appearance | A terminal has its own colors. |
+
+<!-- end of parity table -->
+
 ## Implemented
+
+### Desktop app
+
+*FR-41, FR-4, FR-13, FR-21.* A window on the same Friday as the CLI: both show the same
+conversations and records, and what happens in one appears in the other at once. The table
+above says where everything is.
+
+- **Chats**: every conversation from every client. Turns show live, word by word, wherever
+  they were started. Stopping one gives you your text back.
+- **Work board**: goals, and tasks by status. The `⋯` menu keeps, pauses, reprioritizes,
+  finishes or drops one; its title opens the rest.
+- **Schedule**: a week of events, with your routines shaded behind them.
+- **Approvals**: what's waiting for a yes or no, with a count in the sidebar. The same
+  request also appears in its conversation.
+- **Audit**: what Friday did, by outcome or conversation.
+- **Settings**: provider, model, names and persona, saved to `friday.toml` with your comments
+  kept; keys, saved to the OS keychain; dark, light or system appearance.
+
+| Keys | |
+| --- | --- |
+| ⌘K | Go to a screen or a chat, start something new, or type a question to ask it |
+| ⌘N | New chat |
+| ⌘1 … ⌘6, ⌘, | The six screens, Settings |
+| Enter, Shift+Enter | Send, new line |
+
+(Ctrl instead of ⌘ on Linux.) If `fridayd` isn't running, the app says so and can start it;
+it reconnects by itself. Links in replies open in your browser, only when clicked, and images
+in replies are never loaded.
 
 ### Chat with tools
 
@@ -16,13 +93,17 @@ friday                         # new conversation (REPL; /new starts another, /q
 friday ask "what's due this week?"
 ```
 
-Up to `max_steps` model calls per request (default 12). Tool activity shows as dim
+Ctrl-C stops a reply (nothing of it is saved); at the `you>` prompt it leaves. `friday stop
+<conversation>` stops a turn started elsewhere.
+
+Words appear as the model writes them. A provider or server that can't stream sends the whole
+reply instead. Up to `max_steps` model calls per request (default 12). Tool activity shows as dim
 `· tool_name…` lines. A failed request changes nothing (NFR-7).
 
 ### Saved conversations
 
 *FR-3, FR-4, FR-5.* Every conversation is saved in the database and can be continued
-later, from the CLI now and from the desktop app in Phase 3.
+later, from any client.
 
 ```sh
 friday history                 # newest first: short id, last activity, size, title
@@ -31,16 +112,17 @@ friday history --all           # include archived ones
 friday show c69deec9           # print a conversation (any unique start of its id)
 friday chat --resume           # continue the most recent one (shows its last lines first)
 friday chat -c c69deec9        # continue a particular one
+friday rename c69deec9 Calculus exam prep
+friday archive c69deec9        # hide it from the usual lists; unarchive brings it back
 ```
 
-Titles come from the first thing you said (up to 60 characters); the daemon protocol
-can rename and archive. When a conversation passes `history_messages` (default 200)
+Titles come from the first thing you said (up to 60 characters) until you rename one. When a conversation passes `history_messages` (default 200)
 messages, Friday stops sending the older ones to the model but keeps them in the
 transcript ([ADR 0007](decisions/0007-restart-context-instead-of-trimming.md)).
 
 ### Work board and schedule
 
-*FR-20, FR-21 (chat), FR-22, FR-12.* Friday keeps your goals, tasks, events and weekly
+*FR-20, FR-21, FR-22, FR-12.* Friday keeps your goals, tasks, events and weekly
 routines in her own database, and manages them when you tell her things:
 
 > "I have a Calculus II exam on January 15 at 9 in room 204. Add a task to review
@@ -55,7 +137,19 @@ routines in her own database, and manages them when you tell her things:
 | `save_event` | Creates or updates an event in Friday's own schedule; cancel with `status: cancelled`. |
 | `save_routine` | Creates or updates a weekly routine (sleep, class, work, exercise, meal, study); turn off with `active: false`. |
 
-These change only Friday's records, never your external calendars, so they don't ask
+You can also edit goals and tasks yourself, and look at the schedule:
+
+```sh
+friday board                   # open goals and tasks; --all adds done and dropped ones
+friday goal add "Pass Calculus II" --target 2027-05-20
+friday task add "Review chapter 7" --due 2027-01-15 --minutes 90 --priority high
+friday task edit 1f2e --status paused --due ""      # "" clears a field
+friday schedule --from 2027-01-11 --days 14
+```
+
+Events and routines are created by telling Friday, in either client.
+
+The tools change only Friday's records, never your external calendars, so they don't ask
 for confirmation; nothing is ever deleted, and every call is audited
 ([ADR 0006](decisions/0006-confirm-external-side-effects.md)). The schema is in
 [data-model.md](data-model.md).
@@ -74,6 +168,14 @@ Friday wants to run `save_note` with {"text":"Buy milk"}
 Allow? [y/N]
 ```
 
+The request waits as long as it takes, and any client can answer it; the first answer counts
+([ADR 0018](decisions/0018-turns-outlive-clients.md)):
+
+```sh
+friday approvals               # what's waiting, from any client
+friday approve 5f0c            # or: friday decline 5f0c
+```
+
 Declining tells the model "The user declined this action," and Friday offers an
 alternative. The decline is recorded in the audit log.
 
@@ -81,14 +183,18 @@ alternative. The decline is recorded in the audit log.
 
 *FR-11.* Every tool call is recorded in the `audit_log` table: time, conversation, tool,
 input, outcome (`ok`, `error`, `declined`, `unknown_tool`) and the start of the output or
-error. There's no viewer yet (Phase 3); query it with
-`sqlite3 "$(dirname "$(friday config path)")/friday.db" "select * from audit_log order by id desc limit 20"`
-on macOS, or see [operations.md](operations.md).
+error. Your own edits aren't in it: it's a record of what Friday did.
+
+```sh
+friday audit                   # newest first
+friday audit --outcome declined --conversation c69deec9
+```
 
 ### Choice of model
 
-*FR-50, FR-51, NFR-11.* Set `default_provider` in `friday.toml`
-([configuration.md](configuration.md)):
+*FR-50, FR-51, NFR-11.* Change it with `friday settings set --provider claude --model ...`,
+or in `friday.toml` ([configuration.md](configuration.md)). It applies at once.
+`friday settings show` lists what's configured:
 
 | Provider | How | Default model |
 | --- | --- | --- |
@@ -105,13 +211,14 @@ back, Claude's thinking blocks are preserved, and a conversation can switch prov
 *NFR-3, NFR-6.* `fridayd` runs at login (launchd on macOS, systemd on Linux) and serves
 clients over a private Unix socket. Without it, `friday` runs the agent in-process on
 the same database. Any client can `subscribe` to a live stream of what's happening
-(turns, tool calls, conversation updates); the desktop app will use it.
+(turns, tool calls, saved records); `friday watch` prints it. `friday daemon start` starts
+the daemon if it isn't running.
 Protocol: [ipc-protocol.md](ipc-protocol.md).
 
 ### Install and update in one command
 
-*NFR-12.* `scripts/install.sh` builds Friday, installs `friday` and `fridayd`, and
-(re)starts the service. See [operations.md](operations.md).
+*NFR-12.* `scripts/install.sh` builds Friday, installs `friday`, `fridayd` and the desktop
+app, and (re)starts the service. See [operations.md](operations.md).
 
 ### Secrets in the keychain
 
@@ -122,9 +229,6 @@ Service; `friday auth remove <name>` deletes it.
 
 | Feature | Phase | Requirements |
 | --- | --- | --- |
-| **Desktop app**: chat history with live turns, work board (keep / pause / reprioritize / drop), approvals from any client, settings | 3 | FR-4, FR-13, FR-21, FR-41 |
-| Rename and archive conversations from the CLI | 3 | FR-4 |
-| Audit log viewer | 3 | FR-11 |
 | **Google**: Gmail and Google Calendar (read) | 4 | FR-23, FR-24 |
 | **UPR Outlook**: mail and calendar via Microsoft Graph (read) | 4 | FR-23, FR-24 |
 | **Moodle** (`online.upr.edu`): courses, assignments, due dates, grades | 4 | FR-25 |

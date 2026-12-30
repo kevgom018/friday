@@ -1,0 +1,187 @@
+import { useState } from "react";
+import type { ProviderInfo, Settings as SettingsRecord } from "../protocol";
+import { APPEARANCES, type Appearance } from "../state/appearance";
+import { useChange, useFriday, useRead } from "../state/friday";
+import { Action, Badge, Choice, Field, Problem, ScreenHeader } from "../ui/parts";
+
+type Props = { appearance: Appearance; onAppearance: (appearance: Appearance) => void };
+
+export function Settings({ appearance, onAppearance }: Props) {
+  const { host } = useFriday();
+  const { data, error } = useRead({ type: "get_settings" }, "settings");
+  const settings = data?.settings;
+  return (
+    <section className="screen" aria-label="Settings">
+      <ScreenHeader title="Settings" />
+      <div className="screen-body narrow">
+        <Problem>{error?.message}</Problem>
+        {settings && (
+          <>
+            <Location settings={settings} />
+            {/* A new key makes a new form when the file changes elsewhere. */}
+            <Assistant key={JSON.stringify(settings)} settings={settings} />
+            {host && <Keys providers={settings.providers} />}
+          </>
+        )}
+        <section className="panel" aria-labelledby="appearance">
+          <h2 id="appearance">Appearance</h2>
+          <Choice
+            hideLabel
+            label="Appearance"
+            value={appearance}
+            onChange={onAppearance}
+            options={APPEARANCES.map((id) => ({ id, label: id.charAt(0).toUpperCase() + id.slice(1) }))}
+          />
+        </section>
+      </div>
+    </section>
+  );
+}
+
+function Location({ settings }: { settings: SettingsRecord }) {
+  const { busy, error, send } = useChange();
+  return (
+    <div className="location">
+      <p className="mono hint">{settings.location}</p>
+      {!settings.exists && (
+        <>
+          <p>This file doesn’t exist yet, so Friday uses its built-in settings.</p>
+          <Action isDisabled={busy} onPress={() => send({ type: "init_config" })}>
+            Create friday.toml
+          </Action>
+        </>
+      )}
+      <Problem>{error}</Problem>
+    </div>
+  );
+}
+
+function Assistant({ settings }: { settings: SettingsRecord }) {
+  const modelOf = (name: string) =>
+    settings.providers.find((provider) => provider.name === name)?.model ?? "";
+  const [provider, setProvider] = useState(settings.default_provider);
+  const [model, setModel] = useState(modelOf(settings.default_provider));
+  const [name, setName] = useState(settings.assistant_name);
+  const [user, setUser] = useState(settings.user_name ?? "");
+  const [persona, setPersona] = useState(settings.persona ?? "");
+  const { busy, error, send } = useChange();
+  const ifChanged = (value: string, before: string | null) => (value === (before ?? "") ? undefined : value);
+  const changes = {
+    default_provider: ifChanged(provider, settings.default_provider),
+    models: model === modelOf(provider) ? {} : { [provider]: model },
+    assistant_name: ifChanged(name, settings.assistant_name),
+    user_name: ifChanged(user, settings.user_name),
+    persona: ifChanged(persona, settings.persona),
+  };
+  const isChanged = Object.values(changes).some((change) =>
+    typeof change === "object" ? Object.keys(change).length > 0 : change !== undefined,
+  );
+  return (
+    <section className="panel" aria-labelledby="assistant">
+      <h2 id="assistant">Assistant</h2>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          void send({ type: "update_settings", ...changes });
+        }}
+      >
+        <div className="field-row">
+          <Choice
+            label="Provider"
+            value={provider}
+            options={settings.providers.map(({ name }) => ({ id: name, label: name }))}
+            onChange={(provider) => {
+              setProvider(provider);
+              setModel(modelOf(provider));
+            }}
+          />
+          <Field label="Model" mono value={model} onChange={setModel} />
+        </div>
+        <div className="field-row">
+          <Field label="Assistant’s name" value={name} onChange={setName} />
+          <Field label="What it calls you" value={user} onChange={setUser} />
+        </div>
+        <Field
+          label="Persona"
+          long
+          value={persona}
+          onChange={setPersona}
+          hint="How Friday should behave, in your words. Empty uses the built-in one."
+        />
+        <Problem>{error}</Problem>
+        <footer>
+          <Action tone="primary" type="submit" isDisabled={busy || !isChanged}>
+            Save
+          </Action>
+        </footer>
+      </form>
+    </section>
+  );
+}
+
+function Keys({ providers }: { providers: ProviderInfo[] }) {
+  return (
+    <section className="panel" aria-labelledby="keys">
+      <h2 id="keys">Keys</h2>
+      <p className="hint">
+        A key goes straight to this computer’s keychain. It’s never written to a file, and can’t be read back
+        here.
+      </p>
+      <ul className="keys">
+        {providers.map(({ name }) => (
+          <KeyRow key={name} provider={name} />
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+const SOURCES = { keychain: "in the keychain", environment: "from the environment", none: "no key" } as const;
+
+function KeyRow({ provider }: { provider: string }) {
+  const { host } = useFriday();
+  const status = useRead({ type: "status" }, "status").data;
+  const [key, setKey] = useState("");
+  const [result, setResult] = useState<string>();
+  const { busy, error, run } = useChange();
+  if (!host) return null;
+  const source = status?.provider === provider ? status.key : undefined;
+  return (
+    <li>
+      <form
+        onSubmit={async (event) => {
+          event.preventDefault();
+          setResult(undefined);
+          const saved = await run(() => host.saveKey(provider, key));
+          setKey("");
+          if (saved) setResult("Saved in the keychain.");
+        }}
+      >
+        <Field label={`Key for ${provider}`} type="password" mono value={key} onChange={setKey} />
+        <Action type="submit" isDisabled={busy || !key.trim()}>
+          Save
+        </Action>
+        <Action
+          tone="danger"
+          isDisabled={busy}
+          aria-label={`Remove the key for ${provider}`}
+          onPress={() =>
+            run(async () => {
+              setResult(undefined);
+              setResult((await host.removeKey(provider)) ? "Removed." : "No key was saved.");
+            })
+          }
+        >
+          Remove
+        </Action>
+      </form>
+      {source && <Badge tone={source === "none" ? "idle" : "ok"}>{SOURCES[source]}</Badge>}
+      {result && (
+        <p role="status" className="hint">
+          {result}
+        </p>
+      )}
+      <Problem>{error}</Problem>
+    </li>
+  );
+}

@@ -1,0 +1,45 @@
+// The interface's only way to Friday. The screens know this file and not Tauri, so the same
+// screens can run elsewhere later by writing another Transport (docs/decisions/0019).
+
+import type { ClientMessage, DaemonMessage, Event } from "./protocol";
+
+/** What went wrong, as `src-tauri/src/daemon.rs` reports it. */
+export type FailureKind = "not_running" | "wrong_version" | "failed";
+
+export class Failure extends Error {
+  readonly kind: FailureKind;
+  constructor(kind: FailureKind, message: string) {
+    super(message);
+    this.kind = kind;
+  }
+}
+
+/** Anything thrown, as a Failure. */
+export function toFailure(thrown: unknown): Failure {
+  if (thrown instanceof Failure) return thrown;
+  if (typeof thrown === "object" && thrown !== null && "kind" in thrown && "message" in thrown) {
+    return new Failure(thrown.kind as FailureKind, String(thrown.message));
+  }
+  return new Failure("failed", thrown instanceof Error ? thrown.message : String(thrown));
+}
+
+/** The messages that get one reply. */
+export type Request = Exclude<ClientMessage, { type: "chat" } | { type: "subscribe" }>;
+export type Chat = Extract<ClientMessage, { type: "chat" }>;
+
+export interface Transport {
+  request(message: Request): Promise<DaemonMessage>;
+  /** Runs a turn; resolves when it's over. */
+  chat(message: Chat, onMessage: (message: DaemonMessage) => void): Promise<void>;
+  /** Resolves once events are flowing. `onEvent(null)` means the connection is gone. */
+  subscribe(onEvent: (event: Event | null) => void): Promise<void>;
+}
+
+/** What only the computer Friday runs on can do. A client elsewhere won't have it. */
+export interface Host {
+  saveKey(provider: string, key: string): Promise<void>;
+  /** Returns whether there was a key. */
+  removeKey(provider: string): Promise<boolean>;
+  startDaemon(): Promise<void>;
+  openLink(url: string): Promise<void>;
+}

@@ -1,0 +1,240 @@
+// The app's connection to Friday, shared by every screen.
+
+import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
+import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from "react";
+import type { DaemonMessage, Event } from "../protocol";
+import { Failure, type Host, type Request, type Transport, toFailure } from "../transport";
+import { LiveStore } from "./live";
+
+export type Connection =
+  { state: "connecting" } | { state: "connected" } | { state: "lost"; failure: Failure };
+
+/** How a turn ended badly, shown until the next one there. */
+export type Notice = { tone: "info" | "error"; message: string };
+
+/** Where the draft of a chat that doesn't exist yet is kept. */
+export const NEW_CHAT = "new";
+
+/** How this client signs its turns and approvals. */
+export const SOURCE = "app";
+
+type Friday = {
+  transport: Transport;
+  host: Host | undefined;
+  live: LiveStore;
+  connection: Connection;
+  /** By conversation. */
+  notices: Readonly<Record<string, Notice>>;
+  /** What's typed but not sent, by conversation. */
+  drafts: Readonly<Record<string, string>>;
+  setDraft(conversation: string, text: string): void;
+  /** Runs a turn. `opened` gets the conversation as soon as it's known. */
+  say(text: string, conversation?: string, opened?: (conversation: string) => void): Promise<void>;
+};
+
+const Context = createContext<Friday | null>(null);
+
+export function useFriday(): Friday {
+  const friday = useContext(Context);
+  if (!friday) throw new Error("useFriday needs a FridayProvider above it");
+  return friday;
+}
+
+type Reply<T extends DaemonMessage["type"]> = Extract<DaemonMessage, { type: T }>;
+
+/** Sends a request and checks that the reply is of the kind it should be. */
+export async function ask<T extends DaemonMessage["type"]>(
+  transport: Transport,
+  message: Request,
+  expected: T,
+): Promise<Reply<T>> {
+  const reply = await transport.request(message);
+  if (reply.type !== expected) throw new Failure("failed", `unexpected reply: ${reply.type}`);
+  return reply as Reply<T>;
+}
+
+/** Reads something from Friday and keeps it fresh: events make it load again (`refresh`). */
+export function useRead<T extends DaemonMessage["type"]>(message: Request, expected: T) {
+  const { transport } = useFriday();
+  const { type, ...rest } = message;
+  return useQuery({
+    queryKey: [type, rest],
+    queryFn: () => ask(transport, message, expected),
+    // Keeps showing the old list while a new search or week loads.
+    placeholderData: type === "get_conversation" ? undefined : (previous) => previous,
+  });
+}
+
+/** Sends a change, and remembers whether it's under way and what went wrong. */
+export function useChange() {
+  const { transport } = useFriday();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  /** Runs `work`; returns whether it succeeded. */
+  const run = async (work: () => Promise<unknown>): Promise<boolean> => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      await work();
+      return true;
+    } catch (thrown) {
+      setError(toFailure(thrown).message);
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+  return { busy, error, run, send: (message: Request) => run(() => transport.request(message)) };
+}
+
+const conversationKey = (conversation: string) => ["get_conversation", { conversation }];
+
+/** Loads again what an event made out of date. */
+function refresh(queries: QueryClient, live: LiveStore, event: Event) {
+  const stale = (...types: Request["type"][]) => {
+    for (const type of types) void queries.invalidateQueries({ queryKey: [type] });
+  };
+  switch (event.kind) {
+    case "confirm_requested":
+    case "approval_resolved":
+      return stale("list_approvals");
+    case "tool_finished":
+      return stale("list_audit");
+    case "turn_finished":
+      return stale("list_conversations", "list_audit", "list_approvals");
+    case "conversation_updated":
+      // While a turn is shown live, its transcript waits for `turn_finished`, or the turn
+      // would be on screen twice.
+      if (!live.get()[event.conversation.id]) {
+        void queries.invalidateQueries({ queryKey: conversationKey(event.conversation.id) });
+      }
+      return stale("list_conversations");
+    case "work_updated":
+      return stale("list_work");
+    case "schedule_updated":
+      return stale("list_schedule");
+    case "settings_updated":
+      return stale("get_settings", "status");
+    case "status_updated":
+      return stale("status");
+    case "lagged":
+      void queries.invalidateQueries();
+  }
+}
+
+const RETRY_MS = 1500;
+
+type ProviderProps = { transport: Transport; host?: Host; children: ReactNode };
+
+/** `record` with `key` set, or without it when there's no value. */
+function put<T>(record: Record<string, T>, key: string, value: T | undefined): Record<string, T> {
+  const { [key]: _, ...rest } = record;
+  return value === undefined ? rest : { ...rest, [key]: value };
+}
+
+export function FridayProvider({ transport, host, children }: ProviderProps) {
+  const queries = useQueryClient();
+  const [live] = useState(() => new LiveStore());
+  const [connection, setConnection] = useState<Connection>({ state: "connecting" });
+  const [notices, setNotices] = useState<Record<string, Notice>>({});
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+
+  // Stay subscribed for as long as the app is open.
+  useEffect(() => {
+    let closed = false;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    const notice = (conversation: string, notice?: Notice) =>
+      setNotices((notices) => put(notices, conversation, notice));
+
+    const finish = async ({ conversation, error, stopped }: Extract<Event, { kind: "turn_finished" }>) => {
+      const turn = live.get()[conversation];
+      if (stopped) {
+        // Stopping takes the turn out of the conversation, but can't take back what was done.
+        const did = turn?.parts.some((part) => part.kind === "tool" && part.ok);
+        const kept = did ? " What Friday had already done stays done; Audit lists it." : "";
+        notice(conversation, {
+          tone: "info",
+          message: `Stopped. The conversation is as it was before this message.${kept}`,
+        });
+      } else if (error) {
+        notice(conversation, { tone: "error", message: error });
+      }
+      // The transcript takes over from the live turn, without a gap in between.
+      await queries.invalidateQueries({ queryKey: conversationKey(conversation) });
+      live.drop(conversation, turn);
+    };
+
+    const lost = (failure: Failure) => {
+      live.clear();
+      setConnection({ state: "lost", failure });
+      retry = setTimeout(connect, RETRY_MS);
+    };
+
+    const onEvent = (event: Event | null) => {
+      if (closed) return;
+      if (event === null) return lost(new Failure("not_running", "fridayd stopped"));
+      if (event.kind === "turn_started") notice(event.conversation);
+      // Events were missed, so what the live turns show may be wrong.
+      if (event.kind === "lagged") live.clear();
+      live.apply(event);
+      if (event.kind === "turn_finished") void finish(event);
+      refresh(queries, live, event);
+    };
+
+    async function connect() {
+      try {
+        await transport.subscribe(onEvent);
+        if (closed) return;
+        setConnection({ state: "connected" });
+        // Anything may have happened while there was no connection.
+        void queries.invalidateQueries();
+      } catch (thrown) {
+        if (!closed) lost(toFailure(thrown));
+      }
+    }
+
+    void connect();
+    return () => {
+      closed = true;
+      clearTimeout(retry);
+    };
+  }, [transport, queries, live]);
+
+  const friday = useMemo<Friday>(() => {
+    const setDraft = (conversation: string, text: string) =>
+      setDrafts((drafts) => put(drafts, conversation, text || undefined));
+
+    const say: Friday["say"] = async (text, conversation, opened) => {
+      let id = conversation;
+      let failure: string | undefined;
+      let stopped = false;
+      try {
+        await transport.chat({ type: "chat", conversation, text, source: SOURCE }, (message) => {
+          if (message.type === "turn_started") {
+            id = message.conversation;
+            // Show it at once: the event waits until the model provider has loaded.
+            if (!live.get()[id]) live.apply({ kind: "turn_started", conversation: id, text, source: SOURCE });
+            opened?.(id);
+          }
+          if (message.type === "error") failure = message.message;
+          if (message.type === "cancelled") stopped = true;
+        });
+      } catch (thrown) {
+        failure = toFailure(thrown).message;
+      }
+      if (failure === undefined && !stopped) return;
+      // Nothing was saved, so what the user wrote goes back where they wrote it.
+      const place = id ?? NEW_CHAT;
+      setDrafts((drafts) => (drafts[place] ? drafts : put(drafts, place, text)));
+      if (failure !== undefined) {
+        const message = failure;
+        setNotices((notices) => put(notices, place, { tone: "error", message }));
+        // A turn that never began has no event that ends it.
+        if (id) live.drop(id, live.get()[id]);
+      }
+    };
+    return { transport, host, live, connection, notices, drafts, setDraft, say };
+  }, [transport, host, live, connection, notices, drafts]);
+
+  return <Context value={friday}>{children}</Context>;
+}

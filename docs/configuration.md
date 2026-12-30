@@ -1,7 +1,8 @@
 # Configuration
 
 Everything you can set, and where Friday keeps its files. Code:
-`crates/friday-core/src/config.rs` and `crates/friday-core/src/paths.rs`. The annotated
+`crates/friday-domain/src/settings.rs` (what the settings are) and `settings.rs` and
+`paths.rs` in `crates/friday-infrastructure/src/`. The annotated
 template is `friday.example.toml` at the repository root.
 
 ## Files and folders
@@ -11,6 +12,7 @@ template is `friday.example.toml` at the repository root.
 | Config file `friday.toml` | `~/Library/Application Support/friday/` | `~/.config/friday/` |
 | Data folder: `friday.db`, `notes.md` | `~/Library/Application Support/friday/` | `~/.local/share/friday/` |
 | Daemon socket `fridayd.sock` | the data folder | `$XDG_RUNTIME_DIR/friday/` (the data folder if unset) |
+| The app's window and appearance | `~/Library/Application Support/dev.friday.desktop/`, `~/Library/WebKit/dev.friday.desktop/` | `~/.local/share/dev.friday.desktop/` |
 | Daemon log (when installed as a service) | `~/Library/Logs/friday/fridayd.log` | `journalctl --user -u fridayd` |
 
 `friday config path` prints where the config file is. `friday config init` writes the
@@ -93,6 +95,8 @@ friday auth set moodle
 friday auth remove gemini
 ```
 
+Or in the app: **Settings → Keys**.
+
 | Account | Used by | Since |
 | --- | --- | --- |
 | `gemini` | The `gemini` provider | Phase 1 |
@@ -104,7 +108,8 @@ On macOS, look for them in the Keychain Access app (search "friday"). The first 
 `fridayd` reads one, macOS asks to allow it: choose **Always Allow** (it may ask again
 after an update).
 
-Restart `fridayd` after changing a key.
+`friday auth` tells a running `fridayd` to read the key again; no restart needed. After
+editing `friday.toml` by hand, restart it.
 
 ## Environment variables
 
@@ -112,11 +117,13 @@ Restart `fridayd` after changing a key.
 | --- | --- |
 | `FRIDAY_CONFIG` | Use this config file instead of the default location. `--config` overrides it. |
 | `FRIDAY_DATA_DIR` | Use this folder for the database, notes and the socket. For test or development instances that must not touch your real data. |
-| `RUST_LOG` | Log level, such as `debug` or `friday_core=debug`. Default `info` for `fridayd`, `warn` for `friday`. |
+| `RUST_LOG` | Log level, such as `debug` or `friday_core=debug`. Default `info` for `fridayd`, `warn` for `friday` and the app. |
 | `GEMINI_API_KEY` (or whatever `api_key_env` names) | A provider key, instead of the keychain. A daemon started by launchd or systemd doesn't see variables from your shell profile, so prefer the keychain. |
 | `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` | Claude credentials read by the SDK. |
 
 ## Command-line options
 
-Both binaries accept `--config <file>` and `--socket <path>`. `fridayd --help` and
+The app has no options and takes only the environment variables above.
+
+`friday` and `fridayd` accept `--config <file>` and `--socket <path>`. `fridayd --help` and
 `friday --help` list everything.

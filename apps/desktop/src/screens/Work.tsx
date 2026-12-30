@@ -1,0 +1,372 @@
+// The work board: what Friday keeps working on. Goals on the left, their tasks by status.
+
+import { useState } from "react";
+import {
+  Button,
+  Header,
+  Menu,
+  MenuItem,
+  MenuSection,
+  MenuTrigger,
+  Popover,
+  type Selection,
+} from "react-aria-components";
+import { due, isoDate, minutes } from "../format";
+import type { Goal, GoalChanges, GoalStatus, Task, TaskChanges, TaskStatus } from "../protocol";
+import { useChange, useRead } from "../state/friday";
+import { go } from "../state/route";
+import { Icon } from "../ui/icons";
+import { Action, Badge, Choice, Empty, Field, Problem, ScreenHeader, Sheet, Toggle } from "../ui/parts";
+
+const GOAL_STATUSES = [
+  { id: "active", label: "Active" },
+  { id: "paused", label: "Paused" },
+  { id: "done", label: "Done" },
+  { id: "dropped", label: "Dropped" },
+] as const satisfies { id: GoalStatus; label: string }[];
+
+const TASK_STATUSES = [
+  { id: "in_progress", label: "In progress" },
+  { id: "todo", label: "To do" },
+  { id: "paused", label: "Paused" },
+  { id: "done", label: "Done" },
+  { id: "dropped", label: "Dropped" },
+] as const satisfies { id: TaskStatus; label: string }[];
+
+const PRIORITIES = [
+  { id: "1", label: "High" },
+  { id: "2", label: "Normal" },
+  { id: "3", label: "Low" },
+] as const;
+type Priority = (typeof PRIORITIES)[number]["id"];
+
+/** `#/work/new-task` opens the form, so ⌘K can too. */
+export const NEW_TASK = "new-task";
+export const NEW_GOAL = "new-goal";
+
+type Editing = { kind: "goal"; goal?: Goal } | { kind: "task"; task?: Task };
+
+export function Work({ id }: { id?: string }) {
+  const [closed, setClosed] = useState(false);
+  const [open, setOpen] = useState<Editing>();
+  const { data, error } = useRead({ type: "list_work", include_closed: closed }, "work");
+  const change = useChange();
+  const goals = data?.goals ?? [];
+  const tasks = data?.tasks ?? [];
+  const editing: Editing | undefined =
+    id === NEW_TASK ? { kind: "task" } : id === NEW_GOAL ? { kind: "goal" } : open;
+  const close = () => {
+    setOpen(undefined);
+    if (id) go("work");
+  };
+  const shown = closed ? TASK_STATUSES : TASK_STATUSES.slice(0, 3);
+  return (
+    <section className="screen" aria-label="Work board">
+      <ScreenHeader title="Work board">
+        <Toggle isSelected={closed} onChange={setClosed}>
+          Show closed
+        </Toggle>
+        <Action icon="plus" onPress={() => setOpen({ kind: "goal" })}>
+          New goal
+        </Action>
+        <Action tone="primary" icon="plus" onPress={() => setOpen({ kind: "task" })}>
+          New task
+        </Action>
+      </ScreenHeader>
+      <Problem>{error?.message ?? change.error}</Problem>
+      {data && goals.length === 0 && tasks.length === 0 ? (
+        <Empty title="The board is clear">
+          Add a goal and the tasks that lead to it, or tell Friday in a chat: “I have a Calculus exam on May
+          20”.
+        </Empty>
+      ) : (
+        <div className="board">
+          <Column title="Goals" count={goals.length}>
+            {goals.map((goal) => (
+              <Card
+                key={goal.id}
+                title={goal.title}
+                priority={goal.priority}
+                status={goal.status}
+                statuses={GOAL_STATUSES}
+                showStatus
+                onOpen={() => setOpen({ kind: "goal", goal })}
+                onChange={(changes) => change.send({ type: "save_goal", id: goal.id, ...changes })}
+              >
+                {goal.target_date && <Due text={goal.target_date} isOpen={isOpen(goal.status)} />}
+                <span>{count(tasks, goal)}</span>
+              </Card>
+            ))}
+          </Column>
+          {shown.map(({ id: status, label }) => {
+            const here = tasks.filter((task) => task.status === status);
+            return (
+              <Column key={status} title={label} count={here.length}>
+                {here.map((task) => (
+                  <Card
+                    key={task.id}
+                    title={task.title}
+                    priority={task.priority}
+                    status={task.status}
+                    statuses={TASK_STATUSES}
+                    onOpen={() => setOpen({ kind: "task", task })}
+                    onChange={(changes) => change.send({ type: "save_task", id: task.id, ...changes })}
+                  >
+                    {task.due && <Due text={task.due} isOpen={isOpen(task.status)} />}
+                    {task.estimate_minutes !== null && <span>{minutes(task.estimate_minutes)}</span>}
+                    {task.goal_id && <span>{goals.find((goal) => goal.id === task.goal_id)?.title}</span>}
+                  </Card>
+                ))}
+              </Column>
+            );
+          })}
+        </div>
+      )}
+      {editing?.kind === "goal" && <GoalForm goal={editing.goal} onClose={close} />}
+      {editing?.kind === "task" && <TaskForm task={editing.task} goals={goals} onClose={close} />}
+    </section>
+  );
+}
+
+const isOpen = (status: GoalStatus | TaskStatus) => status !== "done" && status !== "dropped";
+
+function count(tasks: Task[], goal: Goal): string {
+  const open = tasks.filter((task) => task.goal_id === goal.id && isOpen(task.status)).length;
+  return open === 1 ? "1 open task" : `${open} open tasks`;
+}
+
+function Due({ text, isOpen }: { text: string; isOpen: boolean }) {
+  const { label, late } = due(text);
+  return late && isOpen ? <Badge tone="bad">late · {label}</Badge> : <span>{label}</span>;
+}
+
+function Column({ title, count, children }: { title: string; count: number; children: React.ReactNode }) {
+  return (
+    <section className="column" aria-label={title}>
+      <h2>
+        {title} <span className="mono hint">{count}</span>
+      </h2>
+      <ul>{children}</ul>
+      {count === 0 && <p className="hint padded">None</p>}
+    </section>
+  );
+}
+
+type CardProps<S extends string> = {
+  title: string;
+  priority: number;
+  status: S;
+  statuses: readonly { id: S; label: string }[];
+  showStatus?: boolean;
+  onOpen: () => void;
+  onChange: (changes: { status?: S; priority?: number }) => void;
+  children: React.ReactNode;
+};
+
+function Card<S extends string>({
+  title,
+  priority,
+  status,
+  statuses,
+  showStatus,
+  onOpen,
+  onChange,
+  children,
+}: CardProps<S>) {
+  const chosen = (selection: Selection) => (selection === "all" ? undefined : [...selection][0]);
+  return (
+    <li className={`card priority-${priority}`}>
+      <Button className="card-title" onPress={onOpen}>
+        {title}
+      </Button>
+      <MenuTrigger>
+        <Button className="icon-action" aria-label={`Change ${title}`}>
+          <Icon name="more" />
+        </Button>
+        <Popover className="popover">
+          <Menu className="menu">
+            <MenuSection
+              selectionMode="single"
+              disallowEmptySelection
+              selectedKeys={[status]}
+              onSelectionChange={(selection) => onChange({ status: chosen(selection) as S })}
+            >
+              <Header>Status</Header>
+              {statuses.map(({ id, label }) => (
+                <MenuItem key={id} id={id} className="menu-item">
+                  {label}
+                </MenuItem>
+              ))}
+            </MenuSection>
+            <MenuSection
+              selectionMode="single"
+              disallowEmptySelection
+              selectedKeys={[String(priority)]}
+              onSelectionChange={(selection) => onChange({ priority: Number(chosen(selection)) })}
+            >
+              <Header>Priority</Header>
+              {PRIORITIES.map(({ id, label }) => (
+                <MenuItem key={id} id={id} className="menu-item">
+                  {label}
+                </MenuItem>
+              ))}
+            </MenuSection>
+          </Menu>
+        </Popover>
+      </MenuTrigger>
+      <p className="card-meta mono">
+        {showStatus && status !== "active" && <Badge tone="idle">{status}</Badge>}
+        {priority === 1 && <Badge tone="warn">high</Badge>}
+        {priority === 3 && <Badge tone="idle">low</Badge>}
+        {children}
+      </p>
+    </li>
+  );
+}
+
+/** Only what's different from before, so an edit made elsewhere meanwhile isn't undone. */
+function changed<T extends object>(before: T, after: T): Partial<T> {
+  const entries = Object.entries(after).filter(([name, value]) => before[name as keyof T] !== value);
+  return Object.fromEntries(entries) as Partial<T>;
+}
+
+function FormFooter({ busy, error, onClose }: { busy: boolean; error?: string; onClose: () => void }) {
+  return (
+    <>
+      <Problem>{error}</Problem>
+      <footer>
+        <Action onPress={onClose}>Cancel</Action>
+        <Action tone="primary" type="submit" isDisabled={busy}>
+          Save
+        </Action>
+      </footer>
+    </>
+  );
+}
+
+function GoalForm({ goal, onClose }: { goal?: Goal; onClose: () => void }) {
+  const before = {
+    title: goal?.title ?? "",
+    status: goal?.status ?? "active",
+    priority: goal?.priority ?? 2,
+    target_date: goal?.target_date ?? "",
+    notes: goal?.notes ?? "",
+  } satisfies GoalChanges;
+  const [form, setForm] = useState<typeof before>(before);
+  const { busy, error, send } = useChange();
+  const set = (changes: Partial<typeof before>) => setForm({ ...form, ...changes });
+  return (
+    <Sheet title={goal ? "Edit goal" : "New goal"} onClose={onClose}>
+      <form
+        onSubmit={async (event) => {
+          event.preventDefault();
+          if (await send({ type: "save_goal", id: goal?.id, ...changed(before, form) })) onClose();
+        }}
+      >
+        <Field label="Title" value={form.title} onChange={(title) => set({ title })} autoFocus />
+        <div className="field-row">
+          <Choice
+            label="Status"
+            value={form.status}
+            options={GOAL_STATUSES}
+            onChange={(status) => set({ status })}
+          />
+          <Choice
+            label="Priority"
+            value={String(form.priority) as Priority}
+            options={PRIORITIES}
+            onChange={(priority) => set({ priority: Number(priority) })}
+          />
+          <Field
+            label="Target date"
+            type="date"
+            value={form.target_date}
+            onChange={(target_date) => set({ target_date })}
+          />
+        </div>
+        <Field label="Notes" long value={form.notes} onChange={(notes) => set({ notes })} />
+        <FormFooter busy={busy} error={error} onClose={onClose} />
+      </form>
+    </Sheet>
+  );
+}
+
+const NO_GOAL = "none";
+
+function TaskForm({ task, goals, onClose }: { task?: Task; goals: Goal[]; onClose: () => void }) {
+  const before = {
+    title: task?.title ?? "",
+    status: task?.status ?? "todo",
+    priority: task?.priority ?? 2,
+    due: task?.due ?? "",
+    estimate_minutes: task?.estimate_minutes ?? 0,
+    goal_id: task?.goal_id ?? "",
+    notes: task?.notes ?? "",
+  } satisfies TaskChanges;
+  const [form, setForm] = useState<typeof before>(before);
+  const { busy, error, send } = useChange();
+  const set = (changes: Partial<typeof before>) => setForm({ ...form, ...changes });
+  const [day = "", hour = ""] = form.due.split("T");
+  const options = [
+    { id: NO_GOAL, label: "None" },
+    ...goals.map((goal) => ({ id: goal.id, label: goal.title })),
+  ];
+  // A closed goal isn't in the list, and must not look like "None".
+  if (form.goal_id && !goals.some((goal) => goal.id === form.goal_id)) {
+    options.push({ id: form.goal_id, label: "(a closed goal)" });
+  }
+  return (
+    <Sheet title={task ? "Edit task" : "New task"} onClose={onClose}>
+      <form
+        onSubmit={async (event) => {
+          event.preventDefault();
+          if (await send({ type: "save_task", id: task?.id, ...changed(before, form) })) onClose();
+        }}
+      >
+        <Field label="Title" value={form.title} onChange={(title) => set({ title })} autoFocus />
+        <div className="field-row">
+          <Choice
+            label="Status"
+            value={form.status}
+            options={TASK_STATUSES}
+            onChange={(status) => set({ status })}
+          />
+          <Choice
+            label="Priority"
+            value={String(form.priority) as Priority}
+            options={PRIORITIES}
+            onChange={(priority) => set({ priority: Number(priority) })}
+          />
+          <Field
+            label="Minutes"
+            type="number"
+            value={form.estimate_minutes ? String(form.estimate_minutes) : ""}
+            onChange={(text) => set({ estimate_minutes: Math.max(0, Math.round(Number(text))) })}
+          />
+        </div>
+        <div className="field-row">
+          <Field
+            label="Due date"
+            type="date"
+            value={day}
+            onChange={(day) => set({ due: day && hour ? `${day}T${hour}` : day })}
+          />
+          <Field
+            label="Due time"
+            type="time"
+            value={hour}
+            onChange={(hour) => set({ due: hour ? `${day || isoDate(new Date())}T${hour}` : day })}
+          />
+          <Choice
+            label="Goal"
+            value={form.goal_id || NO_GOAL}
+            options={options}
+            onChange={(goal) => set({ goal_id: goal === NO_GOAL ? "" : goal })}
+          />
+        </div>
+        <Field label="Notes" long value={form.notes} onChange={(notes) => set({ notes })} />
+        <FormFooter busy={busy} error={error} onClose={onClose} />
+      </form>
+    </Sheet>
+  );
+}

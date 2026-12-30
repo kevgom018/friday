@@ -1,0 +1,31 @@
+[package]
+name = "friday-desktop"
+description = "Desktop app for Friday"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[build-dependencies]
+tauri-build.workspace = true
+
+[dependencies]
+friday-infrastructure.workspace = true
+friday-protocol.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+tauri.workspace = true
+tauri-plugin-opener.workspace = true
+tauri-plugin-single-instance.workspace = true
+tauri-plugin-window-state.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[dev-dependencies]
+friday-testkit.workspace = true
+serde_json.workspace = true
+
+[features]
+# `tauri build` turns this on: the interface is built into the program instead of coming
+# from Vite's development server.
+custom-protocol = ["tauri/custom-protocol"]

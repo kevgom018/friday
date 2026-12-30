@@ -1,0 +1,352 @@
+// The app's half of the promise that the CLI and the app can do the same things
+// (docs/decisions/0017). The capabilities come from Rust. One without an entry in WAYS
+// doesn't typecheck, and here each one is really done in the app, by its visible names, and
+// must send the messages that the capability says it sends.
+
+import { screen, waitFor, within } from "@testing-library/react";
+import { expect, test } from "vitest";
+import { CAPABILITIES } from "./protocol";
+import { APPROVAL, CHAT, FakeFriday, GOAL, start, TASK } from "./test/fake";
+
+type App = ReturnType<typeof start>;
+type Way = {
+  at: string;
+  /** Changes what Friday has before the app opens. */
+  given?: (friday: FakeFriday) => void;
+  /** Does it, and checks what it can beyond the messages. */
+  do: (app: App) => Promise<unknown>;
+};
+
+const button = (name: string | RegExp) => screen.findByRole("button", { name });
+const field = (name: string | RegExp) => screen.findByRole("textbox", { name });
+
+/** Picks from a drop-down list. */
+async function pick({ user }: App, label: RegExp, option: string) {
+  await user.click(await button(label));
+  await user.click(await screen.findByRole("option", { name: option }));
+}
+
+const WAYS: Record<keyof typeof CAPABILITIES, Way> = {
+  Chat: {
+    at: "/work",
+    do: async ({ user, friday }) => {
+      await user.keyboard("{Meta>}n{/Meta}");
+      await user.type(await field("Message to Friday"), "plan my week{Enter}");
+      await friday.event({ kind: "text_delta", conversation: CHAT.id, text: "Let me see" });
+      await screen.findByText("Let me see");
+      expect(friday.all("chat")).toEqual([{ type: "chat", text: "plan my week", source: "app" }]);
+    },
+  },
+  AskOnce: {
+    at: "/work",
+    do: async ({ user, friday }) => {
+      await user.keyboard("{Meta>}k{/Meta}");
+      await user.keyboard("what is due?");
+      await user.click(await screen.findByRole("menuitem", { name: "Ask Friday: what is due?" }));
+      expect(friday.all("chat")[0]?.text).toBe("what is due?");
+    },
+  },
+  StopTurn: {
+    at: `/chats/${CHAT.id}`,
+    do: async ({ user, friday }) => {
+      await screen.findByText("When is the exam?");
+      await friday.event({ kind: "turn_started", conversation: CHAT.id, text: "hi", source: "cli" });
+      await user.click(await button("Stop"));
+    },
+  },
+  ListConversations: {
+    at: "/chats",
+    do: async ({ user, friday }) => {
+      await screen.findByRole("link", { name: /Exam prep/ });
+      await user.type(await screen.findByRole("searchbox", { name: "Search conversations" }), "exam");
+      await user.click(await screen.findByRole("switch", { name: "Show archived" }));
+      await waitFor(() =>
+        expect(friday.all("list_conversations")).toContainEqual(
+          expect.objectContaining({ search: "exam", include_archived: true }),
+        ),
+      );
+    },
+  },
+  ReadConversation: {
+    at: "/chats",
+    do: async ({ user }) => {
+      await user.click(await screen.findByRole("link", { name: /Exam prep/ }));
+      await screen.findByText("When is the exam?");
+    },
+  },
+  ContinueConversation: {
+    at: "/chats",
+    do: async ({ user, friday }) => {
+      await user.click(await screen.findByRole("link", { name: /Exam prep/ }));
+      await user.type(await field("Message to Friday"), "and where?{Enter}");
+      expect(friday.all("chat")[0]).toMatchObject({ conversation: CHAT.id, text: "and where?" });
+    },
+  },
+  RenameConversation: {
+    at: `/chats/${CHAT.id}`,
+    do: async ({ user, friday }) => {
+      await screen.findByText("When is the exam?");
+      await user.click(await button("Rename"));
+      const title = await field("Title");
+      await user.clear(title);
+      await user.type(title, "Calculus{Enter}");
+      expect(friday.all("rename_conversation")[0]?.title).toBe("Calculus");
+    },
+  },
+  ArchiveConversation: {
+    at: `/chats/${CHAT.id}`,
+    do: async ({ user, friday }) => {
+      await screen.findByText("When is the exam?");
+      await user.click(await button("Archive"));
+      expect(friday.all("archive_conversation")[0]?.archived).toBe(true);
+      // And back.
+      friday.chats = [{ ...CHAT, archived: true }];
+      await friday.event({ kind: "conversation_updated", conversation: { ...CHAT, archived: true } });
+      await user.click(await button("Unarchive"));
+      expect(friday.all("archive_conversation")[1]?.archived).toBe(false);
+    },
+  },
+  ListApprovals: {
+    at: "/work",
+    given: (friday) => {
+      friday.approvals = [APPROVAL];
+    },
+    do: async ({ user }) => {
+      await user.click(await screen.findByRole("link", { name: /Approvals.*1 waiting/ }));
+      await screen.findByText("buy milk");
+    },
+  },
+  AnswerApproval: {
+    at: "/approvals",
+    given: (friday) => {
+      friday.approvals = [APPROVAL];
+    },
+    do: async ({ user, friday }) => {
+      await user.click(await button("Approve"));
+      await user.click(await button("Decline"));
+      const answer = { type: "answer_approval", approval: APPROVAL.id, source: "app" };
+      expect(friday.all("answer_approval")).toEqual([
+        { ...answer, approve: true },
+        { ...answer, approve: false },
+      ]);
+    },
+  },
+  ViewWork: {
+    at: "/work",
+    do: async ({ user, friday }) => {
+      await button("Read chapter 7");
+      await user.click(await screen.findByRole("switch", { name: "Show closed" }));
+      await screen.findByRole("region", { name: "Dropped" });
+      expect(friday.all("list_work").at(-1)?.include_closed).toBe(true);
+    },
+  },
+  CreateGoal: {
+    at: "/work",
+    do: async (app) => {
+      await app.user.click(await button("New goal"));
+      await app.user.type(await field("Title"), "Run 10 km");
+      await pick(app, /Status/, "Paused");
+      await pick(app, /Priority/, "High");
+      await app.user.type(screen.getByLabelText("Target date"), "2027-06-01");
+      await app.user.type(await field("Notes"), "slowly");
+      await app.user.click(await button("Save"));
+      expect(app.friday.all("save_goal")).toEqual([
+        {
+          type: "save_goal",
+          title: "Run 10 km",
+          status: "paused",
+          priority: 1,
+          target_date: "2027-06-01",
+          notes: "slowly",
+        },
+      ]);
+    },
+  },
+  EditGoal: {
+    at: "/work",
+    do: async (app) => {
+      await app.user.click(await button("Change Pass Calculus"));
+      await app.user.click(await screen.findByRole("menuitemradio", { name: "Paused" }));
+      await app.user.click(await button("Pass Calculus"));
+      await app.user.clear(await screen.findByLabelText("Target date"));
+      await app.user.click(await button("Save"));
+      expect(app.friday.all("save_goal")).toEqual([
+        { type: "save_goal", id: GOAL.id, status: "paused" },
+        { type: "save_goal", id: GOAL.id, target_date: "" },
+      ]);
+    },
+  },
+  CreateTask: {
+    at: "/work",
+    do: async (app) => {
+      await app.user.click(await button("New task"));
+      await app.user.type(await field("Title"), "Buy a calculator");
+      await pick(app, /Status/, "In progress");
+      await pick(app, /Priority/, "Low");
+      await app.user.type(screen.getByLabelText("Minutes"), "20");
+      await app.user.type(screen.getByLabelText("Due date"), "2027-01-10");
+      await app.user.type(screen.getByLabelText("Due time"), "18:00");
+      await pick(app, /Goal/, GOAL.title);
+      await app.user.type(await field("Notes"), "scientific");
+      await app.user.click(await button("Save"));
+      expect(app.friday.all("save_task")).toEqual([
+        {
+          type: "save_task",
+          title: "Buy a calculator",
+          status: "in_progress",
+          priority: 3,
+          estimate_minutes: 20,
+          due: "2027-01-10T18:00",
+          goal_id: GOAL.id,
+          notes: "scientific",
+        },
+      ]);
+    },
+  },
+  EditTask: {
+    at: "/work",
+    do: async (app) => {
+      await app.user.click(await button("Change Read chapter 7"));
+      await app.user.click(await screen.findByRole("menuitemradio", { name: "Dropped" }));
+      await app.user.click(await button("Change Read chapter 7"));
+      await app.user.click(await screen.findByRole("menuitemradio", { name: "High" }));
+      await app.user.click(await button("Read chapter 7"));
+      await app.user.type(await field("Title"), "!");
+      await pick(app, /Goal/, "None");
+      await app.user.click(await button("Save"));
+      expect(app.friday.all("save_task")).toEqual([
+        { type: "save_task", id: TASK.id, status: "dropped" },
+        { type: "save_task", id: TASK.id, priority: 1 },
+        { type: "save_task", id: TASK.id, title: "Read chapter 7!", goal_id: "" },
+      ]);
+    },
+  },
+  ViewSchedule: {
+    at: "/schedule",
+    do: async ({ user, friday }) => {
+      await user.click(await button("Next week"));
+      await user.click(await button("Previous week"));
+      await user.click(await screen.findByRole("switch", { name: "Show cancelled" }));
+      await waitFor(() => expect(friday.all("list_schedule").at(-1)?.include_cancelled).toBe(true));
+      const [first, second] = friday.all("list_schedule");
+      expect(first?.from).not.toBe(second?.from);
+    },
+  },
+  ViewAudit: {
+    at: "/audit",
+    given: (friday) => {
+      const entry = friday.audit[0];
+      if (entry) friday.audit = Array.from({ length: 50 }, (_, index) => ({ ...entry, id: 90 - index }));
+    },
+    do: async (app) => {
+      await app.user.click(await button("Show older"));
+      expect(app.friday.all("list_audit").at(-1)?.before).toBe(41);
+      await pick(app, /Outcome/, "Declined");
+      await pick(app, /Conversation/, "Exam prep");
+      await waitFor(() =>
+        expect(app.friday.all("list_audit").at(-1)).toMatchObject({
+          outcome: "declined",
+          conversation: CHAT.id,
+        }),
+      );
+    },
+  },
+  ViewSettings: {
+    at: "/settings",
+    do: () => screen.findByText("/scratch/friday.toml"),
+  },
+  EditSettings: {
+    at: "/settings",
+    do: async (app) => {
+      await pick(app, /Provider/, "ollama");
+      const model = await field("Model");
+      await app.user.clear(model);
+      await app.user.type(model, "llama");
+      await app.user.type(await field("What it calls you"), "boss");
+      await app.user.type(await field("Persona"), "Dry humor");
+      await app.user.type(await field(/Assistant.s name/), "!");
+      const form = screen.getByRole("region", { name: "Assistant" });
+      await app.user.click(within(form).getByRole("button", { name: "Save" }));
+      expect(app.friday.all("update_settings")).toEqual([
+        {
+          type: "update_settings",
+          default_provider: "ollama",
+          models: { ollama: "llama" },
+          assistant_name: "Friday!",
+          user_name: "boss",
+          persona: "Dry humor",
+        },
+      ]);
+    },
+  },
+  InitConfig: {
+    at: "/settings",
+    given: (friday) => {
+      friday.settings = { ...friday.settings, exists: false };
+    },
+    do: async ({ user }) => user.click(await button("Create friday.toml")),
+  },
+  SaveKey: {
+    at: "/settings",
+    do: async ({ user, friday }) => {
+      const key = await screen.findByLabelText<HTMLInputElement>("Key for gemini");
+      expect(key.type).toBe("password");
+      await user.type(key, "not-a-key{Enter}");
+      await screen.findByText("Saved in the keychain.");
+      expect(friday.hosted).toEqual(["save gemini (9 characters)"]);
+      expect(key.value).toBe("");
+    },
+  },
+  RemoveKey: {
+    at: "/settings",
+    do: async ({ user, friday }) => {
+      await user.click(await button("Remove the key for gemini"));
+      await screen.findByText("Removed.");
+      expect(friday.hosted).toEqual(["remove gemini"]);
+    },
+  },
+  Status: {
+    at: "/work",
+    do: async () => {
+      const status = await screen.findByRole("status", { name: "Friday’s status" });
+      expect(status.textContent).toMatch(/Ready.*gemini-x/);
+    },
+  },
+  StartDaemon: {
+    at: "/work",
+    given: (friday) => {
+      friday.running = false;
+    },
+    do: async ({ user, friday }) => {
+      await user.click(await button("Start Friday"));
+      expect(friday.hosted).toEqual(["start"]);
+      // It connects by itself.
+      await screen.findByRole("heading", { name: "Work board" }, { timeout: 4000 });
+    },
+  },
+  Watch: {
+    at: "/work",
+    do: async ({ friday }) => {
+      await button("Read chapter 7");
+      friday.tasks = [{ ...TASK, title: "Read chapter 8" }];
+      await friday.event({
+        kind: "work_updated",
+        item: "task",
+        id: TASK.id,
+        title: "Read chapter 8",
+        status: "todo",
+      });
+      await button("Read chapter 8");
+    },
+  },
+};
+
+test.each(Object.entries(WAYS))("%s", async (id, way) => {
+  const friday = new FakeFriday();
+  way.given?.(friday);
+  await way.do(start(friday, way.at));
+  const kinds = new Set(friday.sent.map((message) => message.type));
+  for (const message of CAPABILITIES[id as keyof typeof CAPABILITIES]) {
+    expect(kinds, `${id} should send ${message}`).toContain(message);
+  }
+});

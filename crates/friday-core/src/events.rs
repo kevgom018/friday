@@ -1,0 +1,42 @@
+//! Turns what happens inside Friday into protocol events. This is the only place that knows
+//! both vocabularies.
+
+use friday_application::ports::EventPublisher;
+use friday_domain::events::DomainEvent;
+use friday_protocol::{Event, WorkItem};
+use tokio::sync::broadcast;
+
+use crate::convert::summary;
+
+/// Sends events to every subscriber.
+pub struct Broadcast(pub broadcast::Sender<Event>);
+
+impl EventPublisher for Broadcast {
+    fn publish(&self, event: DomainEvent) {
+        let event = match event {
+            DomainEvent::ConversationStarted(conversation)
+            | DomainEvent::ConversationRenamed(conversation)
+            | DomainEvent::ConversationArchived(conversation)
+            | DomainEvent::ConversationUnarchived(conversation)
+            | DomainEvent::TurnRecorded(conversation) => Event::ConversationUpdated {
+                conversation: summary(&conversation),
+            },
+            DomainEvent::GoalSaved(goal) => Event::WorkUpdated {
+                item: WorkItem::Goal,
+                id: goal.id.to_string(),
+                title: goal.title.to_string(),
+                status: goal.status.to_string(),
+            },
+            DomainEvent::TaskSaved(task) => Event::WorkUpdated {
+                item: WorkItem::Task,
+                id: task.id.to_string(),
+                title: task.title.to_string(),
+                status: task.status.to_string(),
+            },
+            DomainEvent::EventSaved(_) | DomainEvent::RoutineSaved(_) => Event::ScheduleUpdated,
+            DomainEvent::SettingsChanged => Event::SettingsUpdated,
+        };
+        // An error only means nobody is subscribed.
+        let _ = self.0.send(event);
+    }
+}

@@ -1,0 +1,16 @@
+[package]
+name = "friday-domain"
+description = "Friday's domain model: the rules, with no I/O"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+# Data and value types only. Nothing here may do I/O: no database, network, files,
+# keychain, clock or protocol crates (docs/decisions/0016-domain-driven-design.md).
+[dependencies]
+anyhow.workspace = true
+async-trait.workspace = true
+chrono.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+uuid.workspace = true

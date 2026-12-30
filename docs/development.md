@@ -12,8 +12,17 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all
 ```
 
-CI runs `cargo fmt --all --check`, clippy with `-D warnings` and the tests on macOS and
-Linux; all three must pass. Run them before every commit.
+And for the app's interface, in `apps/desktop` (Node.js 22 or later):
+
+```sh
+npm install        # once, and after package.json changes; stays inside this folder
+npm run check      # lint, typecheck and tests
+npm run format     # fix formatting
+```
+
+CI runs all of these on macOS and Linux, and they must pass. Run them before every commit.
+On Linux, building the workspace needs the packages listed in
+[operations.md](operations.md#install).
 
 Run without installing:
 
@@ -21,31 +30,37 @@ Run without installing:
 cargo run -p fridayd                 # the daemon, in one terminal
 cargo run -p friday-cli              # the CLI, in another
 cargo run -p friday-cli -- --help
+cd apps/desktop && npm run app       # the app; the interface reloads as you edit it
 ```
 
 To keep a development instance away from your real data, set `FRIDAY_DATA_DIR` and
 `FRIDAY_CONFIG` ([operations.md](operations.md#a-test-instance)). To exercise the agent
-end to end without a real model, point a provider at a small fake OpenAI-compatible
-server that returns canned `chat/completions` responses.
+end to end without a real model, use `friday-testkit`: it starts a scratch `fridayd` with a
+fake OpenAI-compatible server that returns scripted replies.
 
 ## Repository layout
 
 ```text
 crates/
-  friday-core/            the brain (library)
-    src/agent.rs          agent loop, Session, TurnIo, system prompt
-    src/config.rs         friday.toml
-    src/ipc.rs            daemon protocol types
-    src/llm/              Provider trait, message types, adapters
-    src/store/            SQLite store; migrations/ holds the schema
-    src/tools/            Tool trait, registry, built-in and work tools
+  friday-domain/          the model and its rules
+  friday-application/     use cases, the agent loop, ports
+  friday-infrastructure/  SQLite (with migrations/), model APIs, keychain, friday.toml
+  friday-protocol/        messages between fridayd and its clients
+  friday-core/            puts Friday together, answers messages
   fridayd/                the daemon (binary)
   friday-cli/             the `friday` command (binary)
+  friday-testkit/         scratch daemons and a fake model, for tests
+apps/desktop/
+  src/                    the app's interface: screens/, state/, ui/, styles.css
+  src/protocol.ts         generated from friday-protocol; don't edit
+  src-tauri/              its Rust side
 docs/                     this documentation
 packaging/                launchd and systemd service templates
 scripts/install.sh        build, install, (re)start
 friday.example.toml       annotated config template (embedded by `friday config init`)
 ```
+
+What goes where: [architecture.md](architecture.md#crates-and-layers).
 
 ## Conventions
 
@@ -58,9 +73,16 @@ friday.example.toml       annotated config template (embedded by `friday config 
 - **Logging**: `tracing` macros. `info` for lifecycle events, `debug` for detail, `warn`
   for problems that don't stop the work. Never log keys or message content at `info`.
 - **Comments**: explain *why*, not what. Each module starts with a `//!` summary.
-- **Tests**: next to the code (`#[cfg(test)] mod tests`). Store tests use
-  `Store::open_in_memory()`; agent tests use the `ScriptedProvider` in `agent.rs`. A bug
-  fix comes with a test that fails without it.
+- **Layers**: rules in `friday-domain`, use cases in `friday-application`, the outside
+  world in `friday-infrastructure` ([ADR 0016](decisions/0016-domain-driven-design.md)).
+- **Tests**: next to the code (`#[cfg(test)] mod tests`). Use cases are tested in memory
+  (`friday-application/src/testing.rs`), SQL against `Database::open_in_memory()`, and the
+  real programs in `fridayd/tests` and `friday-cli/tests`. A bug fix comes with a test
+  that fails without it.
+- **TypeScript**: names say what things are and comments say why, as in Rust. Screens use
+  `useRead` and `useChange`, never Tauri directly, and show the daemon's error messages
+  instead of checking rules themselves. Colors come from the variables in `styles.css`, and a
+  color never carries meaning alone. Tests find things by the names a person would see or hear.
 - **Dependencies**: add them to `[workspace.dependencies]` in the root `Cargo.toml` and
   reference them with `.workspace = true`. Record new ones in
   [technology.md](technology.md).
@@ -73,16 +95,17 @@ friday.example.toml       annotated config template (embedded by `friday config 
 
 ### Add a tool
 
-1. Implement `Tool` (`crates/friday-core/src/tools/mod.rs`): `spec()` with a clear
-   description and a JSON Schema, and `call()`. Put it in `tools/builtin.rs`, or a new
-   module for a new area.
+1. Implement `Tool` (`friday-application/src/ports.rs`): `spec()` with a clear
+   description and a JSON Schema, and `call()`. A tool over Friday's records goes in
+   `friday-core/src/tools.rs` and calls a use case; one that reaches outside goes in
+   `friday-infrastructure/src/tools/`.
 2. If it acts outside Friday's own records (sends, deletes, books, pays, writes
    elsewhere), return `true` from `needs_confirmation()`
    ([ADR 0006](decisions/0006-confirm-external-side-effects.md)).
 3. Keep the schema simple so every provider accepts it: `type`, `properties`,
    `required`, `description`, `enum`, `items`. Avoid union types (`["string", "null"]`)
    and `oneOf`.
-4. Register it in `ToolRegistry` (`with_builtins` or `with_work_tools`).
+4. Register it (`register_record_tools` or `register_builtins`).
 5. Test `call()` directly, including bad input. Add it to [features.md](features.md).
 
 The registry is sorted by name so the tool list is identical on every request, which
@@ -93,28 +116,45 @@ keeps prompt caching effective.
 Most servers speak the OpenAI chat-completions API: add a `[providers.NAME]` entry with
 `kind = "openai_compatible"`; no code needed. For a different API:
 
-1. Add a variant to `ProviderConfig` (`config.rs`) and an adapter module under
-   `llm/` implementing `Provider`.
+1. Add a variant to `ProviderSettings` (`friday-domain/src/settings.rs`) and an adapter
+   under `friday-infrastructure/src/llm/` implementing `Provider`.
 2. Convert the neutral `Message` and `ToolSpec` types to the wire format and back.
    Keep provider-specific blocks the API needs back as `ContentBlock::Opaque`, and drop
    other providers' opaque blocks ([ADR 0003](decisions/0003-provider-abstraction.md)).
-3. Map stop reasons to `StopReason`, especially tool use, max tokens and refusals.
-4. Wire it into `build_provider` (`llm/mod.rs`); test the conversions without network.
-5. Document it in [configuration.md](configuration.md) and `friday.example.toml`.
+3. If the API can stream, implement `chat_streaming` too; if not, leave the default, which
+   sends the whole reply.
+4. Map stop reasons to `StopReason`, especially tool use, max tokens and refusals.
+5. Wire it into `build_provider` (`llm/mod.rs`); test the conversions without network.
+6. Document it in [configuration.md](configuration.md) and `friday.example.toml`.
 
 ### Change the database schema
 
-1. Add `crates/friday-core/src/store/migrations/NNNN_description.sql` and append it to
-   `MIGRATIONS` in `store/mod.rs`. Never edit a shipped migration.
-2. Update the store code and its tests; `migrations_apply_once` covers the mechanics.
+1. Add `NNNN_description.sql` to `crates/friday-infrastructure/src/sqlite/migrations/` and
+   append it to `MIGRATIONS` in `sqlite/mod.rs`. Never edit a shipped migration.
+2. Update the repositories and their tests; `migrations_apply_once` covers the mechanics.
 3. Update [data-model.md](data-model.md), including its version table.
 
 ### Change the daemon protocol
 
-1. Edit `crates/friday-core/src/ipc.rs`, then the server (`crates/fridayd`) and the CLI.
+1. Edit `crates/friday-protocol`, then `crates/friday-core` (`requests.rs`, `convert.rs`)
+   and the clients.
 2. Prefer compatible changes (new optional fields, new messages). For incompatible ones,
    bump `PROTOCOL_VERSION`.
 3. Update [ipc-protocol.md](ipc-protocol.md) and add a round-trip test for new shapes.
+4. Write the generated files again: `FRIDAY_GENERATE=1 cargo test -p friday-protocol generated`.
+
+### Add something the user can do
+
+Every capability ships in both clients at once
+([ADR 0017](decisions/0017-cli-and-app-parity.md)). The compiler and the tests lead the way:
+
+1. Add it to `crates/friday-protocol/src/capabilities.rs`, with its messages, an example
+   command and its place in the app. A new message doesn't compile without this.
+2. Write the generated files again (above). That updates the table in
+   [features.md](features.md), and the app stops passing its typecheck.
+3. Add the command to `friday-cli` until `cargo test -p friday-cli --test parity` passes.
+4. Add it to a screen, and to `WAYS` in `apps/desktop/src/parity.test.tsx`, which does it the
+   way a user would. `npm run check` passes when it sends its messages.
 
 ## Commits and branches
 

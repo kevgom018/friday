@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Friday
+Comment=Your personal AI assistant
+Exec=@APP@
+Icon=dev.friday.desktop
+Categories=Office;Utility;
+Terminal=false
