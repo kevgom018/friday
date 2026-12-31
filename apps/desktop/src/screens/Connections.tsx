@@ -4,6 +4,7 @@ import type { Integration, IntegrationState } from "../protocol";
 import { useChange, useFriday, useRead } from "../state/friday";
 import type { Request } from "../transport";
 import { Action, Badge, Field, Problem, Sheet } from "../ui/parts";
+import { OldEventsLine } from "./OldEvents";
 
 /** The user's accounts and the other services Friday can use, and how each is doing. */
 export function Connections() {
@@ -53,10 +54,11 @@ function PlanCopy() {
       </header>
       <p className="hint">
         Writes the blocks you approve to a calendar called Friday, which you make in Google Calendar. She
-        writes nowhere else, and follows what you move or delete there. To see that at once, open the Schedule
-        or refresh Google.
+        writes nowhere else, deletes the event of a block that goes out of the plan, and follows what you move
+        or delete there. To see that at once, open the Schedule or refresh Google.
       </p>
       <Problem>{error ?? calendar?.problem}</Problem>
+      {calendar && <OldEventsLine calendar={calendar} />}
       <footer>
         {calendar ? (
           <>
@@ -96,7 +98,7 @@ function PlanCopy() {
           title="Google"
           onClose={() => setSigningIn(false)}
           then={{ type: "set_plan_calendar", on: true }}
-          warning="Google says that Friday can change events in all your calendars, because it has nothing narrower. She only writes to the one called Friday, and can’t delete anything."
+          warning="Google says that Friday can change events in all your calendars, because it has nothing narrower. She only writes to the one called Friday, and only deletes events she made."
         />
       )}
     </li>

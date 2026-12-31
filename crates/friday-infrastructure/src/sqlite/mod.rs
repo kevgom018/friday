@@ -37,6 +37,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0011_plan_review.sql"),
     include_str!("migrations/0012_milestones_and_material.sql"),
     include_str!("migrations/0013_task_places.sql"),
+    include_str!("migrations/0014_leftovers.sql"),
 ];
 
 pub struct Database {
@@ -155,6 +156,29 @@ mod tests {
         // Running them again is a no-op.
         migrate(&mut database.db()).unwrap();
         assert_eq!(database.schema_version().unwrap(), MIGRATIONS.len());
+    }
+
+    #[test]
+    fn events_from_before_friday_could_delete_count_as_hers() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        for sql in &MIGRATIONS[..13] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 13).unwrap();
+        conn.pragma_update(None, "foreign_keys", false).unwrap();
+        conn.execute_batch(
+            "INSERT INTO block_copies (block_id, entry_id, status, starts_at, ends_at, tried_at)
+             VALUES ('a', 'event1', 'retired', '', '', ''), ('b', NULL, 'planned', '', '', '');",
+        )
+        .unwrap();
+        migrate(&mut conn).unwrap();
+        let ours = |block: &str| -> (bool, Option<String>) {
+            let sql = "SELECT ours, removal FROM block_copies WHERE block_id = ?1";
+            conn.query_row(sql, [block], |row| Ok((row.get(0)?, row.get(1)?)))
+                .unwrap()
+        };
+        assert_eq!(ours("a"), (true, None));
+        assert_eq!(ours("b"), (false, None));
     }
 
     #[test]

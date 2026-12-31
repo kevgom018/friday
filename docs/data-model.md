@@ -130,6 +130,8 @@ erDiagram
         text ends_at "UTC"
         text writing "JSON"
         text tried_at
+        int ours "0 or 1"
+        text removal
     }
     audit_log {
         int id PK
@@ -253,7 +255,12 @@ The plan's copy in Google Calendar ([ADR 0033](decisions/0033-the-plan-in-google
 has a row only while that's on. In `block_copies`, `entry_id` is the event's id; it's empty from the moment
 Friday begins to create the event until Google confirms it. `starts_at` and `ends_at` say when the event is,
 as far as Friday knows: another time there means that the user moved it. `status` is `planned`, `retired` (the
-event says that it isn't planned any more) or `deleted` (by the user).
+event says that it isn't planned any more) or `deleted` (by the user, or by Friday once it was retired).
+
+`ours` is 1 if Friday made the event, and not only found it: she never deletes others. `removal` says why a retired one
+is still there: `asks` (Google has a question for the user), `kept` (they said no, or changed the event) or `refused`
+(by Google). It's empty until Friday has tried ([ADR 0038](decisions/0038-friday-deletes-her-own-events.md)). Google's
+questions are never saved.
 
 ### plan_review and plan_known
 
@@ -320,6 +327,7 @@ in-process CLI can use the database at the same time.
 | 11 | `0011_plan_review.sql` | `plan_review` and `plan_known`. |
 | 12 | `0012_milestones_and_material.sql` | `goals.parent_id` and `tasks.material`. |
 | 13 | `0013_task_places.sql` | `tasks.place`. |
+| 14 | `0014_leftovers.sql` | `block_copies.ours` and `block_copies.removal`. |
 
 ## Planned
 

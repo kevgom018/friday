@@ -16,8 +16,8 @@ mod scheduler;
 mod suggest;
 
 pub use copy::{
-    BlockCopy, CalendarCopy, CopyStatus, Entry, Seen, Watch, Write, WriteKind, copied_block, copy_note,
-    is_retired_title, retired_title,
+    BlockCopy, CalendarCopy, CopyStatus, Entry, Leftover, QuestionId, Removal, Seen, Watch, Write, WriteKind,
+    copied_block, copy_note, is_retired_title, retired_title,
 };
 pub use draft::{Clash, Draft, Situation, Todo};
 pub use free_time::{Commitments, FreeDay, free_days};

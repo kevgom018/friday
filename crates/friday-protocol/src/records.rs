@@ -356,6 +356,64 @@ pub struct PlanCalendar {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub synced_at: Option<String>,
+    /// How many events of blocks that aren't planned any more Friday couldn't delete by herself.
+    #[serde(default)]
+    pub leftovers: u32,
+    /// How many of them Google has a question about, which the user hasn't answered.
+    #[serde(default)]
+    pub asking: u32,
+}
+
+/// The event of a block that isn't planned any more, which is still in Google Calendar.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Leftover {
+    /// The id of its block.
+    pub block: String,
+    pub title: String,
+    pub start: String,
+    pub end: String,
+    /// Missing if Friday is about to delete it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub because: Option<LeftoverReason>,
+}
+
+/// Why it's still there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum LeftoverReason {
+    /// Google wants the user's word first.
+    Asks,
+    /// The user said no, or changed the event.
+    Kept,
+    /// Google doesn't let Friday delete it.
+    Refused,
+}
+
+/// What Google wants to know before Friday may go on. Clients show it as it is, with a button for
+/// each option, and never choose.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Question {
+    pub id: String,
+    /// Who asks, such as "Google Calendar".
+    pub product: String,
+    /// What Friday wants to use there.
+    pub tool: String,
+    /// In Markdown.
+    pub message: String,
+    pub title: String,
+    pub options: Vec<QuestionOption>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct QuestionOption {
+    /// What to answer with.
+    pub value: String,
+    pub label: String,
 }
 
 /// Friday looks at the plan every night, and when something arrives or is missed.

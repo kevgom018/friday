@@ -171,7 +171,47 @@ problem?: string,
 /**
  * When it last had everything that's planned.
  */
-synced_at?: string, };
+synced_at?: string, 
+/**
+ * How many events of blocks that aren't planned any more Friday couldn't delete by herself.
+ */
+leftovers: number, 
+/**
+ * How many of them Google has a question about, which the user hasn't answered.
+ */
+asking: number, };
+
+export type Leftover = { 
+/**
+ * The id of its block.
+ */
+block: string, title: string, start: string, end: string, 
+/**
+ * Missing if Friday is about to delete it.
+ */
+because?: LeftoverReason, };
+
+export type LeftoverReason = "asks" | "kept" | "refused";
+
+export type Question = { id: string, 
+/**
+ * Who asks, such as "Google Calendar".
+ */
+product: string, 
+/**
+ * What Friday wants to use there.
+ */
+tool: string, 
+/**
+ * In Markdown.
+ */
+message: string, title: string, options: Array<QuestionOption>, };
+
+export type QuestionOption = { 
+/**
+ * What to answer with.
+ */
+value: string, label: string, };
 
 export type PlanLimits = { daily_minutes?: number, buffer_hours?: number, };
 
@@ -346,7 +386,12 @@ export type ClientMessage = { "type": "chat", conversation?: string, text: strin
 /**
  * Local `YYYY-MM-DDTHH:MM`, or RFC 3339.
  */
-start?: string, minutes?: number, } | { "type": "approve_plan", plan: string, version: number, } | { "type": "decline_plan", plan: string, version: number, } | { "type": "undo_plan" } | { "type": "set_plan_calendar", on: boolean, } | { "type": "set_block", block: string, status: BlockStatus, } | { "type": "move_block", block: string, start?: string, minutes?: number, } | { "type": "list_audit", limit?: number, before?: number, conversation?: string, outcome?: AuditOutcome, } | { "type": "get_settings" } | { "type": "update_settings" } & SettingsChanges | { "type": "init_config" } | { "type": "reload_credentials" } | { "type": "list_integrations" } | { "type": "connect_integration", name: string, } | { "type": "disconnect_integration", name: string, } | { "type": "refresh_integration", name: string, } | { "type": "subscribe" } | { "type": "status" };
+start?: string, minutes?: number, } | { "type": "approve_plan", plan: string, version: number, } | { "type": "decline_plan", plan: string, version: number, } | { "type": "undo_plan" } | { "type": "set_plan_calendar", on: boolean, } | { "type": "list_leftovers" } | { "type": "delete_leftover", block: string, } | { "type": "answer_leftover", block: string, question: string, 
+/**
+ * The `value` of one of the options. Missing if they closed the question: it can still be
+ * asked again.
+ */
+choice?: string, } | { "type": "set_block", block: string, status: BlockStatus, } | { "type": "move_block", block: string, start?: string, minutes?: number, } | { "type": "list_audit", limit?: number, before?: number, conversation?: string, outcome?: AuditOutcome, } | { "type": "get_settings" } | { "type": "update_settings" } & SettingsChanges | { "type": "init_config" } | { "type": "reload_credentials" } | { "type": "list_integrations" } | { "type": "connect_integration", name: string, } | { "type": "disconnect_integration", name: string, } | { "type": "refresh_integration", name: string, } | { "type": "subscribe" } | { "type": "status" };
 
 export type Event = { "kind": "turn_started", conversation: string, text: string, source: string, } | { "kind": "text_delta", conversation: string, text: string, } | { "kind": "text", conversation: string, text: string, } | { "kind": "tool_started", conversation: string, name: string, input: JsonValue, } | { "kind": "tool_finished", conversation: string, name: string, ok: boolean, } | { "kind": "confirm_requested", approval: Approval, } | { "kind": "approval_resolved", approval: string, conversation: string, approved?: boolean, by?: string, } | { "kind": "turn_finished", conversation: string, ok: boolean, 
 /**
@@ -395,7 +440,15 @@ active_turn?: ActiveTurn, } | { "type": "approvals", items: Array<Approval>, } |
 /**
  * Other times that are free, the closest first.
  */
-free: Array<TimeRange>, } | { "type": "audit", items: Array<AuditEntry>, } | { "type": "settings", settings: Settings, } | { "type": "integrations", items: Array<Integration>, } | { "type": "integration", integration: Integration, 
+free: Array<TimeRange>, } | { "type": "leftovers", items: Array<Leftover>, } | { "type": "leftover", 
+/**
+ * Nothing happened yet: Google wants to know this first.
+ */
+question?: Question, 
+/**
+ * Why it stays.
+ */
+because?: LeftoverReason, } | { "type": "audit", items: Array<AuditEntry>, } | { "type": "settings", settings: Settings, } | { "type": "integrations", items: Array<Integration>, } | { "type": "integration", integration: Integration, 
 /**
  * After refreshing Google: how the plan's calendar there went, if the plan is copied to it.
  */
@@ -434,6 +487,7 @@ export const CAPABILITIES = {
   AnswerPlan: ["approve_plan", "decline_plan"],
   UndoPlan: ["undo_plan"],
   CopyPlan: ["set_plan_calendar"],
+  ClearCalendar: ["list_leftovers", "delete_leftover", "answer_leftover"],
   SetBlock: ["set_block"],
   MoveBlock: ["move_block"],
   ViewAudit: ["list_audit"],

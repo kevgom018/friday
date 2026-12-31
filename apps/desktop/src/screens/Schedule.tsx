@@ -11,6 +11,7 @@ import { useChange, useFriday, useRead } from "../state/friday";
 import { go } from "../state/route";
 import { Action, Badge, Choice, IconAction, Problem, ScreenHeader, Toggle } from "../ui/parts";
 import { useBlockDrag } from "./drag";
+import { OldEventsNotice } from "./OldEvents";
 import { hours, Prepare, Taken, TimeForm, wallClock } from "./Plan";
 import { eventsOn, monday, type Part, place, routinesOn, type Span } from "./week";
 
@@ -57,6 +58,7 @@ export function Schedule() {
         <IconAction icon="next" label="Next week" onPress={() => setStart(addDays(start, 7))} />
       </ScreenHeader>
       <Problem>{error?.message ?? planned.error?.message ?? move.error}</Problem>
+      <OldEventsNotice />
       {move.taken && (
         <div className="padded">
           <Taken taken={move.taken.conflict} onPick={move.pick} />

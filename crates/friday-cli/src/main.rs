@@ -10,6 +10,7 @@ mod chat;
 mod conversations;
 mod daemon;
 mod integrations;
+mod leftovers;
 mod link;
 #[cfg(all(test, unix))]
 mod parity;

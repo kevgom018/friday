@@ -203,6 +203,26 @@ pub async fn answer(friday: &Arc<Friday>, request: ClientMessage) -> Result<Daem
             friday.plan_copy.turn(on).await?;
             plan_reply(friday.plans.view(None, None).await)?
         }
+        ClientMessage::ListLeftovers => DaemonMessage::Leftovers {
+            items: friday
+                .plan_copy
+                .leftovers()
+                .await?
+                .iter()
+                .map(convert::plan::leftover)
+                .collect(),
+        },
+        ClientMessage::DeleteLeftover { block } => {
+            convert::plan::cleared(friday.plan_copy.delete_leftover(&block).await?)
+        }
+        ClientMessage::AnswerLeftover {
+            block,
+            question,
+            choice,
+        } => {
+            let cleared = friday.plan_copy.answer(&block, &question, choice.as_deref()).await?;
+            convert::plan::cleared(cleared)
+        }
         ClientMessage::SetBlock { block, status } => plan_reply(
             friday
                 .plans

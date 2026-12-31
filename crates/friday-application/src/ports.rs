@@ -14,7 +14,7 @@ use friday_domain::events::DomainEvent;
 use friday_domain::integrations::{Account, IntegrationName};
 use friday_domain::messages::{ContentBlock, Message};
 use friday_domain::models::UsedUp;
-use friday_domain::planning::{Seen, Watch, Write};
+use friday_domain::planning::{Leftover, Seen, Watch, Write};
 use friday_domain::schedule::EventImport;
 use friday_domain::settings::IntegrationSettings;
 use friday_domain::web::{Page, SearchQuery, SearchResult, WebAddress};
@@ -259,8 +259,56 @@ pub trait PlanCalendar: Send + Sync {
     /// Makes one change there, and returns the id of the event. An error doesn't mean that
     /// nothing was written: the answer may have been lost.
     async fn write(&self, calendar: &str, write: &Write, title: &str) -> Result<String>;
+    /// Deletes the event of a block that isn't planned any more, after making sure that it's still
+    /// as Friday left it. `reply` is what the user said when Google asked about this same one.
+    async fn delete(&self, calendar: &str, leftover: &Leftover, reply: Option<&Reply>) -> Result<Deletion>;
     /// Forgets how to sign in to it.
     async fn sign_out(&self) -> Result<()>;
+}
+
+/// How deleting an event went.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Deletion {
+    Deleted,
+    /// It wasn't there any more.
+    Gone,
+    /// Nothing happened yet: Google wants to know from the user.
+    Asks(Question),
+    Declined,
+    /// Google doesn't let programs like Friday do it.
+    Refused,
+    /// The user made it their own, so it was left alone.
+    Changed,
+}
+
+/// Something that a service wants to know from the user before it does what Friday asked. It goes to
+/// them word for word. Only a client can bring the answer: no tool and no model gets near it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Question {
+    /// Who asks, such as "Google Calendar".
+    pub product: String,
+    /// What Friday wants to use there.
+    pub tool: String,
+    /// What it's about, in Markdown.
+    pub message: String,
+    pub title: String,
+    pub options: Vec<Choice>,
+    /// What the service needs back to know which question this was.
+    pub state: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Choice {
+    pub value: String,
+    pub label: String,
+}
+
+/// What the user said to a [`Question`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reply {
+    pub state: String,
+    /// `None` if they closed it without choosing.
+    pub choice: Option<String>,
 }
 
 /// A service that searches the web.

@@ -1118,15 +1118,13 @@ async fn an_approved_plan_is_written_to_the_calendar_when_thats_on() {
 
     client.request(json!({"type": "undo_plan"})).await;
     for _ in 0..100 {
-        if daemon.script.agenda().events[0]["availability"] == "AVAILABILITY_FREE" {
+        if daemon.script.agenda().shown().is_empty() {
             break;
         }
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     }
-    assert_eq!(
-        daemon.script.agenda().shown()[0].0,
-        "Not planned any more: Repasar límites"
-    );
+    // Also this one, whose id Friday never heard when she made it.
+    assert!(daemon.script.agenda().shown().is_empty());
 
     let off = client.request(json!({"type": "set_plan_calendar", "on": false})).await;
     assert!(off["plan"].get("calendar").is_none(), "{off}");
@@ -1134,6 +1132,54 @@ async fn an_approved_plan_is_written_to_the_calendar_when_thats_on() {
     for private in ["Repasar", "a-short-token", "not-a-real"] {
         assert!(!log.contains(private), "the log has `{private}`");
     }
+}
+
+/// Google wants the user's word before Friday deletes an event. The question goes to a client as it
+/// is, without what only Google and Friday need, and the answer comes back from there.
+#[tokio::test]
+async fn googles_question_reaches_the_user_and_their_answer_reaches_google() {
+    let daemon = Daemon::start().await;
+    let token = json!({"access_token": "a-short-token", "token_type": "Bearer", "expires_in": 3599});
+    daemon.script.google("/token", token);
+    daemon.script.agenda().deleting = friday_testkit::Deleting::Asks;
+    let mut client = daemon.connect().await;
+    let due = (chrono::Local::now() + chrono::TimeDelta::days(6))
+        .date_naive()
+        .to_string();
+    let task = json!({"type": "save_task", "title": "Repasar límites", "estimate_minutes": 60, "due": due});
+    client.request(task).await;
+    let plan = client.request(json!({"type": "make_plan"})).await["plan"]["proposal"].clone();
+    let approve = json!({"type": "approve_plan", "plan": plan["id"], "version": plan["version"]});
+    client.request(approve).await;
+    client.request(json!({"type": "set_plan_calendar", "on": true})).await;
+    client.request(json!({"type": "undo_plan"})).await;
+    let mut tries = 0;
+    while client.request(json!({"type": "get_plan"})).await["plan"]["calendar"]["asking"] != 1 {
+        tries += 1;
+        assert!(tries < 100);
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+
+    let list = client.request(json!({"type": "list_leftovers"})).await;
+    let item = &list["items"][0];
+    assert_eq!(
+        (&item["title"], &item["because"]),
+        (&json!("Repasar límites"), &json!("asks"))
+    );
+    let delete = json!({"type": "delete_leftover", "block": item["block"]});
+    let asked = client.request(delete).await;
+    let question = &asked["question"];
+    assert_eq!(
+        question["options"][0],
+        json!({"value": "ALLOW_ONCE", "label": "Allow once"})
+    );
+    assert!(!asked.to_string().contains("elicitationId"), "{asked}");
+    let answer = |choice: &str| json!({"type": "answer_leftover", "block": item["block"], "question": question["id"], "choice": choice});
+    let refused = client.request(answer("ALLOW_EVERYTHING")).await;
+    assert_eq!(refused["type"], "error");
+    assert_eq!(client.request(answer("ALLOW_ONCE")).await, json!({"type": "leftover"}));
+    assert!(daemon.script.agenda().shown().is_empty());
+    assert!(!daemon.log().contains("Repasar"));
 }
 
 /// The user moves a block in Google Calendar and asks for it here. What Friday reads there and the

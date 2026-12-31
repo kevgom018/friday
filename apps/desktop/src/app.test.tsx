@@ -12,8 +12,10 @@ import {
   FakeFriday,
   GOAL,
   GOOGLE,
+  LEFTOVER,
   MOODLE,
   OUTLOOK,
+  QUESTION,
   start,
   TASK,
   WEATHER,
@@ -498,15 +500,58 @@ test("coming back to the schedule asks for it again, so Friday looks for changes
 test("refreshing Google shows how each side of it is doing", async () => {
   const friday = new FakeFriday();
   friday.integrations = [{ ...GOOGLE, state: "connected" }];
-  friday.plan = { ...friday.plan, calendar: { synced_at: CHAT.updated_at } };
+  friday.plan = { ...friday.plan, calendar: { synced_at: CHAT.updated_at, leftovers: 0, asking: 0 } };
   const { user } = start(friday, "/settings");
   await user.click(await screen.findByRole("button", { name: "Refresh Google" }));
   expect(friday.all("refresh_integration")).toEqual([{ type: "refresh_integration", name: "google" }]);
-  friday.plan = { ...friday.plan, calendar: { problem: "Sign in to Google again." } };
+  friday.plan = {
+    ...friday.plan,
+    calendar: { problem: "Sign in to Google again.", leftovers: 0, asking: 0 },
+  };
   await friday.event({ kind: "plan_updated" });
   const plan = within(await screen.findByRole("listitem", { name: "Plan in Google Calendar" }));
   await plan.findByText("Sign in to Google again.");
   within(screen.getByRole("listitem", { name: "Google" })).getByText("connected");
+});
+
+test("Google's questions about old events come one after another, in its own words", async () => {
+  const friday = new FakeFriday();
+  const other = { ...LEFTOVER, block: "99999999-bbbb", title: "Essay" };
+  friday.leftovers = [LEFTOVER, other];
+  friday.question = QUESTION;
+  friday.plan = { ...friday.plan, calendar: { leftovers: 2, asking: 2 } };
+  const { user } = start(friday, "/schedule");
+  await user.click(await screen.findByRole("button", { name: "See what Google asks" }));
+  await user.click(await screen.findByRole("button", { name: "Delete all" }));
+
+  const sheet = await screen.findByRole("dialog", { name: "Google Calendar asks" });
+  // Markdown, and not its marks.
+  within(sheet).getByText("Not planned any more: Read chapter 7");
+  within(sheet).getByText("delete_event");
+  await waitFor(() => expect(document.activeElement?.textContent).toBe(QUESTION.title));
+  const allow = within(sheet).getByRole("button", { name: "Allow once" });
+  // A second click that was meant for something else answers nothing.
+  expect(allow.hasAttribute("disabled")).toBe(true);
+  await waitFor(() => expect(allow.hasAttribute("disabled")).toBe(false));
+  friday.question = { ...QUESTION, id: "question-2", message: "**Not planned any more: Essay**" };
+  await user.click(allow);
+
+  await screen.findByText("Not planned any more: Essay");
+  expect(friday.all("answer_leftover")).toEqual([
+    { type: "answer_leftover", block: LEFTOVER.block, question: "question-1", choice: "ALLOW_ONCE" },
+  ]);
+  expect(friday.all("delete_leftover").map((message) => message.block)).toEqual([
+    LEFTOVER.block,
+    other.block,
+  ]);
+  // Closing it isn't an answer.
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(friday.all("answer_leftover")).toHaveLength(2));
+  expect(friday.all("answer_leftover")[1]).toEqual({
+    type: "answer_leftover",
+    block: other.block,
+    question: "question-2",
+  });
 });
 
 test("a refresh of an account shows its new work at once", async () => {

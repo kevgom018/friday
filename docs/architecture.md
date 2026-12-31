@@ -222,6 +222,11 @@ each before and after. The rules are in `planning/copy.rs` (`Plan::observe`, `Pl
 `PlanCalendar`, and `accounts/google/plan.rs` calls Google's MCP server
 ([ADR 0033](decisions/0033-the-plan-in-google-calendar.md)). No tool of the model's leads there.
 
+The event of a block that went out of the plan is marked, and then deleted (`Plan::leftovers`, `CopyService::clear`).
+Google may answer with a question instead. It waits until a client asks for it, and `CopyService::answer`, which
+only the clients' messages reach, passes on what the user picked
+([ADR 0038](decisions/0038-friday-deletes-her-own-events.md)). `accounts/google/tools.rs` speaks Google's protocol.
+
 **Planning again.** `PlanService::keep_reviewing` runs in the daemon and wakes every night, when something arrives
 or the plan changes (`Broadcast` tells it), and when a block turns out to be missed. Timers stand still while a
 computer sleeps, so it compares the clock at least every ten minutes. `review` needs no model: it marks missed

@@ -16,9 +16,11 @@ import type {
   Event,
   Goal,
   Integration,
+  Leftover,
   Milestone,
   Plan,
   Proposal,
+  Question,
   Routine,
   Settings,
   Suggestion,
@@ -47,6 +49,26 @@ export const APPROVAL: Approval = {
   tool: "save_note",
   input: { text: "buy milk" },
   requested_at: AT,
+};
+
+export const LEFTOVER: Leftover = {
+  block: "99999999-aaaa",
+  title: "Read chapter 7",
+  start: "2027-01-11T16:00:00-04:00",
+  end: "2027-01-11T17:00:00-04:00",
+  because: "asks",
+};
+
+export const QUESTION: Question = {
+  id: "question-1",
+  product: "Google Calendar",
+  tool: "delete_event",
+  message: "**Not planned any more: Read chapter 7**  \nMon, Jan 11",
+  title: "Allow Friday to use delete_event?",
+  options: [
+    { value: "ALLOW_ONCE", label: "Allow once" },
+    { value: "DENY_ONCE", label: "Don't allow" },
+  ],
 };
 
 export const GOAL: Goal = {
@@ -203,6 +225,9 @@ export class FakeFriday implements Transport, Host {
     },
   ];
   integrations = [WEATHER];
+  leftovers: Leftover[] = [];
+  /** Google asks it about everything that's deleted. */
+  question: Question | undefined;
   settings: Settings = {
     location: "/scratch/friday.toml",
     exists: true,
@@ -295,6 +320,15 @@ export class FakeFriday implements Transport, Host {
       case "set_plan_calendar":
       case "set_block":
         return { type: "plan", plan: this.plan };
+      case "list_leftovers":
+        return { type: "leftovers", items: this.leftovers };
+      case "delete_leftover":
+        return { type: "leftover", ...(this.question && { question: this.question, because: "asks" }) };
+      case "answer_leftover":
+        if (message.choice === "ALLOW_ONCE") {
+          this.leftovers = this.leftovers.filter((leftover) => leftover.block !== message.block);
+        }
+        return { type: "leftover" };
       case "list_audit":
         return { type: "audit", items: this.audit };
       case "get_settings":

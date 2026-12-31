@@ -124,7 +124,8 @@ Optional, and apart from reading your calendar ([why](decisions/0033-the-plan-in
 3. Copy the **Client ID** and the **Client secret**.
 4. Run `friday plan calendar on`, or Settings → Connections → Plan in Google Calendar → **Turn on**. Give the
    ID and the secret, and allow what the page asks for. It says that Friday can change events in all your
-   calendars, because Google has nothing narrower; she only writes to the one called Friday.
+   calendars, because Google has nothing narrower; she only writes to the one called Friday, and only deletes
+   events that she made.
 
 The Google Calendar API, which reading uses, has to be on in that project too. If the MCP API isn't on, [enable it](https://console.cloud.google.com/flows/enableapi?apiid=calendarmcp.googleapis.com)
 for that project. `friday plan calendar on --saved` tries again without signing in, and `friday plan calendar
@@ -202,9 +203,10 @@ The app uses the same variables, and may run next to your usual one:
 | "your Google Cloud project doesn't have the Gmail API and the Google Calendar API turned on" | Step 4 of [Connect Google](#connect-google). It can take a few minutes to work. |
 | Google's page says `client_user_mismatch` | Personal mode only works with the Google account that created the project. Choose that one in the browser. |
 | "there's no calendar called "Friday"" | Friday writes only to a calendar that you made and own, with that name. See [The plan in Google Calendar](#the-plan-in-google-calendar). |
-| "Google doesn't let Friday write to your calendar" | The Google Calendar MCP API isn't on in the project of the client that writes, or you left a box unticked. Turn it on, or sign in again. |
-| "Google wants you to confirm this change yourself" | Friday never confirms for you. Make that change in Google Calendar, or turn the copy off. |
-| Events say "Not planned any more" | Their blocks were taken out of the plan. Friday can't delete events, so delete them when you like. |
+| "Google Calendar doesn't let Friday in" | The Google Calendar MCP API isn't on in the project of the client that writes, or you left a box unticked. Turn it on, or sign in again. |
+| "Google Calendar wants you to confirm this yourself" | Friday never confirms for you. Make that change in Google Calendar, or turn the copy off. |
+| Events say "Not planned any more" | Their blocks were taken out of the plan, and Friday couldn't delete them by herself. Settings → Connections → Old events, or `friday plan calendar clean-up`, says why and tries again. One that isn't listed there may be a copy that you made, so delete it in Google Calendar. |
+| Google asks whether to allow Friday to use `delete_event` | That's Google making sure that you agree. Friday never answers for you. **Allow once** deletes that one event; **Don't allow** keeps it. |
 | A Google calendar is missing | Tick it in Google Calendar, then refresh. Those that only show "busy" aren't read. |
 | Microsoft says "Need admin approval" | Your university has to approve Friday, and usually won't for a personal program. Use [a calendar link](#connect-outlook). |
 | "your calendar isn't published at that link any more" | Someone unpublished it, or the university turned publishing off. Publish it again and give Friday the new link. |

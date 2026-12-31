@@ -46,6 +46,7 @@ each thing is done in the app, to see that it sends these messages.
 | Approve or decline a proposed plan | `friday plan approve ab12-1`<br>`friday plan decline ab12-1` | Work board → Plan → Approve, Decline | `approve_plan`, `decline_plan` |
 | Take back the last plan you approved | `friday plan undo` | Work board → Plan → Undo last plan | `undo_plan` |
 | Have what you approve written to a calendar of your own in Google Calendar, or stop that | `friday plan calendar on --saved`<br>`friday plan calendar off` | Settings → Connections → Plan in Google Calendar | `set_plan_calendar` |
+| Delete the events in Google Calendar of blocks that aren't planned any more, and answer Google if it asks | `friday plan calendar clean-up` | Settings → Connections → Plan in Google Calendar → Old events | `list_leftovers`, `delete_leftover`, `answer_leftover` |
 | Say that a planned block is done, skipped or not needed, or take that back | `friday plan block ab12 done`<br>`friday plan block ab12 skipped`<br>`friday plan block ab12 dropped`<br>`friday plan block ab12 planned` | Schedule → a block | `set_block` |
 | Move a planned block | `friday plan move ab12 --start 2027-01-15T16:00 --minutes 60` | Schedule → drag a block or its edge, or a block → Move | `move_block` |
 | See everything Friday did, filtered and page by page | `friday audit`<br>`friday audit --outcome declined --conversation ab12 --before 40 -n 10` | Audit, filters, Show older | `list_audit` |
@@ -109,8 +110,9 @@ board, or run `friday plan make`. Nothing is planned until you approve it.
   `friday plan calendar on`). Friday writes the blocks you approved to a calendar called Friday that you
   make, and nowhere else. Move or delete one there and the plan follows: moments after you open the Schedule or
   run `friday plan`, when you refresh Google (`friday integrations refresh google`), and otherwise within half an
-  hour. She can't delete events: one that
-  isn't planned any more says so. [How to set it up](operations.md#the-plan-in-google-calendar).
+  hour. When a block goes out of the plan, Friday deletes its event, and only events that she made. If Google wants
+  your word for that, its question waits for you on the Schedule and under Approvals, or run
+  `friday plan calendar clean-up`. [How to set it up](operations.md#the-plan-in-google-calendar).
 
 When and how you like to work is in [`[planner]`](configuration.md#planner).
 

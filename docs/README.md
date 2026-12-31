@@ -116,6 +116,7 @@ The words Friday's code, docs and interfaces use, each with one meaning
 | **Suggestion** | A task, or an estimate for one, that Friday proposes together with a plan. It isn't on the board until the user approves. |
 | **Shortage** | Minutes of a task that don't fit before its deadline. |
 | **Buffer** | How long before a deadline work should be done. |
+| **Leftover** | The event in Google Calendar of a block that isn't planned any more. Friday deletes it, and Google may ask the user first. |
 | **Study hours** | When work may be planned. Events, routines and sleep are taken out of them. |
 
 **Integrations**

@@ -51,6 +51,11 @@ async fn pretend_daemon(listener: UnixListener, seen: Seen) {
                         "without_estimate": 0, "proposal": {"id": "ab12-34", "version": 1, "changes": [],
                             "short": [], "ways_out": [], "later": [], "overdue": [], "limits": {},
                             "created_at": ""}}}),
+                    "list_leftovers" => json!({"type": "leftovers", "items": [
+                        {"block": "ab12", "title": "Read", "start": "", "end": "", "because": "asks"}]}),
+                    "delete_leftover" => json!({"type": "leftover", "because": "asks", "question": {"id": "q",
+                        "product": "x", "tool": "x", "message": "x", "title": "x",
+                        "options": [{"value": "ALLOW_ONCE", "label": "Allow once"}]}}),
                     "suggest_milestones" => json!({"type": "milestones",
                         "milestones": [{"title": "Midterm", "target_date": "2027-03-01"}]}),
                     _ => json!({"type": "error", "message": "only pretending"}),

@@ -1643,6 +1643,42 @@ details pre {
   margin-left: auto;
 }
 
+/* Google's questions about old events */
+.notice-line {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+
+.notice-line .action {
+  margin-left: auto;
+}
+
+.old-events li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.question {
+  display: grid;
+  gap: 12px;
+}
+
+.question h3 {
+  outline: none;
+  font-size: 14px;
+}
+
+.question footer {
+  flex-wrap: wrap;
+}
+
 /* Audit and settings ----------------------------------------------------------------- */
 
 .audit {

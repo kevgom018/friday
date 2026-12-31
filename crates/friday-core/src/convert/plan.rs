@@ -1,14 +1,15 @@
 //! The plan, between the wire format and the domain model.
 
 use anyhow::{Result, bail};
-use friday_application::planning::{CalendarState, Conflict, PlanView, ReviewState};
+use friday_application::planning::{CalendarState, Cleared, Conflict, NamedLeftover, PlanView, ReviewState};
+use friday_application::ports::Choice;
 use friday_application::time::to_local;
 use friday_domain::planning as domain;
 use friday_domain::schedule::TimeSpan;
 use friday_domain::work::TaskId;
 use friday_protocol::{
-    Block, BlockStatus, DaemonMessage, Plan, PlanCalendar, PlanChange, PlanLimits, PlanReview, PlannedLater, Proposal,
-    Shortage, Suggestion, TimeRange,
+    Block, BlockStatus, DaemonMessage, Leftover, LeftoverReason, Plan, PlanCalendar, PlanChange, PlanLimits,
+    PlanReview, PlannedLater, Proposal, Question, QuestionOption, Shortage, Suggestion, TimeRange,
 };
 
 pub fn plan(view: &PlanView) -> Plan {
@@ -89,7 +90,49 @@ pub fn calendar(state: &CalendarState) -> PlanCalendar {
     PlanCalendar {
         problem: state.problem.clone(),
         synced_at: state.synced_at.map(|at| at.to_string()),
+        leftovers: state.leftovers as u32,
+        asking: state.asking as u32,
     }
+}
+
+pub fn leftover(named: &NamedLeftover) -> Leftover {
+    let TimeRange { start, end } = range(named.leftover.span);
+    Leftover {
+        block: named.leftover.block.id.to_string(),
+        title: named.title.clone(),
+        start,
+        end,
+        because: named.leftover.removal.map(|removal| match removal {
+            domain::Removal::Asks => LeftoverReason::Asks,
+            domain::Removal::Kept => LeftoverReason::Kept,
+            domain::Removal::Refused => LeftoverReason::Refused,
+        }),
+    }
+}
+
+pub fn cleared(cleared: Cleared) -> DaemonMessage {
+    let (question, because) = match cleared {
+        Cleared::Gone => (None, None),
+        Cleared::Kept => (None, Some(LeftoverReason::Kept)),
+        Cleared::Refused => (None, Some(LeftoverReason::Refused)),
+        Cleared::Asks { question, asked } => {
+            let option = |choice: Choice| QuestionOption {
+                value: choice.value,
+                label: choice.label,
+            };
+            // What Google needs back stays here.
+            let question = Question {
+                id: question.to_string(),
+                product: asked.product,
+                tool: asked.tool,
+                message: asked.message,
+                title: asked.title,
+                options: asked.options.into_iter().map(option).collect(),
+            };
+            (Some(question), Some(LeftoverReason::Asks))
+        }
+    };
+    DaemonMessage::Leftover { question, because }
 }
 
 pub fn review(state: ReviewState) -> PlanReview {

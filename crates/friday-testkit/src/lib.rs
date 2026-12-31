@@ -16,7 +16,7 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::net::{TcpListener, TcpStream, UnixStream};
 
-pub use agenda::{Agenda, FRIDAY};
+pub use agenda::{Agenda, Deleting, FRIDAY};
 
 /// A request's headers, with their names in lower case.
 type Headers = BTreeMap<String, String>;
@@ -160,7 +160,7 @@ impl Script {
 
     fn answer_as_service(&self, head: &str, headers: &Headers, body: &str) -> (String, String) {
         self.service_requests.lock().unwrap().push(format!("{head}\n{body}"));
-        if head.contains(" /google/mcp/v1self ") {
+        if head.contains(" /google/calendarmcp/mcp/v1") {
             return self
                 .agenda()
                 .answer(head, headers, &serde_json::from_str(body).unwrap());

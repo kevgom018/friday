@@ -8,8 +8,8 @@ use std::sync::Arc;
 use chrono::{DateTime, TimeDelta, Utc};
 use common::{NoEvents, Planner, at, error, span};
 use friday_application::imports::ImportService;
-use friday_application::planning::CopyService;
-use friday_application::ports::{AccountItems, FoundItems};
+use friday_application::planning::{Cleared, CopyService};
+use friday_application::ports::{AccountItems, FoundItems, Question};
 use friday_domain::Title;
 use friday_domain::planning::{BlockEdit, BlockStatus};
 use friday_domain::schedule::{Availability, EventImport, ImportedEvent, TimeSpan};
@@ -18,7 +18,7 @@ use friday_infrastructure::accounts::Accounts;
 use friday_infrastructure::accounts::google::GooglePlan;
 use friday_infrastructure::secrets::MemorySecrets;
 use friday_infrastructure::settings::TomlSettings;
-use friday_testkit::{FRIDAY, Script, fake_services};
+use friday_testkit::{Deleting, FRIDAY, Script, fake_services};
 use serde_json::{Value, json};
 
 struct World {
@@ -242,18 +242,283 @@ async fn looking_at_the_plan_looks_at_the_calendar_too_but_not_all_the_time() {
     running.abort();
 }
 
+/// Which events are there, by title.
+fn titles(world: &World) -> Vec<String> {
+    let mut titles: Vec<_> = world.google.agenda().shown().into_iter().map(|it| it.0).collect();
+    titles.sort();
+    titles
+}
+
+const MARKED: [&str; 2] = ["Not planned any more: Read", "Not planned any more: Write"];
+
+impl World {
+    /// The plan is taken back while Google does this with what Friday wants to delete.
+    async fn undone(deleting: Deleting) -> Self {
+        let world = Self::planned().await;
+        world.copy.turn(true).await.unwrap();
+        world.google.agenda().deleting = deleting;
+        world.planner.plans.undo().await.unwrap();
+        world.copy.sync().await.unwrap();
+        world
+    }
+
+    fn deletions(&self) -> usize {
+        let requests = self.google.google_requests();
+        let is_deletion = |request: &&String| request.contains("/mcp/v1 ");
+        requests.iter().filter(is_deletion).count()
+    }
+
+    async fn state(&self) -> (usize, usize) {
+        let calendar = self.planner.view().await.calendar.unwrap();
+        assert_eq!(calendar.problem, None);
+        (calendar.leftovers, calendar.asking)
+    }
+
+    /// The user wants this one gone, and Google asks.
+    async fn asked(&self, block: &str) -> (String, Question) {
+        match self.copy.delete_leftover(block).await.unwrap() {
+            Cleared::Asks { question, asked } => (question.to_string(), asked),
+            _ => panic!("Google should ask"),
+        }
+    }
+}
+
 #[tokio::test]
-async fn undoing_a_plan_marks_what_was_written() {
+async fn undoing_a_plan_deletes_what_was_written_and_planning_again_writes_it_again() {
+    let world = World::undone(Deleting::Works).await;
+    assert!(titles(&world).is_empty());
+    assert_eq!(world.state().await, (0, 0));
+    // Each was marked first, so that nothing that's half done looks planned.
+    let events = world.google.agenda().events.clone();
+    assert!(events.iter().all(|event| event["availability"] == "AVAILABILITY_FREE"));
+    // The audit log has when it was, and not what it was about.
+    use friday_domain::audit::{AuditLog, AuditQuery};
+    let query = AuditQuery {
+        limit: 50,
+        ..Default::default()
+    };
+    let audit = AuditLog::list(&*world.planner.database, &query).await.unwrap();
+    let deleted: Vec<_> = audit
+        .iter()
+        .filter(|entry| entry.record.tool == "delete_from_calendar")
+        .collect();
+    assert_eq!(deleted.len(), 2);
+    assert!(deleted[0].record.detail().unwrap().contains("(60 min)"));
+    assert!(!format!("{audit:?}").contains("Write"));
+
+    world.copy.sync().await.unwrap();
+    assert_eq!(world.deletions(), 2, "once each");
+    let proposed = world.planner.make().await;
+    world.planner.approve(&proposed).await.unwrap();
+    world.copy.sync().await.unwrap();
+    assert_eq!(titles(&world), ["Read", "Write"]);
+    assert_eq!(world.planner.view().await.in_calendar.len(), 2);
+}
+
+#[tokio::test]
+async fn skipping_a_block_and_taking_that_back_leaves_one_event() {
     let world = World::planned().await;
     world.copy.turn(true).await.unwrap();
-    world.planner.plans.undo().await.unwrap();
+    let block = world.planner.view().await.blocks[0].id.to_string();
+    let edit = |edit| world.planner.plans.edit_block(&block, edit);
+    edit(BlockEdit::Skip).await.unwrap();
     world.copy.sync().await.unwrap();
-    let agenda = world.google.agenda();
-    assert_eq!(agenda.events.len(), 2);
-    for event in &agenda.events {
-        assert!(event["summary"].as_str().unwrap().starts_with("Not planned any more: "));
-        assert_eq!(event["availability"], "AVAILABILITY_FREE");
+    assert_eq!(titles(&world).len(), 1);
+    edit(BlockEdit::Restore).await.unwrap();
+    world.copy.sync().await.unwrap();
+    assert_eq!(titles(&world), ["Read", "Write"]);
+}
+
+#[tokio::test]
+async fn when_google_asks_the_question_waits_for_the_user() {
+    let world = World::undone(Deleting::Asks).await;
+    assert_eq!(titles(&world), MARKED);
+    assert_eq!(world.state().await, (2, 2));
+    assert_eq!(world.deletions(), 1, "one question shows that Google asks");
+    world.later(60);
+    world.copy.sync().await.unwrap();
+    assert_eq!(world.deletions(), 1, "and it isn't asked over and over");
+
+    let waiting = world.copy.leftovers().await.unwrap();
+    let block = |index: usize| waiting[index].leftover.block.id.to_string();
+    let (first, second) = (block(0), block(1));
+    // Google's own words and options, whatever they are.
+    let (question, asked) = world.asked(&first).await;
+    assert_eq!(
+        (asked.product.as_str(), asked.tool.as_str()),
+        ("Google Calendar", "delete_event")
+    );
+    assert!(asked.message.contains(&waiting[0].title));
+    assert_eq!(asked.title, "Allow Friday to use delete_event?");
+    let options: Vec<_> = asked
+        .options
+        .iter()
+        .map(|it| (it.value.as_str(), it.label.as_str()))
+        .collect();
+    assert_eq!(options, [("ALLOW_ONCE", "Allow once"), ("DENY_ONCE", "Don't allow")]);
+
+    // An answer that Google didn't offer, or to another question, goes nowhere.
+    let before = world.deletions();
+    assert!(
+        world
+            .copy
+            .answer(&first, &question, Some("ALLOW_TOOL_ALWAYS"))
+            .await
+            .is_err()
+    );
+    assert!(world.copy.answer(&second, &question, Some("ALLOW_ONCE")).await.is_err());
+    let (newer, _) = world.asked(&first).await;
+    assert!(world.copy.answer(&first, &question, Some("ALLOW_ONCE")).await.is_err());
+    assert_eq!(world.deletions(), before + 1);
+
+    let answer = world.copy.answer(&first, &newer, Some("ALLOW_ONCE")).await.unwrap();
+    assert!(matches!(answer, Cleared::Gone));
+    assert_eq!(world.state().await, (1, 1));
+    // It was good for one time.
+    assert!(world.copy.answer(&first, &newer, Some("ALLOW_ONCE")).await.is_err());
+
+    // Closing it leaves the question open.
+    let (question, _) = world.asked(&second).await;
+    world.copy.answer(&second, &question, None).await.unwrap();
+    assert_eq!(world.state().await, (1, 1));
+    assert_eq!(titles(&world).len(), 1);
+
+    // Saying no is an answer, and it can still be cleaned up later.
+    let (question, _) = world.asked(&second).await;
+    let answer = world.copy.answer(&second, &question, Some("DENY_ONCE")).await.unwrap();
+    assert!(matches!(answer, Cleared::Kept));
+    assert_eq!(world.state().await, (1, 0));
+    world.copy.sync().await.unwrap();
+    assert_eq!(titles(&world).len(), 1);
+    let (question, _) = world.asked(&second).await;
+    world.copy.answer(&second, &question, Some("ALLOW_ONCE")).await.unwrap();
+    assert_eq!(world.state().await, (0, 0));
+    assert!(titles(&world).is_empty());
+}
+
+#[tokio::test]
+async fn an_answer_that_comes_after_a_change_deletes_nothing() {
+    let world = World::planned().await;
+    world.copy.turn(true).await.unwrap();
+    world.google.agenda().deleting = Deleting::Asks;
+    let edit = async |block: &str, edit| {
+        world.planner.plans.edit_block(block, edit).await.unwrap();
+        world.copy.sync().await.unwrap();
+    };
+    for block in world.planner.view().await.blocks {
+        edit(&block.id.to_string(), BlockEdit::Skip).await;
     }
+    let waiting = world.copy.leftovers().await.unwrap();
+    let [first, second] = [0, 1].map(|index| waiting[index].leftover.clone());
+    let (theirs, again) = (first.block.id.to_string(), second.block.id.to_string());
+    let (question, _) = world.asked(&theirs).await;
+    let (other, _) = world.asked(&again).await;
+
+    // Meanwhile, the user makes one their own in Google Calendar, and wants the other back here.
+    for event in &mut world.google.agenda().events {
+        if event["id"] == json!(first.entry) {
+            event["summary"] = json!("Dinner");
+        }
+    }
+    edit(&again, BlockEdit::Restore).await;
+    for (block, question) in [(&theirs, question), (&again, other)] {
+        let before = titles(&world);
+        world.copy.answer(block, &question, Some("ALLOW_ONCE")).await.unwrap();
+        assert_eq!(titles(&world), before);
+    }
+    assert_eq!(titles(&world).len(), 2);
+    assert_eq!(world.planner.view().await.in_calendar.len(), 1);
+
+    // Without the calendar, there's nothing to answer about.
+    let (question, _) = {
+        world.google.agenda().events.iter_mut().for_each(|event| {
+            if event["summary"] == "Dinner" {
+                event["summary"] = json!("Not planned any more: Dinner");
+            }
+        });
+        world.asked(&theirs).await
+    };
+    world.copy.turn(false).await.unwrap();
+    assert!(world.copy.answer(&theirs, &question, Some("ALLOW_ONCE")).await.is_err());
+    assert_eq!(titles(&world).len(), 2);
+}
+
+#[tokio::test]
+async fn what_google_doesnt_let_friday_delete_stays_marked() {
+    let world = World::undone(Deleting::Blocked).await;
+    assert_eq!(titles(&world), MARKED);
+    assert_eq!(world.state().await, (2, 0));
+    let tried = world.deletions();
+    world.copy.sync().await.unwrap();
+    assert_eq!(world.deletions(), tried, "she doesn't insist");
+    let block = world.copy.leftovers().await.unwrap()[0].leftover.block.id.to_string();
+    assert!(matches!(
+        world.copy.delete_leftover(&block).await.unwrap(),
+        Cleared::Refused
+    ));
+    // Google changes its mind.
+    world.google.agenda().deleting = Deleting::Works;
+    assert!(matches!(
+        world.copy.delete_leftover(&block).await.unwrap(),
+        Cleared::Gone
+    ));
+    assert_eq!(world.state().await, (1, 0));
+}
+
+#[tokio::test]
+async fn only_events_that_are_still_as_friday_left_them_are_deleted() {
+    let world = World::undone(Deleting::Asks).await;
+    let waiting = world.copy.leftovers().await.unwrap();
+    let change = |field: &str, value: Value| {
+        let mut agenda = world.google.agenda();
+        agenda.deleting = Deleting::Works;
+        let entry = &waiting[0].leftover.entry;
+        let event = agenda
+            .events
+            .iter_mut()
+            .find(|event| event["id"] == json!(entry))
+            .unwrap();
+        std::mem::replace(&mut event[field], value)
+    };
+    let block = waiting[0].leftover.block.id.to_string();
+    let other = friday_domain::planning::copy_note(waiting[1].leftover.block.id);
+    for (field, value) in [
+        ("description", json!("My notes")),
+        ("description", json!(other)),
+        ("summary", json!("Dinner")),
+        ("attendees", json!([{"email": "ana@example.com"}])),
+        ("recurrence", json!(["RRULE:FREQ=DAILY"])),
+    ] {
+        let before = change(field, value.clone());
+        let cleared = world.copy.delete_leftover(&block).await.unwrap();
+        assert!(matches!(cleared, Cleared::Kept), "{field}: {value}");
+        change(field, if before.is_null() { json!([]) } else { before });
+    }
+    assert_eq!(titles(&world), MARKED);
+    // A copy that the user made of it stays, note and all.
+    let mut twin = world.google.agenda().events[0].clone();
+    twin["id"] = json!("theirs");
+    world.google.agenda().events.push(twin);
+    for one in &waiting {
+        let block = one.leftover.block.id.to_string();
+        assert!(matches!(
+            world.copy.delete_leftover(&block).await.unwrap(),
+            Cleared::Gone
+        ));
+    }
+    world.copy.sync().await.unwrap();
+    assert_eq!(titles(&world).len(), 1);
+}
+
+#[tokio::test]
+async fn a_deletion_whose_answer_got_lost_is_found_out() {
+    let world = World::undone(Deleting::Asks).await;
+    // Google deleted them, and Friday never heard.
+    for event in &mut world.google.agenda().events {
+        event["status"] = json!("cancelled");
+    }
+    world.copy.sync().await.unwrap();
+    assert_eq!(world.state().await, (0, 0));
 }
 
 #[tokio::test]
@@ -277,7 +542,7 @@ async fn google_can_refuse_and_friday_never_confirms_for_the_user() {
     world.google.agenda().confirm = true;
     world.copy.turn(true).await.unwrap();
     let problem = world.planner.view().await.calendar.unwrap().problem.unwrap();
-    assert!(problem.contains("confirm this change yourself"), "{problem}");
+    assert!(problem.contains("confirm this yourself"), "{problem}");
     assert!(world.google.agenda().events.is_empty());
 
     world.google.agenda().refuse_sign_in = true;

@@ -5,8 +5,9 @@ use serde_json::Value;
 
 use crate::records::{
     ActiveTurn, Approval, AssistantState, AuditEntry, AuditOutcome, BlockStatus, CalendarEvent, ConversationSummary,
-    Goal, GoalChanges, Integration, KeySource, Milestone, Plan, PlanCalendar, PlanLimits, PlanReview, Routine,
-    Settings, SettingsChanges, Task, TaskChanges, TaskStatus, TimeRange, TranscriptItem, UsedUpModel, WorkItem,
+    Goal, GoalChanges, Integration, KeySource, Leftover, LeftoverReason, Milestone, Plan, PlanCalendar, PlanLimits,
+    PlanReview, Question, Routine, Settings, SettingsChanges, Task, TaskChanges, TaskStatus, TimeRange, TranscriptItem,
+    UsedUpModel, WorkItem,
 };
 
 /// Bumped when a message changes incompatibly. Clients check it when they connect.
@@ -195,6 +196,22 @@ pub enum ClientMessage {
     /// The client has signed in first. On again tries again at once.
     SetPlanCalendar {
         on: bool,
+    },
+    /// The events in Google Calendar of blocks that aren't planned any more.
+    ListLeftovers,
+    /// Delete one of them. Google may ask the user first.
+    DeleteLeftover {
+        block: String,
+    },
+    /// What the user said when Google asked. A client sends this only when the user picked it.
+    AnswerLeftover {
+        block: String,
+        question: String,
+        /// The `value` of one of the options. Missing if they closed the question: it can still be
+        /// asked again.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        choice: Option<String>,
     },
     /// Say what became of a block. `planned` takes it back, and `missed` can't be said.
     SetBlock {
@@ -396,6 +413,20 @@ pub enum DaemonMessage {
         with: Vec<String>,
         /// Other times that are free, the closest first.
         free: Vec<TimeRange>,
+    },
+    Leftovers {
+        items: Vec<Leftover>,
+    },
+    /// What came of deleting one. With neither, it's gone.
+    Leftover {
+        /// Nothing happened yet: Google wants to know this first.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        question: Option<Question>,
+        /// Why it stays.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        because: Option<LeftoverReason>,
     },
     Audit {
         items: Vec<AuditEntry>,

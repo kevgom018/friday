@@ -2,6 +2,9 @@
 //! something there isn't as Friday left it. Nothing here writes. A write that broke off halfway,
 //! or was done twice, ends with one copy of each block all the same
 //! (docs/decisions/0033-the-plan-in-google-calendar.md).
+//!
+//! The copy of a block that goes out of the plan is marked first, and then deleted. Until it's gone,
+//! it's a leftover (docs/decisions/0038-friday-deletes-her-own-events.md).
 
 use std::collections::HashSet;
 
@@ -10,11 +13,11 @@ use chrono::{DateTime, TimeDelta, Utc};
 
 use super::plan::{Block, BlockEdit, BlockId, BlockStatus, Plan};
 use crate::schedule::TimeSpan;
-use crate::shared::{Timestamp, named_enum};
+use crate::shared::{Timestamp, named_enum, typed_id};
 
 /// Comes before the block's id in the description of its copy.
 const MARK: &str = "friday-block-";
-/// Comes before the title of a block that isn't planned any more. Friday can't delete events.
+/// Comes before the title of a block that isn't planned any more, until its event is deleted.
 const NOT_PLANNED: &str = "Not planned any more: ";
 /// How long to wait before writing again what may have been written. By then, it's in the list.
 const TIME_TO_APPEAR: TimeDelta = TimeDelta::minutes(2);
@@ -22,14 +25,32 @@ const TIME_TO_APPEAR: TimeDelta = TimeDelta::minutes(2);
 const TIME_TO_MOVE: TimeDelta = TimeDelta::days(7);
 /// How far after the last block to look for copies that Friday lost track of.
 const TIME_TO_LOOK: TimeDelta = TimeDelta::weeks(4);
+/// How far Google's clock and this computer's can be apart.
+const CLOCKS: TimeDelta = TimeDelta::minutes(1);
 const LONGEST: TimeDelta = TimeDelta::hours(24);
+
+typed_id!(
+    /// One time that Google asked the user something. The answer has to name it.
+    QuestionId
+);
 
 named_enum!(CopyStatus {
     Planned = "planned",
     /// It says that its block isn't planned any more.
     Retired = "retired",
-    /// The user deleted it.
+    /// The user deleted it, or Friday did after it was retired.
     Deleted = "deleted",
+});
+
+named_enum!(
+    /// Why a retired copy is still there, after Friday tried to delete it.
+    Removal {
+    /// Google wants the user to say yes, and they haven't answered.
+    Asks = "asks",
+    /// The user said no, or made the event their own.
+    Kept = "kept",
+    /// Google doesn't let programs like Friday do it.
+    Refused = "refused",
 });
 
 /// The plan's calendar, while the user has it on.
@@ -55,6 +76,22 @@ pub struct BlockCopy {
     /// A time that Friday began to write, and hasn't heard back about.
     pub writing: Option<TimeSpan>,
     pub tried_at: Timestamp,
+    /// Friday made it: Google gave her its id then, or it appeared right after she tried. One that
+    /// was only found by its note could be a copy that the user made, so she never deletes it.
+    pub ours: bool,
+    /// Only for a retired one.
+    pub removal: Option<Removal>,
+}
+
+/// The event of a block that isn't planned any more, which is still in the calendar.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Leftover {
+    pub block: Block,
+    pub entry: String,
+    /// When it is there.
+    pub span: TimeSpan,
+    /// `None` if Friday hasn't tried to delete it yet.
+    pub removal: Option<Removal>,
 }
 
 /// An event in the plan's calendar.
@@ -67,6 +104,7 @@ pub struct Entry {
     pub span: Option<TimeSpan>,
     /// Its title says that it isn't planned any more.
     pub retired: bool,
+    pub created: Option<DateTime<Utc>>,
 }
 
 /// What to look at before writing.
@@ -122,6 +160,14 @@ pub fn retired_title(title: &str) -> String {
 
 pub fn is_retired_title(title: &str) -> bool {
     title.starts_with(NOT_PLANNED)
+}
+
+/// It was taken out of the plan, by whoever.
+fn is_out(status: BlockStatus) -> bool {
+    matches!(
+        status,
+        BlockStatus::Removed | BlockStatus::Skipped | BlockStatus::Dropped
+    )
 }
 
 impl BlockCopy {
@@ -202,8 +248,10 @@ impl Plan {
             let can_move = matches!(block.status, BlockStatus::Planned | BlockStatus::Missed)
                 && there.span.end() + TIME_TO_MOVE > now;
             let is_live = there.status == CopyStatus::Planned && (can_move || there.span.end() > now);
+            // The user may have deleted it by hand.
+            let is_leftover = there.status == CopyStatus::Retired && there.span.end() + TIME_TO_MOVE > now;
             match &there.entry {
-                Some(entry) if ahead || is_live => entries.push(entry.clone()),
+                Some(entry) if ahead || is_live || is_leftover => entries.push(entry.clone()),
                 None if there.span.end() > now => last = last.max(Some(there.span.end())),
                 _ => {}
             }
@@ -256,10 +304,20 @@ impl Plan {
                 span: entry.span.unwrap_or(block.span),
                 writing: None,
                 tried_at: now,
+                ours: false,
+                removal: None,
             };
             match copy.copies.iter_mut().find(|copy| copy.block == block.id) {
                 None => copy.copies.push(found),
-                Some(copy) if copy.entry.is_none() => *copy = found,
+                Some(copy) if copy.entry.is_none() => {
+                    let names_it = |other: &&Entry| other.block == Some(copy.block);
+                    let is_alone = seen.entries.iter().filter(names_it).count() == 1;
+                    let is_new = entry.created.is_some_and(|at| at + CLOCKS >= copy.tried_at.instant());
+                    *copy = BlockCopy {
+                        ours: is_alone && is_new,
+                        ..found
+                    };
+                }
                 // One that the user made from the copy. It's theirs.
                 Some(_) => {}
             }
@@ -301,13 +359,9 @@ impl Plan {
             let Some(entry) = there.entry.clone() else {
                 return (ahead && !there.is_uncertain(now)).then_some(WriteKind::Create);
             };
-            let is_out = matches!(
-                block.status,
-                BlockStatus::Removed | BlockStatus::Skipped | BlockStatus::Dropped
-            );
             match there.status {
                 CopyStatus::Planned if ahead && there.span != block.span => Some(WriteKind::Move(entry)),
-                CopyStatus::Planned if is_out && there.span.end() > now => Some(WriteKind::Retire(entry)),
+                CopyStatus::Planned if is_out(block.status) && there.span.end() > now => Some(WriteKind::Retire(entry)),
                 CopyStatus::Retired if ahead => Some(WriteKind::Restore(entry)),
                 // The user took it out, and then put the block back in the plan.
                 CopyStatus::Deleted if ahead => Some(WriteKind::Create),
@@ -343,6 +397,8 @@ impl Plan {
                     span: write.block.span,
                     writing: Some(write.block.span),
                     tried_at: now,
+                    ours: false,
+                    removal: None,
                 };
                 match known {
                     Some(copy) => *copy = new,
@@ -359,12 +415,50 @@ impl Plan {
         for copy in copies.filter(|copy| copy.block == write.block.id) {
             copy.entry = Some(entry.clone());
             copy.writing = None;
+            copy.removal = None;
+            copy.ours |= write.kind == WriteKind::Create;
             copy.status = match write.kind {
                 WriteKind::Retire(_) => CopyStatus::Retired,
                 _ => CopyStatus::Planned,
             };
             if !matches!(write.kind, WriteKind::Retire(_)) {
                 copy.span = write.block.span;
+            }
+        }
+    }
+
+    /// The events that Friday may delete, in order of time: hers, marked as not planned any more,
+    /// and of a block that's out of the plan.
+    pub fn leftovers(&self) -> Vec<Leftover> {
+        let copies = self.copy.iter().flat_map(|copy| &copy.copies);
+        let leftover = |copy: &BlockCopy| {
+            let block = *self.blocks.iter().find(|block| block.id == copy.block)?;
+            let may = copy.status == CopyStatus::Retired && copy.ours && is_out(block.status);
+            Some(Leftover {
+                block,
+                entry: copy.entry.clone().filter(|_| may)?,
+                span: copy.span,
+                removal: copy.removal,
+            })
+        };
+        let mut leftovers: Vec<_> = copies.filter_map(leftover).collect();
+        leftovers.sort_by_key(|leftover| leftover.span.start());
+        leftovers
+    }
+
+    /// How deleting a leftover went: `None` if it's gone. One that isn't a leftover any more stays
+    /// as it is.
+    pub fn cleared(&mut self, leftover: &Leftover, removal: Option<Removal>) {
+        let copies = self.copy.iter_mut().flat_map(|copy| &mut copy.copies);
+        let is_it = |copy: &&mut BlockCopy| {
+            copy.block == leftover.block.id
+                && copy.entry.as_ref() == Some(&leftover.entry)
+                && copy.status == CopyStatus::Retired
+        };
+        for copy in copies.filter(is_it) {
+            copy.removal = removal;
+            if removal.is_none() {
+                copy.status = CopyStatus::Deleted;
             }
         }
     }
@@ -425,6 +519,7 @@ mod tests {
                         block: Some(write.block.id),
                         span: Some(write.block.span),
                         retired: false,
+                        created: Some(at(0)),
                     });
                     id
                 }
@@ -489,6 +584,30 @@ mod tests {
         assert_eq!(calendar.sync(&mut plan, 1), 0);
         assert_eq!(calendar.entries.len(), 1);
         assert_eq!(plan.in_calendar().len(), 1);
+        plan.blocks[0].status = BlockStatus::Removed;
+        calendar.sync(&mut plan, 1);
+        assert_eq!(plan.leftovers().len(), 1, "and it's still hers");
+    }
+
+    #[test]
+    fn an_event_that_was_there_before_friday_tried_isnt_hers() {
+        let made_before = |events: usize, created: i64| {
+            let mut calendar = Calendar::default();
+            let mut plan = plan(vec![block(10)]);
+            let write = plan.writes(at(5)).remove(0);
+            plan.begin(&write, Timestamp::new(at(5))).unwrap();
+            for _ in 0..events {
+                calendar.write(&write);
+            }
+            calendar.entries[0].created = Some(at(created));
+            calendar.sync(&mut plan, 6);
+            plan.blocks[0].status = BlockStatus::Removed;
+            calendar.sync(&mut plan, 6);
+            plan.leftovers().len()
+        };
+        assert_eq!(made_before(1, 5), 1);
+        assert_eq!(made_before(1, 4), 0);
+        assert_eq!(made_before(2, 5), 0, "which one is it?");
     }
 
     #[test]
@@ -572,6 +691,66 @@ mod tests {
         assert_eq!(calendar.sync(&mut plan, 1), 1);
         assert!(!calendar.entries[0].retired);
         assert_eq!(calendar.entries.len(), 1);
+    }
+
+    #[test]
+    fn a_leftover_is_deleted_and_the_block_can_still_return() {
+        let mut calendar = Calendar::default();
+        let mut plan = plan(vec![block(10), block(12)]);
+        calendar.sync(&mut plan, 0);
+        assert!(plan.leftovers().is_empty());
+        plan.blocks[0].status = BlockStatus::Removed;
+        assert!(plan.leftovers().is_empty(), "it's marked before anything else");
+        calendar.sync(&mut plan, 1);
+        let leftover = plan.leftovers().remove(0);
+        assert_eq!((leftover.block.id, leftover.removal), (plan.blocks[0].id, None));
+
+        // Google asks, and the user says no: it stays, to be cleaned up later.
+        plan.cleared(&leftover, Some(Removal::Asks));
+        assert_eq!(plan.leftovers()[0].removal, Some(Removal::Asks));
+        plan.cleared(&leftover, Some(Removal::Kept));
+        assert_eq!(calendar.sync(&mut plan, 1), 0);
+        assert_eq!(plan.leftovers()[0].removal, Some(Removal::Kept));
+
+        calendar.entries.retain(|entry| entry.id != leftover.entry);
+        plan.cleared(&leftover, None);
+        assert!(plan.leftovers().is_empty());
+        assert_eq!(calendar.sync(&mut plan, 1), 0);
+
+        plan.blocks[0].status = BlockStatus::Planned;
+        assert_eq!(calendar.sync(&mut plan, 1), 1, "it's made again");
+        plan.cleared(&leftover, None);
+        assert_eq!(plan.in_calendar().len(), 2, "an answer that comes late changes nothing");
+    }
+
+    #[test]
+    fn a_leftover_that_the_user_deletes_by_hand_isnt_one_any_more() {
+        let mut calendar = Calendar::default();
+        let mut plan = plan(vec![block(10)]);
+        calendar.sync(&mut plan, 0);
+        plan.blocks[0].status = BlockStatus::Skipped;
+        calendar.sync(&mut plan, 1);
+        calendar.entries.clear();
+        // Also once its time has passed.
+        calendar.sync(&mut plan, 30);
+        assert!(plan.leftovers().is_empty());
+    }
+
+    #[test]
+    fn only_an_event_that_friday_made_is_ever_a_leftover() {
+        let mut calendar = Calendar::default();
+        let mut plan = plan(vec![block(10)]);
+        calendar.sync(&mut plan, 0);
+        // The user copies it, note and all, and deletes the first. Then copying starts anew.
+        calendar.entries[0].id = "theirs".into();
+        plan.stop_copying();
+        plan.copy_to("friday".into());
+        calendar.sync(&mut plan, 1);
+        assert_eq!(calendar.entries.len(), 1);
+        plan.blocks[0].status = BlockStatus::Removed;
+        calendar.sync(&mut plan, 1);
+        assert!(calendar.entries[0].retired);
+        assert!(plan.leftovers().is_empty());
     }
 
     #[test]

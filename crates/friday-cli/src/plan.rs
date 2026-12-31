@@ -8,6 +8,7 @@ use friday_protocol::{
 
 use crate::args::{PlanCalendarCommand, PlanCommand, PlanVersion};
 use crate::integrations;
+use crate::leftovers;
 use crate::link::{Link, Place, unexpected};
 use crate::records::duration;
 use crate::render::{dim, local_time, short};
@@ -64,6 +65,7 @@ pub async fn plan(place: &Place, command: Option<PlanCommand>) -> Result<()> {
             }
             ClientMessage::SetPlanCalendar { on: true }
         }
+        Some(PlanCommand::Calendar(PlanCalendarCommand::CleanUp)) => return leftovers::clean_up(&mut link).await,
         Some(PlanCommand::Calendar(PlanCalendarCommand::Off)) => ClientMessage::SetPlanCalendar { on: false },
         Some(PlanCommand::Block { block, status }) => ClientMessage::SetBlock { block, status },
         Some(PlanCommand::Move { block, start, minutes }) => ClientMessage::MoveBlock { block, start, minutes },
@@ -110,7 +112,7 @@ fn local(time: &str) -> &str {
 }
 
 /// `Mon 2027-01-11  16:00–17:30`
-fn when(range: &TimeRange) -> String {
+pub fn when(range: &TimeRange) -> String {
     let day = DateTime::parse_from_str(&range.start, "%Y-%m-%dT%H:%M%:z");
     let day = day.map(|start| start.format("%a %Y-%m-%d").to_string());
     let time = |text: &str| text.get(11..16).unwrap_or_default().to_string();
@@ -151,6 +153,7 @@ fn text(plan: &Plan) -> String {
             (None, Some(at)) => dim(&format!("In Google Calendar too, as of {at}.")),
             (None, None) => dim("Friday is about to copy this to Google Calendar."),
         });
+        lines.extend(leftovers::notice(calendar));
     }
     lines.join("\n") + "\n"
 }

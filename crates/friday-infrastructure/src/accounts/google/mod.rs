@@ -3,6 +3,7 @@
 mod client;
 mod plan;
 mod reader;
+mod tools;
 
 use anyhow::{Result, bail};
 use friday_domain::integrations::Account;
@@ -37,8 +38,11 @@ struct Addresses {
     revoke: String,
     calendar: String,
     mail: String,
-    /// For programs of people's own that write.
-    agents: String,
+    /// Google's calendar server for AI agents, as programs get it that can't show its questions. It
+    /// has nothing that deletes.
+    calendar_tools: String,
+    /// The same, with its questions.
+    calendar_with_questions: String,
 }
 
 impl Addresses {
@@ -50,9 +54,8 @@ impl Addresses {
                 revoke: "https://oauth2.googleapis.com/revoke".into(),
                 calendar: "https://www.googleapis.com/calendar/v3".into(),
                 mail: "https://gmail.googleapis.com/gmail/v1".into(),
-                // The one for programs that can't show Google's own questions. It has nothing that
-                // deletes.
-                agents: "https://calendarmcp.googleapis.com/mcp/v1self".into(),
+                calendar_tools: "https://calendarmcp.googleapis.com/mcp/v1self".into(),
+                calendar_with_questions: "https://calendarmcp.googleapis.com/mcp/v1".into(),
             },
             Some(server) => {
                 let server = on_this_computer(server)?;
@@ -62,7 +65,8 @@ impl Addresses {
                     revoke: format!("{server}/revoke"),
                     calendar: format!("{server}/calendar/v3"),
                     mail: format!("{server}/gmail/v1"),
-                    agents: format!("{server}/mcp/v1self"),
+                    calendar_tools: format!("{server}/calendarmcp/mcp/v1self"),
+                    calendar_with_questions: format!("{server}/calendarmcp/mcp/v1"),
                 }
             }
         })

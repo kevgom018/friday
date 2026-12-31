@@ -18,7 +18,7 @@ import type { Request } from "../transport";
 import { Icon } from "../ui/icons";
 import { Action, Badge, Field, Problem } from "../ui/parts";
 
-const day = (date: Date) =>
+export const day = (date: Date) =>
   date.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
 
 /** "4:00 PM – 5:30 PM" */

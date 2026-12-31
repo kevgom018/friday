@@ -145,7 +145,7 @@ pub async fn sign_in_to_copy_plan(place: &Place) -> Result<()> {
         }
     };
     println!("Google will say that Friday can change events in your calendars, because it has nothing");
-    println!("narrower. Friday only writes to the one called Friday, and can't delete anything.");
+    println!("narrower. Friday only writes to the one called Friday, and only deletes events she made.");
     sign_in_with_browser(&settings, Purpose::CopyPlan, client).await?;
     println!("Saved in the OS keychain.");
     Ok(())
@@ -227,6 +227,8 @@ mod tests {
         let plan = |problem: Option<&str>| PlanCalendar {
             problem: problem.map(str::to_string),
             synced_at: None,
+            leftovers: 0,
+            asking: 0,
         };
         let (said, problems) = outcome(&google(None), Some(&plan(None)));
         assert!(said.ends_with("\nyour plan there  up to date"), "{said}");

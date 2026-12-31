@@ -1,6 +1,7 @@
 # 0033. The plan is copied to a Google calendar of its own, through Google's server for AI agents
 
-- **Status**: Accepted (Phase 5). Built and off by default; not tried on a real account yet
+- **Status**: Accepted (Phase 5). Off by default. [ADR 0038](0038-friday-deletes-her-own-events.md) changes the
+  part about deleting
 - **Date**: 2026-12-31
 - **Requirements**: FR-14, FR-32, NFR-4
 

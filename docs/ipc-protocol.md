@@ -49,6 +49,8 @@ daemon's answers are in `crates/friday-core/src/connection.rs` and `requests.rs`
 | `set_event_busy` | `calendar_event` |
 | `get_plan`, `make_plan`, `prepare`, `edit_suggestion`, `approve_plan`, `decline_plan`, `undo_plan`, `set_plan_calendar`, `set_block` | `plan` |
 | `edit_plan`, `move_block` | `plan`, or `conflict` |
+| `list_leftovers` | `leftovers` |
+| `delete_leftover`, `answer_leftover` | `leftover` |
 | `list_audit` | `audit` |
 | `get_settings` | `settings` |
 | `update_settings` | `settings` |
@@ -361,6 +363,23 @@ saves that in the keychain. The reply is an `error` when that calendar can't be 
 `calendar`, with a `problem` if the last try failed, and a block that is there has `in_calendar`.
 
 ```json
+{"type": "list_leftovers"}
+{"type": "leftovers", "items": [{"block": "ab12…", "title": "Read", "start": "...", "end": "...", "because": "asks"}]}
+{"type": "delete_leftover", "block": "ab12…"}
+{"type": "leftover", "because": "asks", "question": {"id": "...", "product": "Google Calendar", "tool": "delete_event",
+ "message": "**Not planned any more: Read** ...", "title": "Allow Friday to use delete_event?",
+ "options": [{"value": "ALLOW_ONCE", "label": "Allow once"}, {"value": "DENY_ONCE", "label": "Don't allow"}]}}
+{"type": "answer_leftover", "block": "ab12…", "question": "...", "choice": "ALLOW_ONCE"}
+```
+
+Leftovers are events of blocks that aren't planned any more. Friday deletes them by herself; those that she couldn't
+are counted in the plan's `calendar`: `leftovers` in all, and `asking` for those that Google has a question about.
+`because` is `asks`, `kept` or `refused`. A `leftover` without `because` is gone. With a `question`, nothing happened
+yet: show its `message` (Markdown) and `title`, and a button for each option, and send the `value` that the user picked.
+A client must never pick one. Without `choice`, the user closed it, and it can be asked again. An answer can lead to
+another question. Each question is good for one answer.
+
+```json
 {"type": "prepare", "item": "ab12"}
 {"type": "edit_suggestion", "plan": "ab12", "version": 1, "task": "cd34", "title": "Review limits", "minutes": 60}
 ```
@@ -448,7 +467,7 @@ Refreshing `google` also brings the plan's calendar up to date, if the plan is c
 
 ```json
 {"type": "integration", "integration": {"name": "google", "state": "connected", "...": "..."},
- "plan_calendar": {"problem": "...", "synced_at": "2026-12-30T15:00:00Z"}}
+ "plan_calendar": {"problem": "...", "synced_at": "2026-12-30T15:00:00Z", "leftovers": 0, "asking": 0}}
 ```
 
 ### subscribe
@@ -524,7 +543,7 @@ Answers at once, even while loading.
 | --- | --- |
 | 1 | Phase 1: `chat` with a client-chosen session name, `reset`, `status`. |
 | 2 | Phase 2: stored conversations (`turn_started`, `list_conversations`, `get_conversation`, `rename_conversation`, `archive_conversation`), `subscribe` and events, `protocol` in `status`; `reset` removed. |
-| 3 | Phase 3: approvals have ids and can be answered from any connection (`answer_approval` replaces `confirm`); turns outlive their client; `cancel_turn`, `text_delta`, work board, schedule, audit and settings requests; `status` has a `state`; a malformed line gets `error` instead of closing the connection. Added since: `delete_conversation`, `conversation_deleted`; in Phase 4 the integration requests, `integration_updated`, an optional `reason` on approvals and `confirm_request`, `private_provider` and `keys` in the settings, and `search_key` in `status`; in Phase 5 the requests about [the plan](#the-plan), `plan_updated`, `set_event_busy`, milestones (`parent_id` on goals) and study material (`material` on tasks), `planner` in the settings, and `planning` in `status`; `fallback_models` in the settings and `used_up` in `status`; after it, `plan_calendar` in `integration`, `place_task`, `sort_tasks` and `placed` on tasks. |
+| 3 | Phase 3: approvals have ids and can be answered from any connection (`answer_approval` replaces `confirm`); turns outlive their client; `cancel_turn`, `text_delta`, work board, schedule, audit and settings requests; `status` has a `state`; a malformed line gets `error` instead of closing the connection. Added since: `delete_conversation`, `conversation_deleted`; in Phase 4 the integration requests, `integration_updated`, an optional `reason` on approvals and `confirm_request`, `private_provider` and `keys` in the settings, and `search_key` in `status`; in Phase 5 the requests about [the plan](#the-plan), `plan_updated`, `set_event_busy`, milestones (`parent_id` on goals) and study material (`material` on tasks), `planner` in the settings, and `planning` in `status`; `fallback_models` in the settings and `used_up` in `status`; after it, `plan_calendar` in `integration`, `place_task`, `sort_tasks` and `placed` on tasks, `list_leftovers`, `delete_leftover`, `answer_leftover`, and `leftovers` and `asking` in the plan's `calendar`. |
 
 ## Adding a message
 

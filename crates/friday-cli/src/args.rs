@@ -396,6 +396,9 @@ pub enum PlanCalendarCommand {
     },
     /// Stop writing there. What's in the calendar stays, for you to keep or delete.
     Off,
+    /// Delete the events of blocks that aren't planned any more, which Friday couldn't delete by
+    /// herself. If Google asks you to confirm, it shows what Google says, and you answer.
+    CleanUp,
 }
 
 /// One version of a proposed plan, so that only what was seen can be approved.

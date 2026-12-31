@@ -14,8 +14,10 @@ import {
   EVENT,
   FakeFriday,
   GOAL,
+  LEFTOVER,
   MOODLE,
   PROPOSAL,
+  QUESTION,
   SUGGESTION,
   start,
   TASK,
@@ -471,12 +473,31 @@ const WAYS: Record<keyof typeof CAPABILITIES, Way> = {
       await user.click(await button("Sign in"));
       expect(friday.hosted).toEqual(["sign in to google-plan"]);
       expect(friday.all("set_plan_calendar")).toEqual([]);
-      friday.plan = { ...friday.plan, calendar: { synced_at: new Date().toISOString() } };
+      friday.plan = {
+        ...friday.plan,
+        calendar: { synced_at: new Date().toISOString(), leftovers: 0, asking: 0 },
+      };
       friday.signedIn?.();
       await waitFor(() => expect(friday.all("set_plan_calendar")).toHaveLength(1));
       await friday.event({ kind: "plan_updated" });
       await user.click(await button("Stop writing the plan"));
       expect(friday.all("set_plan_calendar").map((message) => message.on)).toEqual([true, false]);
+    },
+  },
+  ClearCalendar: {
+    at: "/settings",
+    given: (friday) => {
+      friday.leftovers = [LEFTOVER];
+      friday.question = QUESTION;
+      friday.plan = { ...friday.plan, calendar: { leftovers: 1, asking: 1 } };
+    },
+    do: async ({ user, friday }) => {
+      await user.click(await button("Old events"));
+      await user.click(await button(/^Delete Read chapter 7/));
+      const allow = await button("Allow once");
+      await waitFor(() => expect(allow.hasAttribute("disabled")).toBe(false));
+      await user.click(allow);
+      await waitFor(() => expect(friday.all("answer_leftover")).toHaveLength(1));
     },
   },
   SetBlock: {

@@ -5,7 +5,7 @@ mod copy;
 mod review;
 mod suggest;
 
-pub use copy::CopyService;
+pub use copy::{Cleared, CopyService, NamedLeftover};
 pub use review::ModelSource;
 
 use std::collections::{HashMap, HashSet};
@@ -20,7 +20,7 @@ use friday_domain::conversations::PrivateSources;
 use friday_domain::events::DomainEvent;
 use friday_domain::planning::{
     Block, BlockChange, BlockEdit, BlockId, Clash, Draft, Limits, Plan, PlanRepository, Preferences, Proposal,
-    ProposalEdit, ProposalId, Situation, Suggestion, Target, Todo, after,
+    ProposalEdit, ProposalId, Removal, Situation, Suggestion, Target, Todo, after,
 };
 use friday_domain::schedule::{
     Availability, CalendarEvent, EventRepository, EventStatus, Routine, RoutineRepository, TimeSpan,
@@ -91,14 +91,22 @@ pub struct ReviewState {
 pub struct CalendarState {
     pub problem: Option<String>,
     pub synced_at: Option<Timestamp>,
+    /// Events of blocks that aren't planned any more, which Friday couldn't delete by herself.
+    pub leftovers: usize,
+    /// Those of them that Google has a question about, which the user hasn't answered.
+    pub asking: usize,
 }
 
 impl CalendarState {
     /// `None` while the plan isn't copied anywhere.
     fn of(plan: &Plan) -> Option<Self> {
-        plan.copy().map(|copy| Self {
+        let copy = plan.copy()?;
+        let removals: Vec<_> = plan.leftovers().iter().filter_map(|one| one.removal).collect();
+        Some(Self {
             problem: copy.problem.clone(),
             synced_at: copy.synced_at,
+            leftovers: removals.len(),
+            asking: removals.iter().filter(|removal| **removal == Removal::Asks).count(),
         })
     }
 }

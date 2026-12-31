@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use friday_domain::conversations::PrivateSources;
 use friday_domain::planning::{
     Block, BlockChange, BlockCopy, BlockId, BlockStatus, CalendarCopy, CopyStatus, Later, Limits, NewTask, Plan,
-    PlanRepository, Proposal, ProposalId, ProposalStatus, Review, Shortage, Suggestion, Target, TaskChange,
+    PlanRepository, Proposal, ProposalId, ProposalStatus, Removal, Review, Shortage, Suggestion, Target, TaskChange,
 };
 use friday_domain::schedule::{EventId, TimeSpan};
 use friday_domain::work::{DueDate, Edit, GoalId, Priority, Task, TaskId, parse_date};
@@ -345,6 +345,8 @@ fn copy_row(row: &Row<'_>) -> rusqlite::Result<BlockCopy> {
         span: read(String::new(), |_| span(&times))?,
         writing: read_optional(row.get(5)?, |text| span(&serde_json::from_str(text)?))?,
         tried_at: timestamp(row.get(6)?)?,
+        ours: row.get(7)?,
+        removal: read_optional(row.get(8)?, Removal::parse)?,
     })
 }
 
@@ -361,7 +363,10 @@ fn load_copy(db: &Connection) -> Result<Option<CalendarCopy>> {
         .optional()?;
     let Some(mut copy) = on else { return Ok(None) };
     copy.copies = db
-        .prepare("SELECT block_id, entry_id, status, starts_at, ends_at, writing, tried_at FROM block_copies")?
+        .prepare(
+            "SELECT block_id, entry_id, status, starts_at, ends_at, writing, tried_at, ours, removal
+             FROM block_copies",
+        )?
         .query_map([], copy_row)?
         .collect::<rusqlite::Result<_>>()?;
     Ok(Some(copy))
@@ -394,10 +399,11 @@ fn save_copy(db: &Connection, before: Option<&CalendarCopy>, now: Option<&Calend
             .map(|span| serde_json::to_string(&times(span)))
             .transpose()?;
         db.execute(
-            "INSERT INTO block_copies (block_id, entry_id, status, starts_at, ends_at, writing, tried_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+            "INSERT INTO block_copies (block_id, entry_id, status, starts_at, ends_at, writing, tried_at, ours,
+                 removal)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
              ON CONFLICT (block_id) DO UPDATE SET entry_id = ?2, status = ?3, starts_at = ?4, ends_at = ?5,
-                 writing = ?6, tried_at = ?7",
+                 writing = ?6, tried_at = ?7, ours = ?8, removal = ?9",
             params![
                 copy.block.to_string(),
                 copy.entry,
@@ -406,6 +412,8 @@ fn save_copy(db: &Connection, before: Option<&CalendarCopy>, now: Option<&Calend
                 end,
                 writing,
                 copy.tried_at.to_string(),
+                copy.ours,
+                copy.removal.map(Removal::as_str),
             ],
         )?;
     }

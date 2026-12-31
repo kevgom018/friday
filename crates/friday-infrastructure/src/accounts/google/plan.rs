@@ -1,27 +1,26 @@
 //! Writing the plan to the user's own "Friday" calendar, through Google's server for AI agents
-//! (docs/decisions/0033-the-plan-in-google-calendar.md). It speaks MCP over HTTP: one request for
-//! each call, and no session.
+//! (docs/decisions/0033-the-plan-in-google-calendar.md).
 //!
-//! Google may want a person to confirm something. Friday never answers that for the user: she uses
-//! the address for programs that can't be asked, and what Google still wants confirmed isn't done.
+//! Google may want a person to confirm something. Friday never answers that for the user. For
+//! everything but deleting, she uses the address for programs that can't be asked, and what Google
+//! still wants confirmed isn't done. Deleting needs the other one, whose questions she passes on
+//! (docs/decisions/0038-friday-deletes-her-own-events.md).
 
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Context, Result, bail};
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDateTime, TimeDelta, Utc};
-use friday_application::ports::PlanCalendar;
+use friday_application::ports::{Deletion, PlanCalendar, Reply};
 use friday_domain::planning::{
-    Entry, Seen, Watch, Write, WriteKind, copied_block, copy_note, is_retired_title, retired_title,
+    Entry, Leftover, Seen, Watch, Write, WriteKind, copied_block, copy_note, is_retired_title, retired_title,
 };
 use friday_domain::schedule::TimeSpan;
-use reqwest::StatusCode;
-use reqwest::redirect::Policy;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use tokio::sync::Mutex;
 
+use super::tools::{Outcome, Refusal, Server, refusal};
 use super::{Addresses, service_to_write};
-use crate::accounts::api::{answer, http, too_often};
 use crate::accounts::oauth::{Access, SavedSignIn};
 use crate::accounts::{Accounts, Purpose, how_to_sign_in};
 
@@ -30,13 +29,8 @@ const NAME: &str = "Friday";
 /// Calendars that people make have ids that end like this. The one that an account comes with
 /// doesn't.
 const MADE_BY_HAND: &str = "@group.calendar.google.com";
-const PROTOCOL: &str = "2026-07-28";
-const METHOD: &str = "tools/call";
 const PER_PAGE: u32 = 250;
 const MOST_PAGES: usize = 20;
-const LARGEST_ANSWER: usize = 10 * 1024 * 1024;
-/// The error of a call that a person has to confirm, for a program that can't ask them.
-const NEEDS_CONFIRMATION: i64 = -32021;
 const TIME_TO_SPARE: TimeDelta = TimeDelta::minutes(2);
 
 /// Times without an offset, as Google wants them, with the zone next to them.
@@ -85,6 +79,11 @@ struct Event {
     description: String,
     start: Option<When>,
     end: Option<When>,
+    #[serde(default)]
+    attendees: Vec<Value>,
+    #[serde(default)]
+    recurrence: Vec<String>,
+    created: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -115,29 +114,31 @@ impl Event {
         self.status == "cancelled"
     }
 
+    /// As Friday left it when its block went out of the plan. If the user gave it another title, made
+    /// it repeat or invited somebody, it's theirs now.
+    fn is_leftover(&self, leftover: &Leftover) -> bool {
+        self.id == leftover.entry
+            && copied_block(&self.description) == Some(leftover.block.id)
+            && is_retired_title(&self.summary)
+            && self.attendees.is_empty()
+            && self.recurrence.is_empty()
+    }
+
     fn entry(self) -> Result<Entry> {
         let instant = |when: &Option<When>| when.as_ref().map_or(Ok(None), When::instant);
         let span = instant(&self.start)?.zip(instant(&self.end)?);
         Ok(Entry {
             block: copied_block(&self.description),
             retired: is_retired_title(&self.summary),
+            created: self
+                .created
+                .and_then(|at| DateTime::parse_from_rfc3339(&at).ok())
+                .map(|at| at.to_utc()),
             span: span.and_then(|(start, end)| TimeSpan::new(start, end).ok()),
             id: self.id,
         })
     }
 }
-
-/// What Google says isn't there.
-#[derive(Debug)]
-struct NotThere;
-
-impl std::fmt::Display for NotThere {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("Google Calendar doesn't have that event or calendar any more")
-    }
-}
-
-impl std::error::Error for NotThere {}
 
 fn times(span: TimeSpan) -> Value {
     let local = |at: DateTime<Utc>| at.format(LOCAL).to_string();
@@ -184,45 +185,34 @@ impl GooglePlan {
         Ok(held.insert(access).token.clone())
     }
 
-    /// `tool` is always one of the names in this file, so it can go in a header as it is.
-    async fn call<T: DeserializeOwned>(&self, tool: &str, arguments: Value) -> Result<T> {
+    /// The one without questions, or the one with them.
+    async fn server(&self, can_ask: bool) -> Result<Server> {
         let token = self.token().await?;
         let settings = self.accounts.settings.load().await?;
-        let request = json!({
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": METHOD,
-            "params": {
-                "name": tool,
-                "arguments": arguments,
-                "_meta": {
-                    "io.modelcontextprotocol/protocolVersion": PROTOCOL,
-                    "io.modelcontextprotocol/clientInfo": { "name": "friday", "version": env!("CARGO_PKG_VERSION") },
-                    // Nothing: Friday can't be asked to confirm.
-                    "io.modelcontextprotocol/clientCapabilities": {},
-                },
+        let addresses = Addresses::of(&settings.google)?;
+        Ok(Server {
+            address: if can_ask {
+                addresses.calendar_with_questions
+            } else {
+                addresses.calendar_tools
             },
-        });
-        // Following a redirect could send the token somewhere else.
-        let post = http()
-            .redirect(Policy::none())
-            .build()?
-            .post(Addresses::of(&settings.google)?.agents)
-            .bearer_auth(token)
-            .header("Accept", "application/json, text/event-stream")
-            // These repeat what the body says, and MCP servers refuse a request without them.
-            .header("MCP-Protocol-Version", PROTOCOL)
-            .header("Mcp-Method", METHOD)
-            .header("Mcp-Name", tool)
-            .json(&request);
-        let (status, body) = answer(post, "Google Calendar", LARGEST_ANSWER).await?;
-        let message = message(&body);
-        if status == StatusCode::UNAUTHORIZED {
+            token,
+            product: "Google Calendar",
+            purpose: Purpose::CopyPlan,
+        })
+    }
+
+    async fn call<T: DeserializeOwned>(&self, tool: &str, arguments: Value) -> Result<T> {
+        let result = self.server(false).await?.call(tool, arguments).await;
+        self.keep_token_if_good(&result).await;
+        result
+    }
+
+    async fn keep_token_if_good<T>(&self, result: &Result<T>) {
+        let refusal = result.as_ref().err().and_then(refusal);
+        if matches!(refusal, Some(Refusal::SignedOut(_))) {
             *self.access.lock().await = None;
         }
-        let result = result(status, message)?;
-        // Serde's messages can quote what it read.
-        serde_json::from_value(result).map_err(|_| anyhow!("Google Calendar's answer wasn't what Friday expected"))
     }
 
     async fn event(&self, calendar: &str, id: &str) -> Result<Option<Event>> {
@@ -231,81 +221,9 @@ impl GooglePlan {
             Ok(event) if event.is_deleted() => Ok(None),
             Ok(event) if event.id == id => Ok(Some(event)),
             Ok(_) => bail!("Google Calendar answered about another event"),
-            Err(err) if err.is::<NotThere>() => Ok(None),
+            Err(err) if refusal(&err) == Some(Refusal::NotThere) => Ok(None),
             Err(err) => Err(err),
         }
-    }
-}
-
-/// The JSON-RPC message in an answer, which may come as an event stream.
-fn message(body: &[u8]) -> Value {
-    if let Ok(message) = serde_json::from_slice(body) {
-        return message;
-    }
-    let text = String::from_utf8_lossy(body).replace("\r\n", "\n");
-    let data = |event: &str| -> String {
-        let lines = event.lines().filter_map(|line| line.strip_prefix("data:"));
-        lines.map(|line| line.strip_prefix(' ').unwrap_or(line)).collect()
-    };
-    let messages = text
-        .split("\n\n")
-        .filter_map(|event| serde_json::from_str::<Value>(&data(event)).ok());
-    // There can be notices before the answer.
-    messages
-        .filter(|message| message.get("result").is_some() || message.get("error").is_some())
-        .last()
-        .unwrap_or_default()
-}
-
-/// What the tool returned, or what went wrong. Google's own words can have the event in them, so
-/// they aren't passed on.
-fn result(status: StatusCode, mut message: Value) -> Result<Value> {
-    let confirm = "Google wants you to confirm this change yourself, so Friday didn't make it";
-    if message["error"]["code"] == NEEDS_CONFIRMATION {
-        bail!(confirm);
-    }
-    match status {
-        StatusCode::UNAUTHORIZED => bail!(
-            "Google doesn't accept Friday's sign-in for your calendar any more; {}",
-            how_to_sign_in(Purpose::CopyPlan)
-        ),
-        StatusCode::FORBIDDEN => bail!(
-            "Google doesn't let Friday write to your calendar. Check that the Google Calendar MCP API is turned on \
-             in your Google Cloud project (docs/operations.md, \"The plan in Google Calendar\"), or {}",
-            how_to_sign_in(Purpose::CopyPlan)
-        ),
-        StatusCode::TOO_MANY_REQUESTS => return Err(too_often("Google Calendar")),
-        status if status.is_server_error() => {
-            bail!("Google Calendar isn't working right now ({status}); Friday will try again later")
-        }
-        status if !status.is_success() => match message["error"]["code"].as_i64() {
-            // Only the number: it says what's wrong, and can't quote an event.
-            Some(code) => bail!("Google Calendar refused the request ({status}, error {code})"),
-            None => bail!("Google Calendar refused the request ({status})"),
-        },
-        _ => {}
-    }
-    let mut result = message["result"].take();
-    if result["resultType"] == "input_required" {
-        bail!(confirm);
-    }
-    let text = result["content"][0]["text"].as_str().map(str::to_string);
-    if result["isError"] == true {
-        let says = text.unwrap_or_default().to_lowercase();
-        let any = |words: &[&str]| words.iter().any(|word| says.contains(word));
-        if any(&["not found", "notfound", "404", "deleted"]) {
-            return Err(anyhow!(NotThere));
-        }
-        if any(&["rate limit", "quota", "429"]) {
-            return Err(too_often("Google Calendar"));
-        }
-        bail!("Google Calendar refused a change; Friday will try again later");
-    }
-    match result["structuredContent"].take() {
-        Value::Null => text
-            .and_then(|text| serde_json::from_str(&text).ok())
-            .context("Google Calendar's answer made no sense"),
-        structured => Ok(structured),
     }
 }
 
@@ -418,6 +336,33 @@ impl PlanCalendar for GooglePlan {
         };
         let event: Event = self.call(tool, with(place, arguments)).await?;
         Ok(event.id)
+    }
+
+    async fn delete(&self, calendar: &str, leftover: &Leftover, reply: Option<&Reply>) -> Result<Deletion> {
+        // Also before the user's answer is passed on: they may have changed it in the meantime.
+        match self.event(calendar, &leftover.entry).await? {
+            None => return Ok(Deletion::Gone),
+            Some(event) if !event.is_leftover(leftover) => return Ok(Deletion::Changed),
+            Some(_) => {}
+        }
+        // Google binds the user's answer to exactly these.
+        let arguments = json!({
+            "calendarId": calendar,
+            "eventId": leftover.entry,
+            "notificationLevel": "NONE",
+        });
+        let result = self.server(true).await?.ask("delete_event", arguments, reply).await;
+        self.keep_token_if_good(&result).await;
+        match result {
+            Ok(Outcome::Done) => Ok(Deletion::Deleted),
+            Ok(Outcome::Asks(question)) => Ok(Deletion::Asks(question)),
+            Err(err) => match refusal(&err) {
+                Some(Refusal::NotThere) => Ok(Deletion::Gone),
+                Some(Refusal::Declined) => Ok(Deletion::Declined),
+                Some(Refusal::Blocked) => Ok(Deletion::Refused),
+                _ => Err(err),
+            },
+        }
     }
 
     async fn sign_out(&self) -> Result<()> {

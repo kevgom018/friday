@@ -57,6 +57,7 @@ accident.
 | [0035](0035-milestones-and-material.md) | Milestones are goals, and study material is links that a search found | Accepted (Phase 5) |
 | [0036](0036-the-next-model-at-the-daily-limit.md) | The next model takes over at the daily limit | Accepted |
 | [0037](0037-dragging-and-an-order-of-ones-own.md) | Dragging does what the forms do, and the board can have an order of its own | Accepted |
+| [0038](0038-friday-deletes-her-own-events.md) | Friday deletes the events she made, and Google's questions go to the user | Accepted |
 
 ## Template
 
