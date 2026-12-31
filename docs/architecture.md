@@ -182,7 +182,8 @@ sequenceDiagram
   `read_mail`. An `Email` hides sign-in codes when it's created, so nothing beyond the adapter ever
   has one ([ADR 0027](decisions/0027-mail-hides-sign-ins.md)).
 - **Their items are copied** by `ImportService`, now and every 30 minutes; after a failure it tries
-  again after 2 minutes, then more slowly. What an import may change is a rule in the domain
+  again after 2 minutes, then more slowly. That goes by the clock, so time that the computer slept counts
+  (`wait_by_the_clock`). What an import may change is a rule in the domain
   ([ADR 0024](decisions/0024-who-owns-imported-items.md)).
 
 ## Planning
@@ -213,7 +214,9 @@ or there already, limits each step and the total, and sets the date itself. Sugg
 proposal, so they become tasks when the user approves it, and not before.
 
 **The copy in Google Calendar** is the only thing Friday writes to an account, and it's off until the user
-turns it on. `CopyService` runs in the daemon, when the plan changes and every 30 minutes. It looks at what's in
+turns it on. `CopyService` runs in the daemon, when the plan changes, every 30 minutes, and when a client asks
+for the plan or the schedule (`look_soon`, at most once a minute, because Google counts the calls). Refreshing
+Google does it too, beside the import (`refresh.rs`), and each says how it went. It looks at what's in
 the "Friday" calendar, takes over what the user moved or deleted there, and writes one change at a time, saving
 each before and after. The rules are in `planning/copy.rs` (`Plan::observe`, `Plan::writes`); the port is
 `PlanCalendar`, and `accounts/google/plan.rs` calls Google's MCP server

@@ -137,6 +137,14 @@ pub struct ImportedEvent {
     pub availability: Availability,
 }
 
+impl ImportedEvent {
+    /// Its id in the calendar it comes from. `external_id` starts with what kind of thing it is, as in
+    /// `event:abc`, because accounts have others too.
+    pub fn id_there(&self) -> &str {
+        self.external_id.strip_prefix("event:").unwrap_or(&self.external_id)
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct EventImport {
     pub events: Vec<ImportedEvent>,

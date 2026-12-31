@@ -9,7 +9,7 @@ use friday_infrastructure::accounts::{self, Purpose, moodle, outlook};
 use friday_infrastructure::launch;
 use friday_infrastructure::secrets::Keychain;
 use friday_infrastructure::settings::TomlSettings;
-use friday_protocol::{ClientMessage, DaemonMessage, Integration, IntegrationState};
+use friday_protocol::{ClientMessage, DaemonMessage, Integration, IntegrationState, PlanCalendar};
 
 use crate::args::IntegrationCommand;
 use crate::link::{Link, Place, unexpected};
@@ -31,16 +31,36 @@ pub async fn integrations(place: &Place, command: Option<IntegrationCommand>) ->
         Some(IntegrationCommand::Refresh { name }) => ClientMessage::RefreshIntegration { name },
     };
     match link.request(request).await? {
-        DaemonMessage::Integration { integration } => {
-            println!("{}", line(&integration));
+        DaemonMessage::Integration {
+            integration,
+            plan_calendar,
+        } => {
+            let (said, problems) = outcome(&integration, plan_calendar.as_ref());
+            println!("{said}");
             // A script should notice, so a problem is also a failed command.
-            match integration.problem {
-                Some(problem) => bail!(problem),
-                None => Ok(()),
+            if !problems.is_empty() {
+                bail!(problems.join("\n"));
             }
+            Ok(())
         }
         other => unexpected(other),
     }
+}
+
+/// How each side went, and everything that's wrong. A problem of one doesn't hide the other.
+fn outcome(integration: &Integration, plan: Option<&PlanCalendar>) -> (String, Vec<String>) {
+    let mut said = line(integration);
+    let mut problems = Vec::from_iter(integration.problem.clone());
+    if let Some(plan) = plan {
+        let state = if plan.problem.is_none() {
+            "up to date"
+        } else {
+            "not working"
+        };
+        said.push_str(&format!("\n{:<16} {state}", "your plan there"));
+        problems.extend(plan.problem.iter().map(|problem| format!("your plan there: {problem}")));
+    }
+    (said, problems)
 }
 
 /// Helps the user sign in, and saves what Friday needs in the keychain. The daemon only hears
@@ -188,4 +208,34 @@ pub fn line(integration: &Integration) -> String {
         line.push_str(&dim(&details));
     }
     line.trim_end().to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_refresh_says_how_both_sides_of_google_went() {
+        let google = |problem: Option<&str>| Integration {
+            name: "google".into(),
+            account: true,
+            state: IntegrationState::Connected,
+            problem: problem.map(str::to_string),
+            last_refresh: None,
+            tools: 0,
+        };
+        let plan = |problem: Option<&str>| PlanCalendar {
+            problem: problem.map(str::to_string),
+            synced_at: None,
+        };
+        let (said, problems) = outcome(&google(None), Some(&plan(None)));
+        assert!(said.ends_with("\nyour plan there  up to date"), "{said}");
+        assert!(problems.is_empty());
+        let (said, problems) = outcome(&google(Some("offline")), Some(&plan(Some("sign in again"))));
+        assert!(said.ends_with("not working"), "{said}");
+        assert_eq!(problems, ["offline", "your plan there: sign in again"]);
+        let (said, problems) = outcome(&google(Some("offline")), Some(&plan(None)));
+        assert!(said.ends_with("up to date") && problems == ["offline"], "{said}");
+        assert!(!outcome(&google(None), None).0.contains("plan"));
+    }
 }

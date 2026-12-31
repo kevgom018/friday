@@ -52,6 +52,7 @@ exists. Someone else's event can't hide that way, because it would need the id o
 
 - The audit log has each write, with its time and without its title.
 - The calendar is up to date moments after a change in Friday, and within half an hour after one in Google.
+  Since 2026-12-31 also when the user refreshes Google, or looks at the plan or the schedule.
 - Events that aren't planned any more pile up until the user deletes them.
 - The user sets up a second client, and Google's page says more than Friday does with it. The app explains that.
 - Turning it off forgets the sign-in here, but doesn't take the permission back at Google: that could end the

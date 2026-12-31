@@ -5,8 +5,8 @@ use serde_json::Value;
 
 use crate::records::{
     ActiveTurn, Approval, AssistantState, AuditEntry, AuditOutcome, BlockStatus, CalendarEvent, ConversationSummary,
-    Goal, GoalChanges, Integration, KeySource, Milestone, Plan, PlanLimits, PlanReview, Routine, Settings,
-    SettingsChanges, Task, TaskChanges, TimeRange, TranscriptItem, UsedUpModel, WorkItem,
+    Goal, GoalChanges, Integration, KeySource, Milestone, Plan, PlanCalendar, PlanLimits, PlanReview, Routine,
+    Settings, SettingsChanges, Task, TaskChanges, TimeRange, TranscriptItem, UsedUpModel, WorkItem,
 };
 
 /// Bumped when a message changes incompatibly. Clients check it when they connect.
@@ -397,6 +397,10 @@ pub enum DaemonMessage {
     },
     Integration {
         integration: Integration,
+        /// After refreshing Google: how the plan's calendar there went, if the plan is copied to it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        plan_calendar: Option<PlanCalendar>,
     },
     Event {
         event: Event,

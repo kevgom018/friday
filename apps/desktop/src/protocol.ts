@@ -391,7 +391,11 @@ active_turn?: ActiveTurn, } | { "type": "approvals", items: Array<Approval>, } |
 /**
  * Other times that are free, the closest first.
  */
-free: Array<TimeRange>, } | { "type": "audit", items: Array<AuditEntry>, } | { "type": "settings", settings: Settings, } | { "type": "integrations", items: Array<Integration>, } | { "type": "integration", integration: Integration, } | { "type": "event", event: Event, } | { "type": "ok" };
+free: Array<TimeRange>, } | { "type": "audit", items: Array<AuditEntry>, } | { "type": "settings", settings: Settings, } | { "type": "integrations", items: Array<Integration>, } | { "type": "integration", integration: Integration, 
+/**
+ * After refreshing Google: how the plan's calendar there went, if the plan is copied to it.
+ */
+plan_calendar?: PlanCalendar, } | { "type": "event", event: Event, } | { "type": "ok" };
 
 /** Everything the user can do (docs/decisions/0017). `parity.test.tsx` needs an entry for each. */
 export const CAPABILITIES = {

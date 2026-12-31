@@ -1,7 +1,7 @@
 //! The plan, between the wire format and the domain model.
 
 use anyhow::{Result, bail};
-use friday_application::planning::{Conflict, PlanView, ReviewState};
+use friday_application::planning::{CalendarState, Conflict, PlanView, ReviewState};
 use friday_application::time::to_local;
 use friday_domain::planning as domain;
 use friday_domain::schedule::TimeSpan;
@@ -81,10 +81,14 @@ pub fn plan(view: &PlanView) -> Plan {
         }),
         can_undo: view.can_undo,
         without_estimate: view.without_estimate as u32,
-        calendar: view.calendar.as_ref().map(|calendar| PlanCalendar {
-            problem: calendar.problem.clone(),
-            synced_at: calendar.synced_at.map(|at| at.to_string()),
-        }),
+        calendar: view.calendar.as_ref().map(calendar),
+    }
+}
+
+pub fn calendar(state: &CalendarState) -> PlanCalendar {
+    PlanCalendar {
+        problem: state.problem.clone(),
+        synced_at: state.synced_at.map(|at| at.to_string()),
     }
 }
 

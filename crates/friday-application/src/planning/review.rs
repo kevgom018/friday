@@ -20,9 +20,8 @@ use tokio::time::sleep;
 
 use super::{Facts, PlanService, suggest};
 use crate::ports::Models;
+use crate::time::LOOK_AT_THE_CLOCK;
 
-/// Timers stand still while the computer sleeps, so the clock is looked at this often.
-const LOOK_AT_THE_CLOCK: Duration = Duration::from_secs(10 * 60);
 /// The accounts get to say what's new first.
 const START: Duration = Duration::from_secs(2);
 /// Several changes in a row become one round.

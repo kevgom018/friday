@@ -53,7 +53,8 @@ function PlanCopy() {
       </header>
       <p className="hint">
         Writes the blocks you approve to a calendar called Friday, which you make in Google Calendar. She
-        writes nowhere else, and follows what you move or delete there.
+        writes nowhere else, and follows what you move or delete there. To see that at once, open the Schedule
+        or refresh Google.
       </p>
       <Problem>{error ?? calendar?.problem}</Problem>
       <footer>

@@ -66,7 +66,7 @@ impl ImportService {
             // their own way.
             let plan = self.plans.load().await?;
             let description = |event: &ImportedEvent| event.description.clone().unwrap_or_default();
-            let is_own = |event: &ImportedEvent| plan.is_own_copy(&event.external_id, &description(event));
+            let is_own = |event: &ImportedEvent| plan.is_own_copy(event.id_there(), &description(event));
             found.events.events.retain(|event| !is_own(event));
         }
         let days = days(window)?;

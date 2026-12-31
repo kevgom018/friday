@@ -106,7 +106,9 @@ board, or run `friday plan make`. Nothing is planned until you approve it.
   also when you tell her about a new appointment in a chat.
 - **In Google Calendar too, if you want**: off until you turn it on (Settings → Connections, or
   `friday plan calendar on`). Friday writes the blocks you approved to a calendar called Friday that you
-  make, and nowhere else. Move or delete one there and the plan follows. She can't delete events: one that
+  make, and nowhere else. Move or delete one there and the plan follows: moments after you open the Schedule or
+  run `friday plan`, when you refresh Google (`friday integrations refresh google`), and otherwise within half an
+  hour. She can't delete events: one that
   isn't planned any more says so. [How to set it up](operations.md#the-plan-in-google-calendar).
 
 When and how you like to work is in [`[planner]`](configuration.md#planner).

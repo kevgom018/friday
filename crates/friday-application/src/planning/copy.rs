@@ -2,10 +2,11 @@
 //! lets Friday do it: only blocks that they approved are ever in the plan. What to write is up to
 //! the domain (`Plan::writes`); this looks, writes one thing at a time, and keeps track.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex as StdMutex, PoisonError};
 use std::time::Duration;
 
 use anyhow::{Context, Result};
+use chrono::{DateTime, TimeDelta, Utc};
 use friday_domain::audit::{AuditLog, AuditOutcome, ToolRecord};
 use friday_domain::events::DomainEvent;
 use friday_domain::planning::{PlanRepository, Write, WriteKind};
@@ -14,13 +15,16 @@ use serde_json::json;
 use tokio::sync::{Mutex, Notify};
 use tokio::time::sleep;
 
+use super::CalendarState;
 use crate::ports::{Clock, EventPublisher, PlanCalendar};
-use crate::time::to_local;
+use crate::time::{to_local, wait_by_the_clock};
 
 /// How often to look for what the user moved or deleted there.
 const EVERY: Duration = Duration::from_secs(30 * 60);
 /// After a failure, doubling up to `EVERY`.
 const RETRY: Duration = Duration::from_secs(2 * 60);
+/// Somebody who opens the schedule again and again leads to one visit in this time. Google counts them.
+const FRESH: TimeDelta = TimeDelta::minutes(1);
 /// Several changes in a row become one visit.
 const PAUSE: Duration = Duration::from_millis(300);
 
@@ -34,6 +38,8 @@ pub struct CopyService {
     changed: Arc<Notify>,
     /// Two at once could both write the same block.
     one_at_a_time: Mutex<()>,
+    /// When the last visit was, or was asked for.
+    looked: StdMutex<Option<DateTime<Utc>>>,
 }
 
 impl CopyService {
@@ -56,6 +62,7 @@ impl CopyService {
             clock,
             changed,
             one_at_a_time: Mutex::default(),
+            looked: StdMutex::default(),
         }
     }
 
@@ -108,7 +115,7 @@ impl CopyService {
             match wait {
                 Some(wait) => {
                     tokio::select! {
-                        _ = sleep(wait) => {}
+                        _ = wait_by_the_clock(self.clock.as_ref(), wait) => {}
                         _ = self.changed.notified() => sleep(PAUSE).await,
                     }
                 }
@@ -120,10 +127,38 @@ impl CopyService {
         }
     }
 
+    /// Somebody is looking at the plan, so what the user changed in their calendar should show
+    /// soon. Nobody waits for it: `keep_up_to_date` goes to look, and tells the clients.
+    pub fn look_soon(&self) {
+        let now = self.clock.now().instant();
+        let mut looked = self.looked.lock().unwrap_or_else(PoisonError::into_inner);
+        if !looked.is_some_and(|at| (at..at + FRESH).contains(&now)) {
+            *looked = Some(now);
+            self.changed.notify_one();
+        }
+    }
+
+    /// The user asked for it now. How it went, unless it's off.
+    pub async fn refresh(&self) -> Option<CalendarState> {
+        let result = self.sync().await;
+        // Also when nothing changed: when it was last looked at did.
+        if !matches!(result, Ok(false)) {
+            self.events.publish(DomainEvent::PlanChanged);
+        }
+        let state = match self.plans.load().await {
+            Ok(plan) => CalendarState::of(&plan)?,
+            Err(_) => CalendarState::default(),
+        };
+        // The plan says what's wrong, except when it can't be saved or read.
+        let problem = state.problem.or_else(|| result.err().map(|err| format!("{err:#}")));
+        Some(CalendarState { problem, ..state })
+    }
+
     /// Makes the calendar say what the plan says, after taking over what the user changed there.
     /// Returns whether it's on.
     pub async fn sync(&self) -> Result<bool> {
         let _one = self.one_at_a_time.lock().await;
+        *self.looked.lock().unwrap_or_else(PoisonError::into_inner) = Some(self.clock.now().instant());
         let before = self.plans.load().await?;
         if before.copy().is_none() {
             return Ok(false);

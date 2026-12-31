@@ -406,6 +406,33 @@ test("a task from Moodle shows where it's from, and only the user's part can be 
   expect(friday.all("save_task")).toEqual([{ type: "save_task", id: ESSAY.id, notes: "ask about sources" }]);
 });
 
+test("coming back to the schedule asks for it again, so Friday looks for changes", async () => {
+  const friday = new FakeFriday();
+  const { user } = start(friday, "/schedule");
+  await screen.findByRole("heading", { name: "Schedule", level: 1 });
+  await waitFor(() => expect(friday.all("list_schedule")).toHaveLength(1));
+  window.dispatchEvent(new Event("focus"));
+  await waitFor(() => expect(friday.all("list_schedule")).toHaveLength(2));
+  await user.keyboard("{Meta>}1{/Meta}");
+  await waitFor(() => expect(screen.queryByRole("heading", { name: "Schedule", level: 1 })).toBeNull());
+  await user.keyboard("{Meta>}3{/Meta}");
+  await waitFor(() => expect(friday.all("list_schedule")).toHaveLength(3));
+});
+
+test("refreshing Google shows how each side of it is doing", async () => {
+  const friday = new FakeFriday();
+  friday.integrations = [{ ...GOOGLE, state: "connected" }];
+  friday.plan = { ...friday.plan, calendar: { synced_at: CHAT.updated_at } };
+  const { user } = start(friday, "/settings");
+  await user.click(await screen.findByRole("button", { name: "Refresh Google" }));
+  expect(friday.all("refresh_integration")).toEqual([{ type: "refresh_integration", name: "google" }]);
+  friday.plan = { ...friday.plan, calendar: { problem: "Sign in to Google again." } };
+  await friday.event({ kind: "plan_updated" });
+  const plan = within(await screen.findByRole("listitem", { name: "Plan in Google Calendar" }));
+  await plan.findByText("Sign in to Google again.");
+  within(screen.getByRole("listitem", { name: "Google" })).getByText("connected");
+});
+
 test("a refresh of an account shows its new work at once", async () => {
   const friday = new FakeFriday();
   start(friday, "/work");

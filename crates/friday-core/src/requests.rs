@@ -7,6 +7,7 @@ use anyhow::{Result, bail};
 use friday_application::advice::Searches;
 use friday_application::agent::said_by_user;
 use friday_application::planning::NewTime;
+use friday_application::refresh::refresh;
 use friday_domain::audit::AuditQuery;
 use friday_domain::conversations::{ConversationQuery, PrivateSources, unfinished_question};
 use friday_domain::{ClientSource, Title};
@@ -141,6 +142,7 @@ pub async fn answer(friday: &Arc<Friday>, request: ClientMessage) -> Result<Daem
             days,
             include_cancelled,
         } => {
+            friday.plan_copy.look_soon();
             let schedule = friday.schedule.list(from.as_deref(), days, include_cancelled).await?;
             DaemonMessage::Schedule {
                 events: schedule.events.iter().map(convert::event).collect(),
@@ -150,7 +152,10 @@ pub async fn answer(friday: &Arc<Friday>, request: ClientMessage) -> Result<Daem
         ClientMessage::SetEventBusy { event, busy } => DaemonMessage::CalendarEvent {
             event: convert::set_event_busy(&friday.schedule, &event, busy).await?,
         },
-        ClientMessage::GetPlan { from, days } => plan_reply(friday.plans.view(from.as_deref(), days).await)?,
+        ClientMessage::GetPlan { from, days } => {
+            friday.plan_copy.look_soon();
+            plan_reply(friday.plans.view(from.as_deref(), days).await)?
+        }
         ClientMessage::MakePlan(limits) => plan_reply(friday.plans.make(convert::plan::to_limits(limits)).await)?,
         ClientMessage::Prepare { item } => {
             let agent = friday.agent().await?;
@@ -245,13 +250,19 @@ pub async fn answer(friday: &Arc<Friday>, request: ClientMessage) -> Result<Daem
         },
         ClientMessage::ConnectIntegration { name } => DaemonMessage::Integration {
             integration: convert::integration_view(&friday.integrations.connect(&name).await?),
+            plan_calendar: None,
         },
         ClientMessage::DisconnectIntegration { name } => DaemonMessage::Integration {
             integration: convert::integration_view(&friday.integrations.disconnect(&name).await?),
+            plan_calendar: None,
         },
-        ClientMessage::RefreshIntegration { name } => DaemonMessage::Integration {
-            integration: convert::integration_view(&friday.integrations.refresh(&name).await?),
-        },
+        ClientMessage::RefreshIntegration { name } => {
+            let refreshed = refresh(&friday.integrations, &friday.plan_copy, &name).await?;
+            DaemonMessage::Integration {
+                integration: convert::integration_view(&refreshed.integration),
+                plan_calendar: refreshed.plan_calendar.as_ref().map(convert::plan::calendar),
+            }
+        }
         ClientMessage::Chat { .. } | ClientMessage::Subscribe => {
             bail!("this message isn't a request with a single reply")
         }

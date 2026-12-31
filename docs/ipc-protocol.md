@@ -281,6 +281,10 @@ kind can be left out.
 copied from a calendar has `imported`, as tasks do; with `gone`, it's listed only with
 `include_cancelled`.
 
+While the plan is copied to Google Calendar, this and `get_plan` also make Friday look there for what the user
+moved or deleted, at most once a minute. The reply doesn't wait for it: a `plan_updated` event follows if
+something changed.
+
 An event has `busy`, whether it takes up the user's time, and `busy_chosen`, whether the user said
 so or Friday worked it out.
 
@@ -423,6 +427,14 @@ The last three reply when the server has answered or failed, which can take up t
 If connecting fails the reply is `error` and it stays as it was. If refreshing fails the reply
 is still `integration`, with the `problem`.
 
+Refreshing `google` also brings the plan's calendar up to date, if the plan is copied to it. How that went is in
+`plan_calendar`, as in [the plan](#the-plan). One side can fail and the other not:
+
+```json
+{"type": "integration", "integration": {"name": "google", "state": "connected", "...": "..."},
+ "plan_calendar": {"problem": "...", "synced_at": "2026-12-30T15:00:00Z"}}
+```
+
 ### subscribe
 
 ```json
@@ -496,7 +508,7 @@ Answers at once, even while loading.
 | --- | --- |
 | 1 | Phase 1: `chat` with a client-chosen session name, `reset`, `status`. |
 | 2 | Phase 2: stored conversations (`turn_started`, `list_conversations`, `get_conversation`, `rename_conversation`, `archive_conversation`), `subscribe` and events, `protocol` in `status`; `reset` removed. |
-| 3 | Phase 3: approvals have ids and can be answered from any connection (`answer_approval` replaces `confirm`); turns outlive their client; `cancel_turn`, `text_delta`, work board, schedule, audit and settings requests; `status` has a `state`; a malformed line gets `error` instead of closing the connection. Added since: `delete_conversation`, `conversation_deleted`; in Phase 4 the integration requests, `integration_updated`, an optional `reason` on approvals and `confirm_request`, `private_provider` and `keys` in the settings, and `search_key` in `status`; in Phase 5 the requests about [the plan](#the-plan), `plan_updated`, `set_event_busy`, milestones (`parent_id` on goals) and study material (`material` on tasks), `planner` in the settings, and `planning` in `status`; `fallback_models` in the settings and `used_up` in `status`. |
+| 3 | Phase 3: approvals have ids and can be answered from any connection (`answer_approval` replaces `confirm`); turns outlive their client; `cancel_turn`, `text_delta`, work board, schedule, audit and settings requests; `status` has a `state`; a malformed line gets `error` instead of closing the connection. Added since: `delete_conversation`, `conversation_deleted`; in Phase 4 the integration requests, `integration_updated`, an optional `reason` on approvals and `confirm_request`, `private_provider` and `keys` in the settings, and `search_key` in `status`; in Phase 5 the requests about [the plan](#the-plan), `plan_updated`, `set_event_busy`, milestones (`parent_id` on goals) and study material (`material` on tasks), `planner` in the settings, and `planning` in `status`; `fallback_models` in the settings and `used_up` in `status`; after it, `plan_calendar` in `integration`. |
 
 ## Adding a message
 

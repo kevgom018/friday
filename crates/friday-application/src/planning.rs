@@ -87,9 +87,20 @@ pub struct ReviewState {
     pub problem: Option<String>,
 }
 
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct CalendarState {
     pub problem: Option<String>,
     pub synced_at: Option<Timestamp>,
+}
+
+impl CalendarState {
+    /// `None` while the plan isn't copied anywhere.
+    fn of(plan: &Plan) -> Option<Self> {
+        plan.copy().map(|copy| Self {
+            problem: copy.problem.clone(),
+            synced_at: copy.synced_at,
+        })
+    }
 }
 
 pub struct TaskName {
@@ -418,10 +429,7 @@ impl PlanService {
             without_estimate,
             tasks: names,
             serves,
-            calendar: plan.copy().map(|copy| CalendarState {
-                problem: copy.problem.clone(),
-                synced_at: copy.synced_at,
-            }),
+            calendar: CalendarState::of(plan),
             in_calendar: plan.in_calendar(),
         })
     }

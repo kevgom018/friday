@@ -20,6 +20,7 @@ export function Schedule() {
   const { data, error } = useRead(
     { type: "list_schedule", from: isoDate(start), days: 7, include_cancelled: cancelled },
     "schedule",
+    { onReturn: true },
   );
   const days = useMemo(() => Array.from({ length: 7 }, (_, index) => addDays(start, index)), [start]);
   const events = data?.events ?? [];

@@ -1097,6 +1097,69 @@ async fn an_approved_plan_is_written_to_the_calendar_when_thats_on() {
     }
 }
 
+/// The user moves a block in Google Calendar and asks for it here. What Friday reads there and the
+/// plan's calendar each say how it went, whatever happens to the other.
+#[tokio::test]
+async fn refreshing_google_brings_what_was_moved_in_the_plans_calendar() {
+    let daemon = Daemon::start().await;
+    google_with_a_meeting(&daemon.script, 5, &[]);
+    let mut client = daemon.connect().await;
+    let due = (chrono::Local::now() + chrono::TimeDelta::days(6))
+        .date_naive()
+        .to_string();
+    let task = json!({"type": "save_task", "title": "Read", "estimate_minutes": 60, "due": due});
+    client.request(task).await;
+    let plan = client.request(json!({"type": "make_plan"})).await["plan"]["proposal"].clone();
+    let approve = json!({"type": "approve_plan", "plan": plan["id"], "version": plan["version"]});
+    client.request(approve).await;
+    client.request(json!({"type": "set_plan_calendar", "on": true})).await;
+    assert_eq!(daemon.script.agenda().events.len(), 1);
+
+    let day = (chrono::Local::now() + chrono::TimeDelta::days(3)).date_naive();
+    let at = |hour| {
+        let time = day.and_hms_opt(hour, 0, 0).unwrap();
+        time.and_local_timezone(chrono::Local).unwrap()
+    };
+    let move_to = |hour| {
+        let mut agenda = daemon.script.agenda();
+        agenda.events[0]["start"] = json!({"dateTime": at(hour).to_rfc3339()});
+        agenda.events[0]["end"] = json!({"dateTime": at(hour + 1).to_rfc3339()});
+    };
+    let connect = json!({"type": "connect_integration", "name": "google"});
+    let connected = client.request(connect).await;
+    assert!(connected.get("plan_calendar").is_none(), "{connected}");
+    let refresh = json!({"type": "refresh_integration", "name": "google"});
+    let starts = async |client: &mut friday_testkit::Client| {
+        let plan = client.request(json!({"type": "get_plan"})).await;
+        let start = plan["plan"]["blocks"][0]["start"].as_str().unwrap().to_string();
+        chrono::DateTime::parse_from_str(&start, "%Y-%m-%dT%H:%M%:z").unwrap()
+    };
+    move_to(19);
+    let refreshed = client.request(refresh.clone()).await;
+    assert_eq!(refreshed["integration"]["state"], "connected", "{refreshed}");
+    assert!(refreshed["plan_calendar"]["synced_at"].is_string(), "{refreshed}");
+    assert!(refreshed["plan_calendar"].get("problem").is_none(), "{refreshed}");
+    assert_eq!(starts(&mut client).await, at(19));
+
+    // Each side says how it went, whatever happens to the other.
+    let calendars = "/calendar/v3/users/me/calendarList";
+    daemon.script.google(calendars, json!("not a list"));
+    move_to(18);
+    let refreshed = client.request(refresh.clone()).await;
+    assert_eq!(refreshed["integration"]["state"], "failing", "{refreshed}");
+    assert!(refreshed["plan_calendar"].get("problem").is_none(), "{refreshed}");
+    assert_eq!(starts(&mut client).await, at(18));
+    google_with_a_meeting(&daemon.script, 5, &[]);
+    daemon.script.agenda().refuse_sign_in = true;
+    let refreshed = client.request(refresh.clone()).await;
+    assert_eq!(refreshed["integration"]["state"], "connected", "{refreshed}");
+    assert!(refreshed["plan_calendar"]["problem"].is_string(), "{refreshed}");
+
+    client.request(json!({"type": "set_plan_calendar", "on": false})).await;
+    let refreshed = client.request(refresh).await;
+    assert!(refreshed.get("plan_calendar").is_none(), "{refreshed}");
+}
+
 /// Nobody asked: an exam arrives from Google, and there's a plan for it to look at. Its title, which
 /// somebody else wrote, can't make her do more than that.
 #[tokio::test]

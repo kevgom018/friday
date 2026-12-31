@@ -24,7 +24,7 @@ use serde_json::{Value, json};
 struct World {
     planner: Planner,
     google: Script,
-    copy: CopyService,
+    copy: Arc<CopyService>,
     _dir: tempfile::TempDir,
 }
 
@@ -65,7 +65,7 @@ impl World {
         Self {
             planner,
             google,
-            copy,
+            copy: Arc::new(copy),
             _dir: dir,
         }
     }
@@ -196,6 +196,52 @@ async fn what_the_user_does_in_google_calendar_counts() {
     );
 }
 
+/// The user moves a block in Google Calendar, and comes back to Friday.
+#[tokio::test]
+async fn looking_at_the_plan_looks_at_the_calendar_too_but_not_all_the_time() {
+    let world = World::planned().await;
+    world.copy.turn(true).await.unwrap();
+    let copy = world.copy.clone();
+    let running = tokio::spawn(async move { copy.keep_up_to_date().await });
+    let move_to = |hour| {
+        let to = span(14, hour, hour + 1);
+        let mut agenda = world.google.agenda();
+        agenda.events[0]["start"] = json!({"dateTime": to.start().to_rfc3339()});
+        agenda.events[0]["end"] = json!({"dateTime": to.end().to_rfc3339()});
+    };
+    let is_at = async |hour| {
+        let blocks = world.planner.view().await.blocks;
+        blocks.iter().any(|block| block.span == span(14, hour, hour + 1))
+    };
+    let settle = || tokio::time::sleep(std::time::Duration::from_millis(800));
+    settle().await;
+
+    world.later(2);
+    move_to(19);
+    world.copy.look_soon();
+    for _ in 0..100 {
+        if is_at(19).await {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert!(is_at(19).await);
+
+    settle().await;
+    let asked = world.google.google_requests().len();
+    move_to(17);
+    for _ in 0..5 {
+        world.copy.look_soon();
+    }
+    settle().await;
+    assert_eq!(world.google.google_requests().len(), asked, "it looked a moment ago");
+    world.later(2);
+    world.copy.look_soon();
+    settle().await;
+    assert!(is_at(17).await);
+    running.abort();
+}
+
 #[tokio::test]
 async fn undoing_a_plan_marks_what_was_written() {
     let world = World::planned().await;
@@ -280,8 +326,9 @@ impl AccountItems for Google {
 async fn copies_that_come_back_with_the_users_calendar_arent_events() {
     let world = World::planned().await;
     world.copy.turn(true).await.unwrap();
+    // The reader puts what kind of thing it is before Google's id.
     let seen = |event: &Value| ImportedEvent {
-        external_id: event["id"].as_str().unwrap().into(),
+        external_id: format!("event:{}", event["id"].as_str().unwrap()),
         title: Title::new(event["summary"].as_str().unwrap()).unwrap(),
         span: span(12, 10, 11),
         all_day: false,
@@ -294,7 +341,7 @@ async fn copies_that_come_back_with_the_users_calendar_arent_events() {
     // The user can write over the note, and anyone can write something like it.
     events[0].description = None;
     let mut meeting = events[1].clone();
-    meeting.external_id = "m1".into();
+    meeting.external_id = "event:m1".into();
     meeting.description = Some("friday-block-00000000-0000-4000-8000-000000000000".into());
     events.push(meeting);
     let import = ImportService::new(
@@ -312,5 +359,5 @@ async fn copies_that_come_back_with_the_users_calendar_arent_events() {
     let window = TimeSpan::new(at(1, 0), at(30, 0)).unwrap();
     let here = world.planner.database.list(window, true).await.unwrap();
     assert_eq!(here.len(), 1);
-    assert_eq!(here[0].origin.external_id.as_deref(), Some("m1"));
+    assert_eq!(here[0].origin.external_id.as_deref(), Some("event:m1"));
 }

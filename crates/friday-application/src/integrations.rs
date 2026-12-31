@@ -20,6 +20,7 @@ use crate::imports::ImportService;
 use crate::ports::{
     AccountItems, Clock, EventPublisher, IntegrationHost, IntegrationKind, Mailbox, Opened, Tool, ToolRegistry,
 };
+use crate::time::wait_by_the_clock;
 
 /// How often to read the accounts again.
 const RENEW_EVERY: Duration = Duration::from_secs(30 * 60);
@@ -262,7 +263,8 @@ impl IntegrationService {
     async fn keep_up_to_date(&self) {
         let mut wait = RETRY_AFTER;
         loop {
-            tokio::time::sleep(if self.any_failing().await { wait } else { RENEW_EVERY }).await;
+            let until_next = if self.any_failing().await { wait } else { RENEW_EVERY };
+            wait_by_the_clock(self.clock.as_ref(), until_next).await;
             let mut all_well = true;
             for account in Account::ALL {
                 let connected = self

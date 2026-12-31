@@ -54,16 +54,35 @@ export async function ask<T extends DaemonMessage["type"]>(
   return reply as Reply<T>;
 }
 
+type ReadOptions = {
+  /** Also asks when the screen opens or the user comes back to the window. Friday takes it as a sign to
+   * look for changes made elsewhere, which then arrive as events. */
+  onReturn?: boolean;
+};
+
 /** Reads something from Friday and keeps it fresh: events make it load again (`refresh`). */
-export function useRead<T extends DaemonMessage["type"]>(message: Request, expected: T) {
+export function useRead<T extends DaemonMessage["type"]>(
+  message: Request,
+  expected: T,
+  { onReturn = false }: ReadOptions = {},
+) {
   const { transport } = useFriday();
   const { type, ...rest } = message;
-  return useQuery({
+  const read = useQuery({
+    refetchOnMount: onReturn ? "always" : true,
     queryKey: [type, rest],
     queryFn: () => ask(transport, message, expected),
     // Keeps showing the old list while a new search or week loads.
     placeholderData: type === "get_conversation" ? undefined : (previous) => previous,
   });
+  const { refetch } = read;
+  useEffect(() => {
+    if (!onReturn) return;
+    const again = () => void refetch();
+    window.addEventListener("focus", again);
+    return () => window.removeEventListener("focus", again);
+  }, [onReturn, refetch]);
+  return read;
 }
 
 /** Sends a change, and remembers whether it's under way and what went wrong. */
