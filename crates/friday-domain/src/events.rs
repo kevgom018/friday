@@ -26,6 +26,8 @@ pub enum DomainEvent {
     EventSaved(CalendarEvent),
     RoutineSaved(Routine),
     SettingsChanged,
+    /// One was made, or couldn't be.
+    BackupsChanged,
     /// Its blocks, or what's proposed.
     PlanChanged,
     /// Connected, disconnected, refreshed or failing, with how many tools it offers now.

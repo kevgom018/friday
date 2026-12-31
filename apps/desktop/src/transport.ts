@@ -35,6 +35,16 @@ export interface Transport {
   subscribe(onEvent: (event: Event | null) => void): Promise<void>;
 }
 
+/** What's in a backup that was opened. */
+export type BackupSummary = {
+  made_at: string;
+  conversations: number;
+  tasks: number;
+  events: number;
+  /** Without them, the current ones stay. */
+  has_settings: boolean;
+};
+
 /** What only the computer Friday runs on can do. A client elsewhere won't have it. */
 export interface Host {
   saveKey(provider: string, key: string): Promise<void>;
@@ -51,6 +61,13 @@ export interface Host {
   /** Signs in to an account in the browser, and waits until the user has. */
   signIn(account: string, client: { id: string; secret: string | null } | null): Promise<void>;
   cancelSignIn(): Promise<void>;
+  /** Saves what backups are encrypted with, typed twice, in the keychain. */
+  savePassphrase(passphrase: string, again: string): Promise<void>;
+  /** Opens a backup to look at: a file, or the name of one in the folder. Changes nothing. */
+  openBackup(file: string, passphrase: string): Promise<BackupSummary>;
+  /** Puts the opened one in place. Returns the folder with what was there before. */
+  restoreBackup(): Promise<string>;
+  closeBackup(): Promise<void>;
   startDaemon(): Promise<void>;
   openLink(url: string): Promise<void>;
 }

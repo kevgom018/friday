@@ -60,6 +60,7 @@ accident.
 | [0038](0038-friday-deletes-her-own-events.md) | Friday deletes the events she made, and Google's questions go to the user | Accepted |
 | [0039](0039-reading-google-calendar-over-mcp.md) | Google Calendar is read through Google's MCP server, and the user chooses the calendars | Accepted |
 | [0040](0040-reading-gmail-over-mcp.md) | Gmail is read through Google's MCP server, and Friday says what's missing | Accepted |
+| [0041](0041-encrypted-backups.md) | Backups are ordinary encrypted files, and restoring happens before Friday starts | Accepted |
 
 ## Template
 

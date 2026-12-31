@@ -58,6 +58,7 @@ impl EventPublisher for Broadcast {
             }
             DomainEvent::PlanChanged => Event::PlanUpdated,
             DomainEvent::SettingsChanged => Event::SettingsUpdated,
+            DomainEvent::BackupsChanged => Event::BackupsUpdated,
             DomainEvent::IntegrationChanged { integration, tools } => Event::IntegrationUpdated {
                 integration: convert::integration(&integration, tools),
             },

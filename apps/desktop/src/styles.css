@@ -1729,6 +1729,12 @@ details pre {
   font-size: 14px;
 }
 
+.backup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .location {
   display: grid;
   gap: 8px;

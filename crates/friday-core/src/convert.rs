@@ -1,6 +1,7 @@
 //! Between the wire format and the domain model. Text from a client or the model becomes
 //! value objects here, so a bad date or priority is refused before any use case runs.
 
+pub mod backups;
 pub mod plan;
 
 use anyhow::Result;
@@ -220,6 +221,7 @@ pub fn settings_changes(wire: SettingsChanges) -> domain_settings::SettingsChang
         user_name: text_change(wire.user_name),
         persona: text_change(wire.persona),
         planner: wire.planner.map(planner_changes).unwrap_or_default(),
+        ..Default::default()
     }
 }
 

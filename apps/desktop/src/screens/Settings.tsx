@@ -9,6 +9,7 @@ import type {
 import { APPEARANCES, type Appearance } from "../state/appearance";
 import { useChange, useFriday, useRead } from "../state/friday";
 import { Action, Badge, Choice, Field, Problem, ScreenHeader, Toggle } from "../ui/parts";
+import { Backups } from "./Backups";
 import { Connections } from "./Connections";
 
 type Props = { appearance: Appearance; onAppearance: (appearance: Appearance) => void };
@@ -30,6 +31,7 @@ export function Settings({ appearance, onAppearance }: Props) {
             <Planning key={JSON.stringify(settings.planner)} planner={settings.planner} />
             <Connections />
             {host && <Keys keys={settings.keys} />}
+            {host && <Backups host={host} />}
           </>
         )}
         <section className="panel" aria-labelledby="appearance">

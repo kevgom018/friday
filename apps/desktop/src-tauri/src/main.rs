@@ -35,6 +35,7 @@ fn main() -> anyhow::Result<()> {
     app.plugin(tauri_plugin_opener::init())
         .manage(daemon)
         .manage(commands::SigningIn::default())
+        .manage(commands::Restoring::default())
         .invoke_handler(tauri::generate_handler![
             commands::request,
             commands::chat,
@@ -47,6 +48,10 @@ fn main() -> anyhow::Result<()> {
             commands::has_client,
             commands::sign_in,
             commands::cancel_sign_in,
+            commands::save_passphrase,
+            commands::open_backup,
+            commands::restore_backup,
+            commands::close_backup,
             commands::start_daemon,
             commands::open_link,
         ])

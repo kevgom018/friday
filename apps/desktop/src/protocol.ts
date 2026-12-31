@@ -27,6 +27,42 @@ detail: string | null, };
 
 export type AuditOutcome = "ok" | "error" | "declined" | "unknown_tool";
 
+export type Backup = { 
+/**
+ * Its file.
+ */
+name: string, made_at: string, bytes: number, };
+
+export type BackupChanges = { nightly?: boolean, 
+/**
+ * The whole path. An empty one goes back to the usual place.
+ */
+folder?: string, keep?: number, };
+
+export type BackupStatus = { nightly: boolean, made_at?: string, problem?: string, };
+
+export type Backups = { nightly: boolean, 
+/**
+ * Where they go. Missing when there's no usual place on this computer and none was chosen.
+ */
+folder?: string, 
+/**
+ * Whether the user chose that folder.
+ */
+is_chosen: boolean, keep: number, has_passphrase: boolean, 
+/**
+ * When the last one was made.
+ */
+made_at?: string, 
+/**
+ * Why the last try didn't work out.
+ */
+problem?: string, 
+/**
+ * Newest first.
+ */
+items: Array<Backup>, };
+
 export type Block = { id: string, task_id: string, title: string, 
 /**
  * Local time with UTC offset.
@@ -414,13 +450,13 @@ start?: string, minutes?: number, } | { "type": "approve_plan", plan: string, ve
  * The `value` of one of the options. Missing if they closed the question: it can still be
  * asked again.
  */
-choice?: string, } | { "type": "set_block", block: string, status: BlockStatus, } | { "type": "move_block", block: string, start?: string, minutes?: number, } | { "type": "list_audit", limit?: number, before?: number, conversation?: string, outcome?: AuditOutcome, } | { "type": "get_settings" } | { "type": "update_settings" } & SettingsChanges | { "type": "init_config" } | { "type": "reload_credentials" } | { "type": "list_integrations" } | { "type": "connect_integration", name: string, } | { "type": "choose_calendars", name: string, calendars: Array<string>, } | { "type": "preview_disconnect", name: string, } | { "type": "disconnect_integration", name: string, } | { "type": "refresh_integration", name: string, } | { "type": "subscribe" } | { "type": "status" };
+choice?: string, } | { "type": "set_block", block: string, status: BlockStatus, } | { "type": "move_block", block: string, start?: string, minutes?: number, } | { "type": "list_audit", limit?: number, before?: number, conversation?: string, outcome?: AuditOutcome, } | { "type": "get_settings" } | { "type": "update_settings" } & SettingsChanges | { "type": "init_config" } | { "type": "reload_credentials" } | { "type": "list_integrations" } | { "type": "connect_integration", name: string, } | { "type": "choose_calendars", name: string, calendars: Array<string>, } | { "type": "preview_disconnect", name: string, } | { "type": "disconnect_integration", name: string, } | { "type": "refresh_integration", name: string, } | { "type": "get_backups" } | { "type": "set_backups" } & BackupChanges | { "type": "make_backup" } | { "type": "apply_restore" } | { "type": "subscribe" } | { "type": "status" };
 
 export type Event = { "kind": "turn_started", conversation: string, text: string, source: string, } | { "kind": "text_delta", conversation: string, text: string, } | { "kind": "text", conversation: string, text: string, } | { "kind": "tool_started", conversation: string, name: string, input: JsonValue, } | { "kind": "tool_finished", conversation: string, name: string, ok: boolean, } | { "kind": "confirm_requested", approval: Approval, } | { "kind": "approval_resolved", approval: string, conversation: string, approved?: boolean, by?: string, } | { "kind": "turn_finished", conversation: string, ok: boolean, 
 /**
  * The user stopped it, so `ok` is false but nothing went wrong.
  */
-stopped: boolean, error?: string, } | { "kind": "conversation_updated", conversation: ConversationSummary, } | { "kind": "conversation_deleted", conversation: string, } | { "kind": "work_updated", item: WorkItem, id: string, title: string, status: string, } | { "kind": "work_imported" } | { "kind": "schedule_updated" } | { "kind": "plan_updated" } | { "kind": "settings_updated" } | { "kind": "integration_updated", integration: Integration, } | { "kind": "status_updated", state: AssistantState, } | { "kind": "lagged", missed: number, };
+stopped: boolean, error?: string, } | { "kind": "conversation_updated", conversation: ConversationSummary, } | { "kind": "conversation_deleted", conversation: string, } | { "kind": "work_updated", item: WorkItem, id: string, title: string, status: string, } | { "kind": "work_imported" } | { "kind": "schedule_updated" } | { "kind": "plan_updated" } | { "kind": "settings_updated" } | { "kind": "backups_updated" } | { "kind": "integration_updated", integration: Integration, } | { "kind": "status_updated", state: AssistantState, } | { "kind": "lagged", missed: number, };
 
 export type DaemonMessage = { "type": "turn_started", conversation: string, } | { "type": "text_delta", text: string, } | { "type": "text", text: string, } | { "type": "tool_started", name: string, input: JsonValue, } | { "type": "tool_finished", name: string, ok: boolean, } | { "type": "confirm_request", approval: string, tool: string, input: JsonValue, 
 /**
@@ -450,7 +486,7 @@ search_key?: KeySource,
 /**
  * How looking at the plan by herself goes.
  */
-planning?: PlanReview, version: string, protocol: number, } | { "type": "conversations", items: Array<ConversationSummary>, } | { "type": "conversation", summary: ConversationSummary, transcript: Array<TranscriptItem>, 
+planning?: PlanReview, backup?: BackupStatus, version: string, protocol: number, } | { "type": "conversations", items: Array<ConversationSummary>, } | { "type": "conversation", summary: ConversationSummary, transcript: Array<TranscriptItem>, 
 /**
  * The question that a failed turn left without an answer. The transcript ends with what
  * Friday found for it, and sending the same text again carries on from there.
@@ -475,7 +511,7 @@ because?: LeftoverReason, } | { "type": "audit", items: Array<AuditEntry>, } | {
 /**
  * After refreshing Google: how the plan's calendar there went, if the plan is copied to it.
  */
-plan_calendar?: PlanCalendar, } | { "type": "disconnect_preview", 
+plan_calendar?: PlanCalendar, } | { "type": "backups", backups: Backups, } | { "type": "disconnect_preview", 
 /**
  * Events copied from it, which are deleted.
  */
@@ -537,6 +573,11 @@ export const CAPABILITIES = {
   DisconnectIntegration: ["preview_disconnect", "disconnect_integration"],
   ChooseCalendars: ["list_integrations", "choose_calendars"],
   RefreshIntegration: ["refresh_integration"],
+  ViewBackups: ["get_backups"],
+  MakeBackup: ["make_backup"],
+  SetBackups: ["set_backups"],
+  SetPassphrase: ["reload_credentials"],
+  RestoreBackup: ["apply_restore"],
   Status: ["status"],
   StartDaemon: [],
   Watch: ["subscribe"],

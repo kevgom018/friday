@@ -301,6 +301,11 @@ and doesn't let Friday read any more.
 `account_calendars` has Google's calendars, in the order it lists them, and which ones the user `chose`. One that's
 `busy_only` doesn't say what its events are, so it can't be chosen. Disconnecting empties it.
 
+### backup_state
+
+One row: the last night with a backup, when it was made, and why the last try didn't work. The backups themselves are
+files in a folder that the user chooses ([ADR 0041](decisions/0041-encrypted-backups.md)), and `friday.toml` says which.
+
 ## Conventions
 
 | Topic | Rule |
@@ -326,6 +331,9 @@ in-process CLI can use the database at the same time.
 - SQLite's `PRAGMA user_version` stores how many migrations have run. On open, the
   missing ones run in order, each in its own transaction.
 - **Never edit a migration that has shipped.** Fix forward with a new one.
+- Before the missing ones run, the database is copied to `friday.db.before-N`, `N` being the version it had. The last two
+  copies are kept. To go back: stop the daemon, install the older Friday, and put the copy in the place of `friday.db`
+  (without `friday.db-wal` and `friday.db-shm`).
 - A database newer than the code (a higher `user_version`) is refused with an error
   rather than opened, so an older Friday can't damage it.
 - Update this document in the same change.
@@ -347,6 +355,7 @@ in-process CLI can use the database at the same time.
 | 13 | `0013_task_places.sql` | `tasks.place`. |
 | 14 | `0014_leftovers.sql` | `block_copies.ours` and `block_copies.removal`. |
 | 15 | `0015_account_calendars.sql` | `account_calendars`, `integrations.held_back` and `events.calendar`. |
+| 16 | `0016_backups.sql` | `backup_state`. |
 
 ## Planned
 

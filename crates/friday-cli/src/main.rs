@@ -6,6 +6,7 @@
 
 mod approvals;
 mod args;
+mod backups;
 mod chat;
 mod conversations;
 mod daemon;
@@ -96,6 +97,8 @@ async fn run(cli: Cli) -> Result<()> {
         Command::Auth(command) => settings::auth(place, command).await,
         Command::Integrations { command } => integrations::integrations(place, command).await,
         Command::Config(command) => settings::config(place, command).await,
+        Command::Backup { command } => backups::backup(place, command).await,
+        Command::Restore { backup } => backups::restore(place, &backup).await,
         Command::Status => daemon::status(place).await,
         Command::Daemon(DaemonCommand::Start) => daemon::start(place).await,
         Command::Watch => daemon::watch(place).await,

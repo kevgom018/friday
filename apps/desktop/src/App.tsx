@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { ago, time } from "./format";
 import { Approvals } from "./screens/Approvals";
 import { Audit } from "./screens/Audit";
+import { Restored } from "./screens/Backups";
 import { Chats } from "./screens/Chats";
 import { Offline } from "./screens/Offline";
 import { Schedule } from "./screens/Schedule";
@@ -58,6 +59,7 @@ export function App() {
         {screen === "audit" && <Audit />}
         {screen === "settings" && <Settings appearance={appearance} onAppearance={setAppearance} />}
       </main>
+      <Restored />
       {palette && <Palette onClose={() => setPalette(false)} />}
     </div>
   );
@@ -151,6 +153,16 @@ function StatusLine() {
       {data.planning?.reviewed_at && (
         <p className="hint">
           Plan checked <time dateTime={data.planning.reviewed_at}>{ago(data.planning.reviewed_at)}</time>
+        </p>
+      )}
+      {data.backup?.problem && (
+        <p className="hint" title={data.backup.problem}>
+          The last backup didn’t work
+        </p>
+      )}
+      {data.backup?.nightly && data.backup.made_at && (
+        <p className="hint">
+          Backed up <time dateTime={data.backup.made_at}>{ago(data.backup.made_at)}</time>
         </p>
       )}
       {data.planning?.problem && (

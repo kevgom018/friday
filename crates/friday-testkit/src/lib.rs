@@ -389,6 +389,9 @@ fn build(name: &str) -> PathBuf {
 const SIGN_IN: &str =
     r#"{"client": {"id": "test-client", "secret": "not-a-real-secret"}, "refresh_token": "not-a-real-token"}"#;
 
+/// What the backups of a scratch instance are encrypted with.
+pub const PASSPHRASE: &str = "seven lazy otters sing";
+
 /// A data folder and config of its own, pointed at a fake model.
 pub struct Scratch {
     pub dir: tempfile::TempDir,
@@ -402,7 +405,7 @@ impl Scratch {
         let script = Script::default();
         let port = fake_services(script.clone()).await;
         let config = format!(
-            "# my notes\ndefault_provider = \"fake\"\n\n[providers.fake]\nkind = \"openai_compatible\"\nbase_url = \"http://127.0.0.1:{port}/v1\"\nmodel = \"fake-1\" # the model\napi_key_env = \"FRIDAY_TEST_KEY\"\n\n[providers.private]\nkind = \"openai_compatible\"\nbase_url = \"http://127.0.0.1:{port}/v1\"\nmodel = \"private-1\"\napi_key_env = \"FRIDAY_TEST_KEY\"\n\n[search]\nbase_url = \"http://127.0.0.1:{port}\"\napi_key_env = \"FRIDAY_TEST_KEY\"\n\n[moodle]\nurl = \"http://127.0.0.1:{port}/moodle\"\ntoken_env = \"FRIDAY_TEST_KEY\"\n\n[google]\ntest_server = \"http://127.0.0.1:{port}/google\"\nsign_in_env = \"FRIDAY_TEST_SIGN_IN\"\nplan_sign_in_env = \"FRIDAY_TEST_SIGN_IN\"\n\n[outlook]\ntest_server = \"http://127.0.0.1:{port}/outlook\"\nsign_in_env = \"FRIDAY_TEST_OUTLOOK\"\n\n[planner]\nsuggest = false\n"
+            "# my notes\ndefault_provider = \"fake\"\n\n[providers.fake]\nkind = \"openai_compatible\"\nbase_url = \"http://127.0.0.1:{port}/v1\"\nmodel = \"fake-1\" # the model\napi_key_env = \"FRIDAY_TEST_KEY\"\n\n[providers.private]\nkind = \"openai_compatible\"\nbase_url = \"http://127.0.0.1:{port}/v1\"\nmodel = \"private-1\"\napi_key_env = \"FRIDAY_TEST_KEY\"\n\n[search]\nbase_url = \"http://127.0.0.1:{port}\"\napi_key_env = \"FRIDAY_TEST_KEY\"\n\n[moodle]\nurl = \"http://127.0.0.1:{port}/moodle\"\ntoken_env = \"FRIDAY_TEST_KEY\"\n\n[google]\ntest_server = \"http://127.0.0.1:{port}/google\"\nsign_in_env = \"FRIDAY_TEST_SIGN_IN\"\nplan_sign_in_env = \"FRIDAY_TEST_SIGN_IN\"\n\n[outlook]\ntest_server = \"http://127.0.0.1:{port}/outlook\"\nsign_in_env = \"FRIDAY_TEST_OUTLOOK\"\n\n[planner]\nsuggest = false\n\n[backup]\npassphrase_env = \"FRIDAY_TEST_PASSPHRASE\"\n"
         );
         Self::with_config(script, &config)
     }
@@ -449,6 +452,7 @@ impl Scratch {
             .env("FRIDAY_CONFIG", self.dir.path().join("friday.toml"))
             // Set, so the keychain is never consulted.
             .env("FRIDAY_TEST_KEY", "not-a-real-key")
+            .env("FRIDAY_TEST_PASSPHRASE", PASSPHRASE)
             .env("FRIDAY_TEST_SIGN_IN", SIGN_IN)
             .env("FRIDAY_TEST_OUTLOOK", self.outlook.as_deref().unwrap_or(SIGN_IN));
         command

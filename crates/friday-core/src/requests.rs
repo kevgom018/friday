@@ -13,7 +13,7 @@ use friday_domain::conversations::{ConversationQuery, PrivateSources, unfinished
 use friday_domain::{ClientSource, Title};
 use friday_protocol::{ActiveTurn, ClientMessage, DaemonMessage, PROTOCOL_VERSION};
 
-use crate::convert::plan::plan_reply;
+use crate::convert::{backups, plan::plan_reply};
 use crate::{Friday, convert};
 
 const DEFAULT_CONVERSATIONS: u32 = 50;
@@ -31,6 +31,7 @@ pub async fn answer(friday: &Arc<Friday>, request: ClientMessage) -> Result<Daem
                 used_up: status.used_up.into_iter().map(convert::used_up).collect(),
                 key: status.key.map(convert::key_source),
                 search_key: status.search_key.map(convert::key_source),
+                backup: friday.backups.summary().await.ok().map(backups::status),
                 planning: friday.plans.review_state().await.ok().map(convert::plan::review),
                 version: env!("CARGO_PKG_VERSION").into(),
                 protocol: PROTOCOL_VERSION,
@@ -270,7 +271,15 @@ pub async fn answer(friday: &Arc<Friday>, request: ClientMessage) -> Result<Daem
             settings(friday).await?
         }
         ClientMessage::ReloadCredentials => {
+            friday.backups.passphrase_changed();
             friday.reload();
+            DaemonMessage::Ok
+        }
+        ClientMessage::GetBackups => backups::reply(friday.backups.view().await?),
+        ClientMessage::SetBackups(changes) => backups::reply(friday.backups.change(backups::changes(changes)).await?),
+        ClientMessage::MakeBackup => backups::reply(friday.backups.make().await?),
+        ClientMessage::ApplyRestore => {
+            friday.apply_restore()?;
             DaemonMessage::Ok
         }
         ClientMessage::ListIntegrations => DaemonMessage::Integrations {

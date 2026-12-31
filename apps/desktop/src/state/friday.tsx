@@ -29,6 +29,9 @@ type Friday = {
   /** What's typed but not sent, by conversation. */
   drafts: Readonly<Record<string, string>>;
   setDraft(conversation: string, text: string): void;
+  /** The folder with what was there before a backup was restored, until the user has read it. */
+  restored: string | undefined;
+  setRestored(folder: string | undefined): void;
   /** Runs a turn. `opened` gets the conversation as soon as it's known. */
   say(text: string, conversation?: string, opened?: (conversation: string) => void): Promise<void>;
 };
@@ -147,7 +150,9 @@ function refresh(queries: QueryClient, live: LiveStore, event: Event) {
     case "schedule_updated":
       return stale("list_schedule");
     case "settings_updated":
-      return stale("get_settings", "status", "list_integrations");
+      return stale("get_settings", "get_backups", "status", "list_integrations");
+    case "backups_updated":
+      return stale("get_backups", "status");
     case "integration_updated":
       return stale("list_integrations");
     case "status_updated":
@@ -173,6 +178,7 @@ export function FridayProvider({ transport, host, children }: ProviderProps) {
   const [connection, setConnection] = useState<Connection>({ state: "connecting" });
   const [notices, setNotices] = useState<Record<string, Notice>>({});
   const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [restored, setRestored] = useState<string>();
 
   // Stay subscribed for as long as the app is open.
   useEffect(() => {
@@ -286,8 +292,8 @@ export function FridayProvider({ transport, host, children }: ProviderProps) {
         if (id) live.drop(id, live.get()[id]);
       }
     };
-    return { transport, host, live, connection, notices, drafts, setDraft, say };
-  }, [transport, queries, host, live, connection, notices, drafts]);
+    return { transport, host, live, connection, notices, drafts, setDraft, restored, setRestored, say };
+  }, [transport, queries, host, live, connection, notices, drafts, restored]);
 
   return <Context value={friday}>{children}</Context>;
 }

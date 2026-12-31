@@ -21,7 +21,7 @@ the reasons behind major choices are in [decisions/](decisions/README.md).
 | 3 | Desktop app v1 | Done |
 | 4 | Web access and read-only integrations: calendars, email, Moodle | Done |
 | 5 | Planner and calendar writes; then, before 10, dragging and Google through its MCP servers | Built; to be checked with real accounts |
-| 10 | Remote access and iPhone, with the Mac as the server; automatic backups | Planned |
+| 10 | Remote access and iPhone, with the Mac as the server; automatic backups | In progress |
 | 11 | Cloud storage on Supabase Postgres | Planned |
 | 6 | Voice | Planned |
 | 7 | Proactive briefings, menu bar, Today view | Planned |
@@ -259,6 +259,20 @@ Phase 3 app and its approvals routing.
   writes a nightly copy of the database with SQLite's online backup, encrypted with the
   owner's passphrase, to iCloud Drive or another folder they pick, keeps the last N, and
   `friday backup` / `friday restore` do it by hand.
+
+What the owner decided on 2026-12-31: the phone may also delete chats, see the audit log and the settings, and refresh an
+account; it may answer Google's questions about old events, which don't send a notification; a device that isn't used for
+90 days has to pair again; a notification waits 20 seconds, in case the answer comes from somewhere else.
+
+| Slice | Delivers | Status |
+| --- | --- | --- |
+| A | Encrypted nightly backups, restoring, and a copy before each upgrade of the database ([ADR 0041](decisions/0041-encrypted-backups.md)) | Done; iCloud Drive from the service not tried yet |
+| B | Paired devices, the listener, and what a device may do | Planned |
+| C1 | The web app: connecting, pairing, chats and approvals | Planned |
+| C2 | The rest of the screens on a phone, reconnecting and updates | Planned |
+| D | Notifications | Planned |
+| E | The Mac as a server, the end-to-end check and the security review | Planned |
+
 - **To find out first**: whether a program started by launchd may write to iCloud Drive (macOS
   protects it, and may refuse without asking), and what `tailscale serve` publishes (the names of the
   Mac and the tailnet end up in a public list of certificates, so they shouldn't be personal).

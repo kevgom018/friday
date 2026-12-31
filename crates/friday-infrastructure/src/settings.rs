@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use friday_domain::Change;
+use friday_domain::backups::{BackupChanges, BackupSettings};
 use friday_domain::settings::{PlannerChanges, PlannerSettings, Settings, SettingsChanges, SettingsRepository};
 use toml_edit::{Array, DocumentMut, Item, Table, Value, value};
 
@@ -62,6 +63,32 @@ impl TomlSettings {
         }
         std::fs::rename(&draft, &target).with_context(failed)
     }
+}
+
+impl TomlSettings {
+    /// Puts another file in the place of this one, such as from a backup.
+    pub fn replace(&self, text: &str) -> Result<()> {
+        self.parse_file(text)?;
+        self.write(text)
+    }
+}
+
+fn edit_backup(root: &mut Table, changes: &BackupChanges, now: &BackupSettings) -> Result<()> {
+    if *changes == BackupChanges::default() {
+        return Ok(());
+    }
+    let backup = table(root, "backup")?;
+    if changes.nightly.is_some() {
+        set(backup, "nightly", now.nightly);
+    }
+    if changes.keep.is_some() {
+        set(backup, "keep", i64::from(now.keep));
+    }
+    if changes.folder.is_some() {
+        let folder = now.folder.clone().map_or(Change::Clear, Change::Set);
+        change(backup, "folder", &folder);
+    }
+    Ok(())
 }
 
 /// `document[name]` as a table, created if missing.
@@ -188,6 +215,7 @@ impl SettingsRepository for TomlSettings {
         change(assistant, "user_name", &changes.user_name);
         change(assistant, "persona", &changes.persona);
         edit_planner(root, &changes.planner, &edited.planner)?;
+        edit_backup(root, &changes.backup, &edited.backup)?;
 
         let text = document.to_string();
         // Nothing is written unless what we're about to write loads.

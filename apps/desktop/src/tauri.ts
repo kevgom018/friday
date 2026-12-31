@@ -27,6 +27,10 @@ export const host: Host = {
   hasClient: (account) => call("has_client", { account }),
   signIn: (account, client) => call("sign_in", { account, client }),
   cancelSignIn: () => call("cancel_sign_in"),
+  savePassphrase: (passphrase, again) => call("save_passphrase", { passphrase, again }),
+  openBackup: (file, passphrase) => call("open_backup", { file, passphrase }),
+  restoreBackup: () => call("restore_backup"),
+  closeBackup: () => call("close_backup"),
   startDaemon: () => call("start_daemon"),
   openLink: (url) => call("open_link", { url }),
 };

@@ -77,6 +77,8 @@ then run `fridayd` (Ctrl-C to stop; `RUST_LOG=debug fridayd` for more detail).
 
 ## Data
 
+[Backups](features.md#backups) have the first three. By hand:
+
 | Data | Where | Backup |
 | --- | --- | --- |
 | Conversations, work board, schedule, audit log | `friday.db` in the data folder | `sqlite3 friday.db ".backup friday-backup.db"` (safe while running), or copy the file while the daemon is stopped. |
@@ -91,6 +93,22 @@ SELECT at, tool, outcome, detail FROM audit_log ORDER BY id DESC LIMIT 20;
 SELECT title, status, priority, due FROM tasks WHERE status NOT IN ('done', 'dropped');
 SELECT id, title, updated_at FROM conversations ORDER BY updated_at DESC LIMIT 10;
 ```
+
+## Backups
+
+Turn them on once: `friday backup passphrase`, then `friday backup on` ([what's in one](features.md#backups)).
+
+**To restore**, run `friday restore` with a name from `friday backup list` or the path of a file, or use Settings →
+Backups → Restore. It shows what's in the backup and asks. `fridayd` starts again by itself.
+
+**On another computer**: install Friday, copy the backup there, and run `friday restore PATH`. Then save your keys
+(`friday auth set …`), sign in to your accounts, and run `friday backup passphrase`.
+
+**To take back a restore**: stop the daemon, move `friday.db`, `friday.db-wal` and `friday.db-shm` somewhere else, and
+move the files in `before-restore-…` (in the data folder) back. Delete that folder when you don't need it any more: it
+isn't encrypted, just as the database isn't.
+
+**Without Friday**, a backup opens with [age](https://age-encryption.org): `age --decrypt FILE | tar -x`.
 
 ## Connect Google
 
@@ -246,5 +264,8 @@ The app uses the same variables, and may run next to your usual one:
 | "today's requests are used up for …" | Every model in the list has reached its daily limit. Add another with `friday settings set --fallback-models …`, or wait: Google starts again at midnight in California. [AI Studio](https://aistudio.google.com/rate-limit) shows your limits. |
 | Web search says this month's searches are used up | Tavily's free allowance starts again on the 1st. Friday can still read pages whose address you give her. |
 | Friday can't read a page that opens in your browser | Some sites refuse programs, and some build their text in the browser. PDFs aren't read either. |
+| "macOS doesn't let Friday into …" for a backup | macOS protects iCloud Drive and some other folders. In System Settings → Privacy & Security → Files & Folders (or Full Disk Access), allow `fridayd`, or choose another folder: `friday backup on --folder ~/Documents/…`. A folder in your home that isn't Documents, Desktop or Downloads needs no permission. |
+| "that isn't its passphrase, or the file is damaged" | A backup keeps the passphrase it was made with, also after you change it. |
+| `fridayd` doesn't start after a restore | Its log says why. The backup is in `restoring` in the data folder, and the old files are there or in `before-restore-…`. Starting it again goes on where it stopped. |
 | qwen3 on Ollama takes minutes to answer | It's thinking silently. Set `reasoning_effort = "none"` for that provider. |
 | A key in the shell profile isn't picked up by the service | launchd and systemd don't read your shell profile. Use `friday auth set` instead. |

@@ -8,6 +8,7 @@ import { App } from "../App";
 import type {
   Approval,
   AuditEntry,
+  Backups,
   Block,
   CalendarEvent,
   ClientMessage,
@@ -225,6 +226,15 @@ export class FakeFriday implements Transport, Host {
     },
   ];
   integrations = [WEATHER];
+  backups: Backups = {
+    nightly: true,
+    folder: "/scratch/Friday",
+    is_chosen: false,
+    keep: 14,
+    has_passphrase: true,
+    made_at: AT,
+    items: [{ name: "friday-20270105T070000Z.tar.age", made_at: "2027-01-05T07:00:00Z", bytes: 1_200_000 }],
+  };
   leftovers: Leftover[] = [];
   /** Google asks it about everything that's deleted. */
   question: Question | undefined;
@@ -335,6 +345,14 @@ export class FakeFriday implements Transport, Host {
       case "update_settings":
       case "init_config":
         return { type: "settings", settings: this.settings };
+      case "get_backups":
+      case "make_backup":
+        return { type: "backups", backups: this.backups };
+      case "set_backups": {
+        const { type: _, folder, ...changes } = message;
+        this.backups = { ...this.backups, ...changes, ...(folder && { folder, is_chosen: true }) };
+        return { type: "backups", backups: this.backups };
+      }
       case "list_integrations":
         return { type: "integrations", items: this.integrations };
       case "preview_disconnect":
@@ -351,6 +369,7 @@ export class FakeFriday implements Transport, Host {
       case "answer_approval":
       case "sort_tasks":
       case "reload_credentials":
+      case "apply_restore":
         return { type: "ok" };
     }
   }
@@ -429,6 +448,28 @@ export class FakeFriday implements Transport, Host {
   async cancelSignIn() {
     this.hosted.push("cancel");
     this.signedIn?.("the sign-in was cancelled");
+  }
+
+  async savePassphrase(passphrase: string, again: string) {
+    if (passphrase !== again) throw new Failure("failed", "the two aren't the same; type it again");
+    this.hosted.push(`save a passphrase (${passphrase.length} characters)`);
+    this.backups = { ...this.backups, has_passphrase: true };
+    await this.request({ type: "reload_credentials" });
+  }
+
+  async openBackup(file: string, passphrase: string) {
+    if (passphrase !== "otters") throw new Failure("failed", "the passphrase doesn't open this backup");
+    this.hosted.push(`open ${file}`);
+    return { made_at: "2027-01-05T07:00:00Z", conversations: 3, tasks: 1, events: 0, has_settings: true };
+  }
+
+  async restoreBackup() {
+    await this.request({ type: "apply_restore" });
+    return "/scratch/before-restore-20270106T000000Z";
+  }
+
+  async closeBackup() {
+    this.hosted.push("close the backup");
   }
 
   async startDaemon() {

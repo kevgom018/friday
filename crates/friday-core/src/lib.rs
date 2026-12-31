@@ -13,12 +13,13 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use async_trait::async_trait;
 use friday_application::advice::AdviceService;
 use friday_application::agent::Agent;
 use friday_application::approvals::ApprovalService;
 use friday_application::audit::AuditService;
+use friday_application::backups::BackupService;
 use friday_application::conversations::ConversationService;
 use friday_application::imports::ImportService;
 use friday_application::integrations::{IntegrationService, Toolbox};
@@ -35,6 +36,7 @@ use friday_domain::audit::AuditLog;
 use friday_domain::settings::{SearchKind, Settings};
 use friday_infrastructure::accounts::Accounts;
 use friday_infrastructure::accounts::google::GooglePlan;
+use friday_infrastructure::backups::{Files, FolderVault, restore};
 use friday_infrastructure::mcp::{Limits, McpHost};
 use friday_infrastructure::secrets::Keychain;
 use friday_infrastructure::settings::TomlSettings;
@@ -62,6 +64,10 @@ pub struct Friday {
     review: Arc<Notify>,
     /// What runs for as long as Friday does was started.
     is_running: AtomicBool,
+    backups: Arc<BackupService>,
+    files: Files,
+    /// Says that Friday has to start again, to put a backup in place.
+    restart: Notify,
     audit: AuditService,
     approvals: Arc<ApprovalService>,
     turns: TurnService,
@@ -85,10 +91,11 @@ impl Friday {
             database,
             TomlSettings::locate(config)?,
             Arc::new(Keychain::open()),
+            Files::locate(config)?,
         ))
     }
 
-    pub fn new(database: Database, settings: TomlSettings, secrets: Arc<dyn SecretStore>) -> Arc<Self> {
+    pub fn new(database: Database, settings: TomlSettings, secrets: Arc<dyn SecretStore>, files: Files) -> Arc<Self> {
         let database = Arc::new(database);
         let clock: Arc<dyn Clock> = Arc::new(SystemClock);
         let (sender, _) = broadcast::channel(EVENT_BUFFER);
@@ -147,6 +154,15 @@ impl Friday {
             plans,
             review,
             is_running: AtomicBool::default(),
+            backups: Arc::new(BackupService::new(
+                Arc::new(FolderVault::new(database.clone(), files.clone(), secrets.clone())),
+                settings.clone(),
+                database.clone(),
+                events.clone(),
+                clock.clone(),
+            )),
+            files,
+            restart: Notify::new(),
             audit: AuditService::new(database.clone()),
             approvals: Arc::new(ApprovalService::new(clock.clone())),
             turns: TurnService::new(database.clone(), events.clone(), clock.clone()),
@@ -216,6 +232,8 @@ impl Friday {
         if !self.is_running.swap(true, Ordering::SeqCst) {
             let copy = self.plan_copy.clone();
             tokio::spawn(async move { copy.keep_up_to_date().await });
+            let backups = self.backups.clone();
+            tokio::spawn(async move { backups.keep_backing_up().await });
             let friday = self.clone();
             tokio::spawn(async move { friday.plans.keep_reviewing(friday.as_ref(), &friday.review).await });
         }
@@ -231,6 +249,20 @@ impl Friday {
                 Err(err) => tracing::warn!("Friday can't answer yet: {err:#}"),
             }
         });
+    }
+
+    /// Asks whoever runs Friday to start her again, which puts the backup in place.
+    fn apply_restore(&self) -> Result<()> {
+        if !restore::is_ready(&self.files) {
+            bail!("no backup is ready to be restored");
+        }
+        self.restart.notify_one();
+        Ok(())
+    }
+
+    /// Returns when Friday has to be started again.
+    pub async fn restart_needed(&self) {
+        self.restart.notified().await;
     }
 
     /// Settings or a key changed. Turns already running finish with what they started with.

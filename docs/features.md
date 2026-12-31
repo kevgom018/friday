@@ -61,6 +61,11 @@ each thing is done in the app, to see that it sends these messages.
 | Disconnect an integration, and see what goes with it | `friday integrations disconnect weather`<br>`friday integrations disconnect google --yes` | Settings → Connections → Disconnect | `preview_disconnect`, `disconnect_integration` |
 | Choose which of an account's calendars Friday reads | `friday integrations calendars google`<br>`friday integrations calendars google --read Classes --leave-out Holidays` | Settings → Connections → Google → Choose calendars | `list_integrations`, `choose_calendars` |
 | Refresh an integration now | `friday integrations refresh weather` | Settings → Connections → Refresh | `refresh_integration` |
+| See your backups, and how the last one went | `friday backup list` | Settings → Backups | `get_backups` |
+| Make an encrypted backup now | `friday backup` | Settings → Backups → Back up now | `make_backup` |
+| Back up every night or stop, and choose the folder and how many to keep | `friday backup on --folder ~/Documents/Friday --keep 7`<br>`friday backup off` | Settings → Backups → Back up every night, Folder, Keep | `set_backups` |
+| Choose the passphrase that backups are encrypted with | `friday backup passphrase` | Settings → Backups → Choose a passphrase | `reload_credentials` |
+| Go back to a backup, on this computer or another one | `friday restore friday-20270112T070000Z.tar.age` | Settings → Backups → Restore | `apply_restore` |
 | See whether fridayd is running, and its model | `friday status` | Bottom of the sidebar | `status` |
 | Start fridayd | `friday daemon start` | The screen shown when it isn't running | — |
 | Watch everything Friday does, live | `friday watch` | Everywhere: chats, badges and lists update by themselves | `subscribe` |
@@ -437,6 +442,30 @@ can choose another model provider for such conversations, such as Ollama on this
 *NFR-12.* `scripts/install.sh` builds Friday, installs `friday`, `fridayd` and the desktop
 app, and (re)starts the service. See [operations.md](operations.md).
 
+### Backups
+
+*FR-62, NFR-15.* An encrypted copy of your chats, work board, schedule, plan, notes and settings, every night, in iCloud
+Drive or a folder you choose ([ADR 0041](decisions/0041-encrypted-backups.md)). Off until you turn it on:
+
+```sh
+friday backup passphrase       # typed twice; keep it somewhere else too
+friday backup on               # --folder and --keep to choose
+friday backup                  # one more, now
+friday backup list
+friday restore friday-20270112T070005Z.tar.age    # or the path of a file
+```
+
+In the app it's all under **Settings → Backups**.
+
+- **Nobody can recover the passphrase**, and it's in this computer's keychain: if you lose the computer, you need it from
+  somewhere else, such as a password manager or paper.
+- Restoring opens and checks the backup first, says how old it is and what's in it, and asks. What was there is moved to a
+  folder, not deleted. It works on another computer with only the file and the passphrase.
+- **A backup doesn't have your keys and sign-ins.** After restoring on another computer, save the keys again and sign in
+  to your accounts. Writing the plan to Google Calendar is off until you turn it on again.
+- `friday status` and the app say when the last one was made, and what went wrong if it wasn't.
+- Before an update changes the database, Friday also keeps a copy of it beside the original.
+
 ### Secrets in the keychain
 
 *NFR-5.* `friday auth set <name>` stores a key in the macOS Keychain or Linux Secret
@@ -447,7 +476,6 @@ Service; `friday auth remove <name>` deletes it.
 | Feature | Phase | Requirements |
 | --- | --- | --- |
 | **iPhone access**: chats, work board and approvals from anywhere, through the daemon on the Mac over a private network (Tailscale); device pairing and revocation | 10 | FR-60, FR-61, NFR-14 |
-| **Automatic backups**: nightly copies to a folder you choose; `friday backup` and `friday restore` | 10 | FR-62, NFR-15 |
 | **Cloud storage** on Supabase Postgres, with a one-command migration; move the daemon to another machine without losing anything | 11 | FR-63, FR-64, NFR-15 |
 | **Voice**: wake word, local speech-to-text and text-to-speech, female voice | 6 | FR-42, NFR-4 |
 | Morning briefing, reminders, menu-bar icon, Today view | 7 | FR-34, FR-43 |

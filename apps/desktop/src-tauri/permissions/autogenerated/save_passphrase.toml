@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-save-passphrase"
+description = "Enables the save_passphrase command without any pre-configured scope."
+commands.allow = ["save_passphrase"]
+
+[[permission]]
+identifier = "deny-save-passphrase"
+description = "Denies the save_passphrase command without any pre-configured scope."
+commands.deny = ["save_passphrase"]

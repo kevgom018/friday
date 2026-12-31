@@ -30,7 +30,9 @@ of truth.
 | `ipnet` | 2 | Ranges of IP addresses | Says which addresses are inside a network ([ADR 0022](decisions/0022-web-access-built-in.md)). |
 | `dom_smoothie` | 0.20 | Finding the text of a web page | Mozilla's Readability in Rust: leaves out menus and ads, and gives Markdown. |
 | `rmcp` | 3.17 (`client`, `server`, `transport-child-process`) | Talking to integrations (MCP servers), and being one for the user's accounts | The official Rust SDK of the Model Context Protocol ([ADR 0009](decisions/0009-integrations-as-mcp-servers.md)). Speaks the current version and the one before. |
-| `rusqlite` | 0.44 (`bundled`) | The database | Thin, synchronous SQLite bindings; `bundled` compiles SQLite into the binary, so there's no system dependency or version skew ([ADR 0008](decisions/0008-sqlite-local-storage.md)). |
+| `rusqlite` | 0.44 (`bundled`, `backup`, `serialize`) | The database | Thin, synchronous SQLite bindings; `bundled` compiles SQLite into the binary, so there's no system dependency or version skew ([ADR 0008](decisions/0008-sqlite-local-storage.md)). |
+| `age` | 0.13 | Encrypting backups with a passphrase | A small, reviewed format with its own command-line tool, so a backup opens without Friday ([ADR 0041](decisions/0041-encrypted-backups.md)). |
+| `tar` | 0.4 | Putting a backup's files in one | The format everybody can open. |
 | `keyring` | 3.6 | OS keychain (macOS Keychain, Linux Secret Service, Windows Credential Manager) | One API for all three platforms ([ADR 0005](decisions/0005-secrets-in-os-keychain.md)). On Linux it needs `libdbus-1-dev` to build. |
 | `directories` | 5 | Per-OS config, data and runtime folders | Follows each platform's conventions (XDG on Linux). |
 | `clap` | 4 (derive) | Command-line parsing for both binaries | |

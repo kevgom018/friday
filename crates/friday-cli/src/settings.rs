@@ -134,7 +134,12 @@ pub async fn auth(place: &Place, command: AuthCommand) -> Result<()> {
             println!("Removed.");
         }
     }
-    // The keychain has changed either way, so a daemon that can't be reached isn't an error.
+    reload_credentials(place).await
+}
+
+/// Tells a running daemon that the keychain changed.
+pub async fn reload_credentials(place: &Place) -> Result<()> {
+    // It has changed either way, so a daemon that can't be reached isn't an error.
     match Link::daemon(&place.socket).await {
         Ok(Some(mut daemon)) => expect_ok(&mut daemon, ClientMessage::ReloadCredentials).await?,
         Ok(None) => {}

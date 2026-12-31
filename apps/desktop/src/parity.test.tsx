@@ -739,6 +739,73 @@ const WAYS: Record<keyof typeof CAPABILITIES, Way> = {
     at: "/settings",
     do: async ({ user }) => user.click(await button("Refresh Weather")),
   },
+  ViewBackups: {
+    at: "/settings",
+    given: (friday) => {
+      friday.backups.problem = "the disk isn't there";
+    },
+    do: async () => {
+      const list = await screen.findByRole("list", { name: "Backups" });
+      expect(list.textContent).toMatch(/2027.*1\.2 MB/);
+      screen.getByText("The last backup didn’t work: the disk isn't there");
+    },
+  },
+  MakeBackup: {
+    at: "/settings",
+    do: async ({ user }) => user.click(await button("Back up now")),
+  },
+  SetBackups: {
+    at: "/settings",
+    do: async ({ user, friday }) => {
+      await user.click(await screen.findByRole("switch", { name: "Back up every night" }));
+      await user.type(await field(/^Folder/), "~/Safe");
+      const panel = within(await screen.findByRole("region", { name: "Backups" }));
+      await user.click(panel.getByRole("button", { name: "Save" }));
+      expect(friday.all("set_backups")).toEqual([
+        { type: "set_backups", nightly: false },
+        { type: "set_backups", folder: "~/Safe" },
+      ]);
+    },
+  },
+  SetPassphrase: {
+    at: "/settings",
+    given: (friday) => {
+      friday.backups = { ...friday.backups, nightly: false, has_passphrase: false };
+    },
+    do: async ({ user, friday }) => {
+      // Without one, turning backups on asks for it first.
+      await user.click(await screen.findByRole("switch", { name: "Back up every night" }));
+      const sheet = within(await screen.findByRole("dialog", { name: "Passphrase for your backups" }));
+      sheet.getByText(/Keep it somewhere else too/);
+      const first = sheet.getByLabelText<HTMLInputElement>("Passphrase");
+      expect(first.type).toBe("password");
+      await user.type(first, "seven lazy otters");
+      const second = sheet.getByLabelText("The same again");
+      await user.type(second, "seven lazy ottrs{Enter}");
+      await sheet.findByText(/aren't the same/);
+      await user.clear(second);
+      await user.type(second, "seven lazy otters{Enter}");
+      await waitFor(() => expect(friday.hosted).toEqual(["save a passphrase (17 characters)"]));
+      await waitFor(() =>
+        expect(friday.all("set_backups")).toEqual([{ type: "set_backups", nightly: true }]),
+      );
+    },
+  },
+  RestoreBackup: {
+    at: "/settings",
+    do: async ({ user, friday }) => {
+      await user.click(await button(/^Restore the backup from/));
+      await user.type(await screen.findByLabelText("The backup’s passphrase"), "otters{Enter}");
+      const sheet = within(await screen.findByRole("dialog", { name: "Restore this backup?" }));
+      sheet.getByText(/3 conversations, 1 task and 0 events/);
+      expect(friday.all("apply_restore")).toEqual([]);
+      await user.click(sheet.getByRole("button", { name: "Restore" }));
+      // Friday starts again, and then the app says where the old files are.
+      await friday.event(null);
+      await screen.findByRole("dialog", { name: "Restored" }, { timeout: 4000 });
+      screen.getByText("/scratch/before-restore-20270106T000000Z");
+    },
+  },
   Status: {
     at: "/work",
     given: (friday) => {

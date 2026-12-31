@@ -3,6 +3,8 @@
 //! repositories of `friday-domain`; nothing in those crates knows it exists.
 
 pub mod accounts;
+pub mod backups;
+mod files;
 pub mod launch;
 pub mod llm;
 pub mod mcp;

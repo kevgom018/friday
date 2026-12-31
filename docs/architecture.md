@@ -343,6 +343,14 @@ and a busy timeout let the daemon and an in-process CLI share the file. Phase 11
 the main store to Supabase Postgres behind the same repositories
 ([ADR 0015](decisions/0015-supabase-postgres-storage.md)).
 
+### Backups and restoring
+
+`BackupService` decides when, and `FolderVault` (`backups/` in `friday-infrastructure`) makes the files: a snapshot in
+memory, `tar`, `age`, and one rename at the end ([ADR 0041](decisions/0041-encrypted-backups.md)). Restoring replaces the
+file that everything else has open, so it isn't a use case of a running Friday. A client puts the files ready
+(`backups/restore.rs`) and sends `apply_restore`; `fridayd` ends its runtime, becomes a new process with `exec`, and
+moves them in before it opens the database.
+
 ## Security model
 
 | Concern | Measure |
@@ -357,6 +365,7 @@ the main store to Supabase Postgres behind the same repositories
 | Mail | Read when asked, and kept only in the conversation that asked. Sign-in codes, resets and sign-in links are hidden in the domain, before any model or log. |
 | Integrations | They run as the user, so only `friday.toml` can add one, never a client. None starts until the user connects it. |
 | The app's webview | It may call only Friday's own commands and move its window (`capabilities/main.json`), and its content policy allows no network. Replies can't run HTML or load images. Only web links open, when clicked, and one that neither the user nor a search gave shows its whole address first ([ADR 0029](decisions/0029-links-show-where-they-go.md)). |
+| Backups | Encrypted with a passphrase before anything is written. Keys and sign-ins aren't in them. |
 | Data leaving the machine | To the model provider the user configured, and what is searched for to Tavily. The default (Gemini free tier) lets Google use content to improve its products; see [ADR 0004](decisions/0004-gemini-free-tier-default.md). |
 
 ## Platform support
@@ -369,7 +378,7 @@ Windows support is Phase 9.
 
 - **Phase 10**: an optional WebSocket listener on localhost, published to the owner's
   devices over Tailscale, with per-device tokens; an iPhone client
-  ([ADR 0014](decisions/0014-remote-access-over-private-network.md)). Nightly backups.
+  ([ADR 0014](decisions/0014-remote-access-over-private-network.md)).
 - **Phase 11**: PostgreSQL implementations of the repositories beside the SQLite ones;
   Supabase Postgres becomes the main store
   ([ADR 0015](decisions/0015-supabase-postgres-storage.md)).

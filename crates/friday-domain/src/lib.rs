@@ -11,6 +11,7 @@
 pub mod approvals;
 pub mod assistant;
 pub mod audit;
+pub mod backups;
 pub mod conversations;
 pub mod events;
 pub mod integrations;

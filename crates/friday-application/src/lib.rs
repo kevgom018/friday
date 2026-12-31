@@ -6,6 +6,7 @@ pub mod advice;
 pub mod agent;
 pub mod approvals;
 pub mod audit;
+pub mod backups;
 pub mod conversations;
 pub mod imports;
 pub mod integrations;

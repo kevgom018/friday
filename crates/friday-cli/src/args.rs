@@ -149,6 +149,16 @@ pub enum Command {
     /// Find or create the config file.
     #[command(subcommand)]
     Config(ConfigCommand),
+    /// Make an encrypted backup now, or say how backups are made.
+    Backup {
+        #[command(subcommand)]
+        command: Option<BackupCommand>,
+    },
+    /// Go back to a backup. Shows what's in it and asks before anything changes.
+    Restore {
+        /// A backup file, or the name of one from `friday backup list`.
+        backup: String,
+    },
     /// Show whether fridayd is running and which model it uses.
     Status,
     /// Manage the background daemon.
@@ -539,6 +549,25 @@ pub enum IntegrationCommand {
     },
     /// Start an integration again, and copy what's new in an account.
     Refresh { name: String },
+}
+
+#[derive(Subcommand)]
+pub enum BackupCommand {
+    /// Show your backups, and how the last one went.
+    List,
+    /// Back up every night, or when the computer next wakes.
+    On {
+        /// Where they go (default: iCloud Drive). "" goes back to that.
+        #[arg(long, value_name = "PATH")]
+        folder: Option<String>,
+        /// How many to keep. Older ones are deleted.
+        #[arg(long, value_name = "NUMBER")]
+        keep: Option<u32>,
+    },
+    /// Stop backing up every night. The backups stay.
+    Off,
+    /// Choose the passphrase that backups are encrypted with.
+    Passphrase,
 }
 
 #[derive(Subcommand)]

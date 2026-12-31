@@ -11,6 +11,10 @@ const COMMANDS: &[&str] = &[
     "has_client",
     "sign_in",
     "cancel_sign_in",
+    "save_passphrase",
+    "open_backup",
+    "restore_backup",
+    "close_backup",
     "start_daemon",
     "open_link",
 ];

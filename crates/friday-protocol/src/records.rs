@@ -826,3 +826,68 @@ pub struct SettingsChanges {
     #[cfg_attr(test, ts(optional))]
     pub planner: Option<PlannerChanges>,
 }
+
+/// How backing up is set, and what there is.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Backups {
+    pub nightly: bool,
+    /// Where they go. Missing when there's no usual place on this computer and none was chosen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub folder: Option<String>,
+    /// Whether the user chose that folder.
+    pub is_chosen: bool,
+    pub keep: u32,
+    pub has_passphrase: bool,
+    /// When the last one was made.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub made_at: Option<String>,
+    /// Why the last try didn't work out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub problem: Option<String>,
+    /// Newest first.
+    pub items: Vec<Backup>,
+}
+
+/// A backup in the folder.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Backup {
+    /// Its file.
+    pub name: String,
+    pub made_at: String,
+    pub bytes: u64,
+}
+
+/// The short version, in `status`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct BackupStatus {
+    pub nightly: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub made_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub problem: Option<String>,
+}
+
+/// A missing field is left alone.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(default, deny_unknown_fields)]
+pub struct BackupChanges {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub nightly: Option<bool>,
+    /// The whole path. An empty one goes back to the usual place.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub folder: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub keep: Option<u32>,
+}

@@ -146,6 +146,19 @@ Settings → Planning and `friday settings set` change these too.
 
 `[planner.days]` has the days that are different, such as `sat = "10:00-14:00"` or `sun = "off"`.
 
+### [backup]
+
+Change it with `friday backup on` and `off`, or in Settings → Backups.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `nightly` | `false` | Back up every night, or when the computer next wakes. Needs a passphrase (`friday backup passphrase`). |
+| `folder` | iCloud Drive → Friday on a Mac; none elsewhere | Where they go: a whole path, or one that starts with `~/`. The folder above it has to exist. |
+| `keep` | `14` | How many to keep. Older ones are deleted. |
+| `passphrase_env` | `"FRIDAY_BACKUP_PASSPHRASE"` | An environment variable with the passphrase, for computers without a keychain. |
+
+With `FRIDAY_DATA_DIR` set, the usual folder is `backups` in there.
+
 ### [integrations.NAME]
 
 An MCP server that Friday may use, once you connect it (`friday integrations connect NAME`, or
@@ -192,6 +205,7 @@ Or in the app: **Settings → Keys**.
 | `google` | Google Calendar and Gmail. The same | Phase 4 |
 | `google-client` | The Google Cloud client you created. It stays after disconnecting; `friday auth remove google-client` removes it | Phase 4 |
 | `outlook` | UPR Outlook: the calendar link, or Microsoft's sign-in. As `moodle` | Phase 4 |
+| `backup-passphrase` | Backups. **Keep it somewhere else too**: without it they can't be opened. `friday backup passphrase` changes it | Phase 10 |
 | `outlook-client` | The client you registered with Microsoft. As `google-client` | Phase 4 |
 
 On macOS, look for them in the Keychain Access app (search "friday"). The first time

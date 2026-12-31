@@ -4,10 +4,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::records::{
-    ActiveTurn, Approval, AssistantState, AuditEntry, AuditOutcome, BlockStatus, CalendarEvent, ConversationSummary,
-    Goal, GoalChanges, Integration, KeySource, Leftover, LeftoverReason, Milestone, Plan, PlanCalendar, PlanLimits,
-    PlanReview, Question, Routine, Settings, SettingsChanges, Task, TaskChanges, TaskStatus, TimeRange, TranscriptItem,
-    UsedUpModel, WorkItem,
+    ActiveTurn, Approval, AssistantState, AuditEntry, AuditOutcome, BackupChanges, BackupStatus, Backups, BlockStatus,
+    CalendarEvent, ConversationSummary, Goal, GoalChanges, Integration, KeySource, Leftover, LeftoverReason, Milestone,
+    Plan, PlanCalendar, PlanLimits, PlanReview, Question, Routine, Settings, SettingsChanges, Task, TaskChanges,
+    TaskStatus, TimeRange, TranscriptItem, UsedUpModel, WorkItem,
 };
 
 /// Bumped when a message changes incompatibly. Clients check it when they connect.
@@ -275,6 +275,16 @@ pub enum ClientMessage {
     RefreshIntegration {
         name: String,
     },
+    /// How backing up is set, and the backups in the folder. Replies `backups`.
+    GetBackups,
+    /// Replies `backups`. Turning them on needs a passphrase in the keychain, which the client saves
+    /// there itself.
+    SetBackups(BackupChanges),
+    /// Make one now. Replies `backups` once it's there and was read back.
+    MakeBackup,
+    /// Start again with the backup that a client on this computer has opened, shown to the user and put
+    /// ready. Replies `ok` and closes every connection.
+    ApplyRestore,
     /// Turn this connection into a stream of `event` messages about all activity.
     Subscribe,
     Status,
@@ -364,6 +374,9 @@ pub enum DaemonMessage {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(test, ts(optional))]
         planning: Option<PlanReview>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        backup: Option<BackupStatus>,
         version: String,
         protocol: u32,
     },
@@ -455,6 +468,9 @@ pub enum DaemonMessage {
         #[cfg_attr(test, ts(optional))]
         plan_calendar: Option<PlanCalendar>,
     },
+    Backups {
+        backups: Backups,
+    },
     /// Nothing at all for what keeps what was copied from it.
     DisconnectPreview {
         /// Events copied from it, which are deleted.
@@ -544,6 +560,8 @@ pub enum Event {
     /// The plan's blocks, or what's proposed.
     PlanUpdated,
     SettingsUpdated,
+    /// One was made, or couldn't be, or how they're made changed.
+    BackupsUpdated,
     /// Connected, disconnected, refreshed or failing.
     IntegrationUpdated {
         integration: Integration,

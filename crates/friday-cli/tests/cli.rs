@@ -6,7 +6,7 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-use friday_testkit::{Daemon, Scratch, program, text, tool};
+use friday_testkit::{Daemon, PASSPHRASE, Scratch, program, text, tool};
 use serde_json::json;
 
 /// Runs `friday` with these arguments and lines typed on stdin; returns what it printed.
@@ -273,4 +273,57 @@ async fn integrations_are_connected_refreshed_and_disconnected() {
     assert!(listed.contains("not connected"), "{listed}");
     let (ok, unknown) = friday(&daemon, &["integrations", "refresh", "other"], "").await;
     assert!(!ok && unknown.contains("[integrations.other]"), "{unknown}");
+}
+
+#[tokio::test]
+async fn a_backup_is_restored_here_and_on_another_computer() {
+    let daemon = Daemon::start().await;
+    daemon
+        .script
+        .push([tool("save_note", json!({"text": "milk"})), text("Saved.")]);
+    friday(&daemon, &["ask", "Remember milk"], "y\n").await;
+    let (ok, made) = friday(&daemon, &["backup"], "").await;
+    assert!(ok && made.contains("checked that it opens"), "{made}");
+    let name = made.split_whitespace().find(|word| word.ends_with(".tar.age")).unwrap();
+    let (_, status) = friday(&daemon, &["status"], "").await;
+    assert!(status.contains("Backups: off, last on 20"), "{status}");
+    let (ok, on) = friday(&daemon, &["backup", "on", "--keep", "3"], "").await;
+    assert!(
+        ok && on.contains("Every night: on") && on.contains("the last 3"),
+        "{on}"
+    );
+
+    let (_, listed) = friday(&daemon, &["history"], "").await;
+    friday(&daemon, &["delete", &listed[..8], "--yes"], "").await;
+    let typed = |answer: &str| format!("{PASSPHRASE}\n{answer}\n");
+    let (ok, wrong) = friday(&daemon, &["restore", name], "something else\nyes\n").await;
+    assert!(!ok && wrong.contains("passphrase"), "{wrong}");
+    let (ok, kept) = friday(&daemon, &["restore", name], &typed("y")).await;
+    assert!(
+        ok && kept.contains("with 1 conversation,") && kept.contains("Nothing changed."),
+        "{kept}"
+    );
+    assert!(!friday(&daemon, &["history"], "").await.1.contains("Remember milk"));
+
+    let (ok, restored) = friday(&daemon, &["restore", name], &typed("yes")).await;
+    assert!(ok && restored.contains("before-restore-"), "{restored}");
+    // The daemon is back, with the backup in it.
+    let (_, listed) = friday(&daemon, &["history"], "").await;
+    assert!(listed.contains("Remember milk"), "{listed}");
+    let (_, status) = friday(&daemon, &["status"], "").await;
+    assert!(status.contains("is running"), "{status}");
+    // The settings are those of the backup, too.
+    assert!(status.contains("Backups: off"), "{status}");
+
+    // With only the file and the passphrase, and nothing running.
+    let elsewhere = Scratch::new().await;
+    let file = daemon.dir.path().join("backups").join(name);
+    let (ok, restored) = friday(&elsewhere, &["restore", file.to_str().unwrap()], &typed("yes")).await;
+    assert!(ok, "{restored}");
+    assert!(friday(&elsewhere, &["history"], "").await.1.contains("Remember milk"));
+    assert!(
+        std::fs::read_to_string(elsewhere.dir.path().join("notes.md"))
+            .unwrap()
+            .contains("milk")
+    );
 }

@@ -4,11 +4,14 @@
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use anyhow::Context;
-use friday_application::ports::SecretStore;
+use friday_application::ports::{Clock, SecretStore, SystemClock};
+use friday_domain::backups::Passphrase;
 use friday_domain::integrations::Account;
 use friday_domain::settings::SettingsRepository;
 use friday_infrastructure::accounts::oauth::OAuthClient;
 use friday_infrastructure::accounts::{self, Purpose, moodle, outlook};
+use friday_infrastructure::backups::restore::{self, Opened};
+use friday_infrastructure::backups::{Files, PASSPHRASE};
 use friday_infrastructure::launch::{self, Launch};
 use friday_infrastructure::secrets::Keychain;
 use friday_infrastructure::settings::TomlSettings;
@@ -157,6 +160,68 @@ pub fn cancel_sign_in(signing_in: State<'_, SigningIn>) {
 
 fn open(app: &AppHandle, address: &str) -> anyhow::Result<()> {
     Ok(app.opener().open_url(address, None::<&str>)?)
+}
+
+/// The passphrase for backups, typed twice. It goes to the OS keychain and nowhere else.
+#[tauri::command]
+pub async fn save_passphrase(daemon: State<'_, Daemon>, passphrase: String, again: String) -> Result<(), Failure> {
+    let passphrase = Passphrase::chosen(&passphrase, &again)?;
+    blocking(move || Keychain::open().set(PASSPHRASE, passphrase.reveal())).await?;
+    daemon.reload_credentials().await
+}
+
+/// The backup that the user is looking at. It stays on this side, and only its summary is shown.
+#[derive(Default)]
+pub struct Restoring(Mutex<Option<Opened>>);
+
+/// What's in a backup, for the user to recognize it.
+#[derive(serde::Serialize)]
+pub struct BackupSummary {
+    made_at: String,
+    conversations: u32,
+    tasks: u32,
+    events: u32,
+    has_settings: bool,
+}
+
+/// Opens and checks a backup: a file, or the name of one in the folder. Changes nothing.
+#[tauri::command]
+pub async fn open_backup(
+    restoring: State<'_, Restoring>,
+    file: String,
+    passphrase: String,
+) -> Result<BackupSummary, Failure> {
+    let settings = TomlSettings::locate(None)?.load().await?;
+    let passphrase = Passphrase::typed(&passphrase)?;
+    let opened = blocking(move || restore::open(&restore::find(file.trim(), &settings.backup)?, &passphrase)).await?;
+    let summary = BackupSummary {
+        made_at: opened.made_at().into(),
+        conversations: opened.counts.conversations,
+        tasks: opened.counts.tasks,
+        events: opened.counts.events,
+        has_settings: opened.has_settings,
+    };
+    *held(&restoring.0) = Some(opened);
+    Ok(summary)
+}
+
+/// Puts the opened backup in place, once the user said yes. Returns the folder with what was there
+/// before.
+#[tauri::command]
+pub async fn restore_backup(daemon: State<'_, Daemon>, restoring: State<'_, Restoring>) -> Result<String, Failure> {
+    let opened = held(&restoring.0).take().context("open the backup first")?;
+    let files = Files::locate(None)?;
+    let aside = {
+        let files = files.clone();
+        blocking(move || opened.stage(&files, SystemClock.now())).await?
+    };
+    daemon.apply_restore(&files).await?;
+    Ok(aside.display().to_string())
+}
+
+#[tauri::command]
+pub fn close_backup(restoring: State<'_, Restoring>) {
+    held(&restoring.0).take();
 }
 
 #[tauri::command]

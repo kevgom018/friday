@@ -333,6 +333,36 @@ capabilities! {
         cli: ["integrations refresh weather"],
         app: "Settings → Connections → Refresh",
     }
+    ViewBackups {
+        title: "See your backups, and how the last one went",
+        messages: ["get_backups"],
+        cli: ["backup list"],
+        app: "Settings → Backups",
+    }
+    MakeBackup {
+        title: "Make an encrypted backup now",
+        messages: ["make_backup"],
+        cli: ["backup"],
+        app: "Settings → Backups → Back up now",
+    }
+    SetBackups {
+        title: "Back up every night or stop, and choose the folder and how many to keep",
+        messages: ["set_backups"],
+        cli: ["backup on --folder ~/Documents/Friday --keep 7", "backup off"],
+        app: "Settings → Backups → Back up every night, Folder, Keep",
+    }
+    SetPassphrase {
+        title: "Choose the passphrase that backups are encrypted with",
+        messages: ["reload_credentials"],
+        cli: ["backup passphrase"],
+        app: "Settings → Backups → Choose a passphrase",
+    }
+    RestoreBackup {
+        title: "Go back to a backup, on this computer or another one",
+        messages: ["apply_restore"],
+        cli: ["restore friday-20270112T070000Z.tar.age"],
+        app: "Settings → Backups → Restore",
+    }
     Status {
         title: "See whether fridayd is running, and its model",
         messages: ["status"],
@@ -392,7 +422,11 @@ pub fn of(message: &ClientMessage) -> &'static [Capability] {
         ClientMessage::GetSettings => &[ViewSettings],
         ClientMessage::UpdateSettings(_) => &[EditSettings],
         ClientMessage::InitConfig => &[InitConfig],
-        ClientMessage::ReloadCredentials => &[SaveKey, RemoveKey],
+        ClientMessage::ReloadCredentials => &[SaveKey, RemoveKey, SetPassphrase],
+        ClientMessage::GetBackups => &[ViewBackups],
+        ClientMessage::MakeBackup => &[MakeBackup],
+        ClientMessage::SetBackups(_) => &[SetBackups],
+        ClientMessage::ApplyRestore => &[RestoreBackup],
         ClientMessage::ListIntegrations => &[ViewIntegrations, ChooseCalendars],
         ClientMessage::ChooseCalendars { .. } => &[ChooseCalendars],
         ClientMessage::ConnectIntegration { .. } => &[SignIn, ConnectIntegration],
@@ -471,7 +505,7 @@ mod tests {
             "calendars": [],
             "type": kind,
         });
-        if kind == "update_settings" || kind == "save_goal" || kind == "save_task" {
+        if ["update_settings", "save_goal", "save_task", "set_backups"].contains(&kind) {
             wire = json!({"type": kind}); // every field may be missing, and some mean something else here
         }
         serde_json::from_value(wire).unwrap_or_else(|err| panic!("`{kind}` isn't a message: {err}"))

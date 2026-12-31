@@ -60,6 +60,8 @@ daemon's answers are in `crates/friday-core/src/connection.rs` and `requests.rs`
 | `connect_integration` | `integration` |
 | `disconnect_integration` | `integration` |
 | `refresh_integration` | `integration` |
+| `get_backups`, `set_backups`, `make_backup` | `backups` |
+| `apply_restore` | `ok`, and then every connection closes |
 | `subscribe` | `ok`, then `event` messages until the connection closes |
 | `status` | `status` |
 
@@ -489,6 +491,25 @@ Refreshing `google` also brings the plan's calendar up to date, if the plan is c
  "plan_calendar": {"problem": "...", "synced_at": "2026-12-30T15:00:00Z", "leftovers": 0, "asking": 0}}
 ```
 
+### get_backups, set_backups, make_backup, apply_restore
+
+```json
+{"type": "set_backups", "nightly": true, "folder": "~/Documents/Friday", "keep": 7}
+{"type": "backups", "backups": {"nightly": true, "folder": "/Users/me/Documents/Friday", "is_chosen": true, "keep": 7,
+ "has_passphrase": true, "made_at": "2027-01-12T07:00:05Z", "items": [
+   {"name": "friday-20270112T070005Z.tar.age", "made_at": "2027-01-12T07:00:05Z", "bytes": 1200000}]}}
+```
+
+In `set_backups` a missing field is left alone, and an empty `folder` goes back to the usual one. Turning `nightly` on
+needs a passphrase in the keychain, which the client saves there before it sends `reload_credentials`; it never travels
+here. `make_backup` replies when the backup is in the folder and was opened again to check it. `problem` says why the
+last try didn't work.
+
+Restoring is mostly the client's work, because it replaces what the daemon runs on
+([ADR 0041](decisions/0041-encrypted-backups.md)). The client opens the file, asks the user, puts the files ready in the
+data folder, and sends `apply_restore`. The daemon replies `ok`, starts again with them, and answers on the same socket
+a moment later. With nothing ready it replies `error`.
+
 ### subscribe
 
 ```json
@@ -516,6 +537,7 @@ those.
 | `schedule_updated` | | An event or routine was saved |
 | `plan_updated` | | A block changed, or what's proposed |
 | `settings_updated` | | `friday.toml` was edited through the daemon |
+| `backups_updated` | | A backup was made or couldn't be, or how they're made changed |
 | `work_imported` | | An account's tasks were copied, and some are new or different |
 | `integration_updated` | `integration` (as in `list_integrations`) | Connected, disconnected, refreshed or failing |
 | `status_updated` | `state` | What `status` reports changed |
@@ -548,6 +570,7 @@ Example:
 | `key` | Where the key was found: `keychain`, `environment` or `none`. Missing until loaded |
 | `search_key` | The same, for the key to search the web |
 | `planning` | When Friday last looked at the plan for the night (`reviewed_at`), and what has to wait (`problem`) |
+| `backup` | Whether backups are made every night (`nightly`), when the last one was made (`made_at`), and why the last try didn't work (`problem`) |
 
 Answers at once, even while loading.
 
@@ -562,7 +585,7 @@ Answers at once, even while loading.
 | --- | --- |
 | 1 | Phase 1: `chat` with a client-chosen session name, `reset`, `status`. |
 | 2 | Phase 2: stored conversations (`turn_started`, `list_conversations`, `get_conversation`, `rename_conversation`, `archive_conversation`), `subscribe` and events, `protocol` in `status`; `reset` removed. |
-| 3 | Phase 3: approvals have ids and can be answered from any connection (`answer_approval` replaces `confirm`); turns outlive their client; `cancel_turn`, `text_delta`, work board, schedule, audit and settings requests; `status` has a `state`; a malformed line gets `error` instead of closing the connection. Added since: `delete_conversation`, `conversation_deleted`; in Phase 4 the integration requests, `integration_updated`, an optional `reason` on approvals and `confirm_request`, `private_provider` and `keys` in the settings, and `search_key` in `status`; in Phase 5 the requests about [the plan](#the-plan), `plan_updated`, `set_event_busy`, milestones (`parent_id` on goals) and study material (`material` on tasks), `planner` in the settings, and `planning` in `status`; `fallback_models` in the settings and `used_up` in `status`; after it, `plan_calendar` in `integration`, `place_task`, `sort_tasks` and `placed` on tasks, `list_leftovers`, `delete_leftover`, `answer_leftover`, `leftovers` and `asking` in the plan's `calendar`, `choose_calendars`, `preview_disconnect`, `disconnect_preview`, and `calendars` and `held_back` on integrations. |
+| 3 | Phase 3: approvals have ids and can be answered from any connection (`answer_approval` replaces `confirm`); turns outlive their client; `cancel_turn`, `text_delta`, work board, schedule, audit and settings requests; `status` has a `state`; a malformed line gets `error` instead of closing the connection. Added since: `delete_conversation`, `conversation_deleted`; in Phase 4 the integration requests, `integration_updated`, an optional `reason` on approvals and `confirm_request`, `private_provider` and `keys` in the settings, and `search_key` in `status`; in Phase 5 the requests about [the plan](#the-plan), `plan_updated`, `set_event_busy`, milestones (`parent_id` on goals) and study material (`material` on tasks), `planner` in the settings, and `planning` in `status`; `fallback_models` in the settings and `used_up` in `status`; after it, `plan_calendar` in `integration`, `place_task`, `sort_tasks` and `placed` on tasks, `list_leftovers`, `delete_leftover`, `answer_leftover`, `leftovers` and `asking` in the plan's `calendar`, `choose_calendars`, `preview_disconnect`, `disconnect_preview`, and `calendars` and `held_back` on integrations; in Phase 10 the requests about backups, `backups_updated`, and `backup` in `status`. |
 
 ## Adding a message
 

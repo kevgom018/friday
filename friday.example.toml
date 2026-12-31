@@ -90,6 +90,14 @@ suggest = true                    # by herself, for new exams and assignments
 # sat = "10:00-14:00"
 # sun = "off"
 
+# Encrypted backups. Choose a passphrase first, with `friday backup passphrase`, and keep it somewhere
+# else too: nobody can recover it.
+[backup]
+nightly = false
+keep = 14
+# Default: the folder Friday in iCloud Drive, on a Mac.
+# folder = "~/Backups/Friday"
+
 # An integration: an MCP server Friday may use after you connect it, with
 # `friday integrations connect weather` or in Settings. It's a program that runs as you.
 # [integrations.weather]

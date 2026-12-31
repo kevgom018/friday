@@ -16,13 +16,15 @@ use tokio::io::BufReader;
 use tokio::net::UnixListener;
 
 /// These work on this computer's keychain, files and processes, so running them here would
-/// be wrong or prove nothing. `cli.rs` tests `config init` and `daemon start`.
+/// be wrong or prove nothing. `cli.rs` tests `config init`, `daemon start` and `restore`.
 const NOT_RUN: &[Capability] = &[
     Capability::SaveKey,
     Capability::RemoveKey,
     Capability::InitConfig,
     Capability::StartDaemon,
     Capability::SignIn,
+    Capability::SetPassphrase,
+    Capability::RestoreBackup,
 ];
 
 type Seen = Arc<Mutex<BTreeSet<String>>>;

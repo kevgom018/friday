@@ -8,6 +8,7 @@
 //! network. These don't: each call is short and never holds the lock across an `.await`.
 
 mod audit;
+pub mod backups;
 mod conversations;
 mod integrations;
 mod plan;
@@ -39,6 +40,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0013_task_places.sql"),
     include_str!("migrations/0014_leftovers.sql"),
     include_str!("migrations/0015_account_calendars.sql"),
+    include_str!("migrations/0016_backups.sql"),
 ];
 
 pub struct Database {
@@ -58,6 +60,12 @@ impl Database {
             std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
         }
         conn.pragma_update(None, "journal_mode", "WAL")?;
+        backups::copy_before_upgrade(&conn, path).with_context(|| {
+            format!(
+                "could not copy {} before upgrading it, so nothing was changed",
+                path.display()
+            )
+        })?;
         Self::init(conn).with_context(|| format!("could not prepare {}", path.display()))
     }
 

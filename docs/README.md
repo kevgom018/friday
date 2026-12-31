@@ -134,6 +134,14 @@ The words Friday's code, docs and interfaces use, each with one meaning
 | **Mailbox** | The mail of an account. It's read when asked, not imported. |
 | **Private content** | What comes from an account or another integration. Once it's in a conversation, searches ask first. |
 
+**Backups**
+
+| Term | Meaning |
+| --- | --- |
+| **Backup** | An encrypted copy of what Friday knows, in a folder of the user's. It has no keys or sign-ins. |
+| **Passphrase** | What backups are encrypted with. Only the user knows it. |
+| **Restore** | Put a backup in the place of what Friday has now, which is moved aside. |
+
 **The system**
 
 | Term | Meaning |

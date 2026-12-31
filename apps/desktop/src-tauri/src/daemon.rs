@@ -2,11 +2,16 @@
 //! against a real daemon.
 
 use std::path::PathBuf;
+use std::time::Duration;
 
+use friday_infrastructure::backups::{Files, restore};
 use friday_protocol::{Client, ClientMessage, ConnectError, DaemonMessage, Event};
 use serde::Serialize;
 use tokio::sync::Mutex;
 use tokio::task::JoinHandle;
+
+/// How long putting a backup in place may take.
+const RESTORE_PATIENCE: Duration = Duration::from_secs(30);
 
 /// Why something didn't work, in the shape the interface expects (`src/transport.ts`).
 #[derive(Debug, PartialEq, Serialize)]
@@ -105,6 +110,29 @@ impl Daemon {
         Ok(())
     }
 
+    /// Has the daemon start again with the backup that was put ready, and waits until it has.
+    pub async fn apply_restore(&self, files: &Files) -> Result<(), Failure> {
+        match self.request(ClientMessage::ApplyRestore).await {
+            Ok(_) => {}
+            // Then nothing uses the database, so it can be done here.
+            Err(failure) if failure.kind == FailureKind::NotRunning => {
+                restore::finish(files)?;
+                return Ok(());
+            }
+            Err(failure) => {
+                restore::cancel(files)?;
+                return Err(failure);
+            }
+        }
+        let moved_in = async {
+            while restore::is_ready(files) {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        };
+        let in_time = tokio::time::timeout(RESTORE_PATIENCE, moved_in).await;
+        Ok(in_time.map_err(|_| anyhow::anyhow!("fridayd didn't put the backup in place; its log says why"))?)
+    }
+
     /// Tells the daemon a key changed. Without a daemon there's nobody to tell.
     pub async fn reload_credentials(&self) -> Result<(), Failure> {
         match self.request(ClientMessage::ReloadCredentials).await {
@@ -117,7 +145,6 @@ impl Daemon {
 #[cfg(test)]
 mod tests {
     use std::sync::{Arc, Mutex};
-    use std::time::Duration;
 
     use friday_testkit::{stream, text, tool};
     use serde_json::json;
@@ -179,6 +206,47 @@ mod tests {
             while let Some(Some(_)) = seen.recv().await {}
         });
         last.await.expect("told that the daemon is gone");
+    }
+
+    #[tokio::test]
+    async fn a_backup_takes_the_place_of_the_daemons_data() {
+        let real = friday_testkit::Daemon::start().await;
+        let daemon = Daemon::new(real.socket());
+        let files = Files {
+            data: real.dir.path().into(),
+            settings: real.dir.path().join("friday.toml"),
+        };
+        assert!(daemon.apply_restore(&files).await.is_err(), "none is ready");
+
+        let goal = |title: &str| {
+            ClientMessage::SaveGoal(friday_protocol::GoalChanges {
+                title: Some(title.into()),
+                ..Default::default()
+            })
+        };
+        daemon.request(goal("Before")).await.unwrap();
+        let DaemonMessage::Backups { backups } = daemon.request(ClientMessage::MakeBackup).await.unwrap() else {
+            panic!("no backups");
+        };
+        daemon.request(goal("After")).await.unwrap();
+        let file = real.dir.path().join("backups").join(&backups.items[0].name);
+        let passphrase = friday_domain::backups::Passphrase::typed(friday_testkit::PASSPHRASE).unwrap();
+        let opened = restore::open(&file, &passphrase).unwrap();
+        opened
+            .stage(&files, friday_domain::Timestamp::parse("2027-01-12T07:00:00Z").unwrap())
+            .unwrap();
+        daemon.apply_restore(&files).await.unwrap();
+        // It listens again a moment after the files are in.
+        let board = loop {
+            match daemon.request(ClientMessage::ListWork { include_closed: false }).await {
+                Ok(DaemonMessage::Work { goals, .. }) => break goals,
+                _ => tokio::time::sleep(Duration::from_millis(50)).await,
+            }
+        };
+        assert_eq!(
+            board.iter().map(|goal| goal.title.as_str()).collect::<Vec<_>>(),
+            ["Before"]
+        );
     }
 
     #[tokio::test]
