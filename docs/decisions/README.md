@@ -61,6 +61,7 @@ accident.
 | [0039](0039-reading-google-calendar-over-mcp.md) | Google Calendar is read through Google's MCP server, and the user chooses the calendars | Accepted |
 | [0040](0040-reading-gmail-over-mcp.md) | Gmail is read through Google's MCP server, and Friday says what's missing | Accepted |
 | [0041](0041-encrypted-backups.md) | Backups are ordinary encrypted files, and restoring happens before Friday starts | Accepted |
+| [0042](0042-paired-devices.md) | A paired device signs in with a cookie, and the daemon decides what it may do | Accepted |
 
 ## Template
 

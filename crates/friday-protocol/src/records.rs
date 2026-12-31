@@ -599,6 +599,14 @@ pub struct AuditEntry {
     pub outcome: AuditOutcome,
     /// The error, or the start of the output.
     pub detail: Option<String>,
+    /// Which client it was done for, when that's known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub source: Option<String>,
+    /// Which client the user said yes or no on, when Friday had to ask.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub answered_by: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -890,4 +898,73 @@ pub struct BackupChanges {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub keep: Option<u32>,
+}
+
+/// Whether devices such as the user's phone can reach Friday, and which ones may.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Remote {
+    pub enabled: bool,
+    /// What the devices open.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub address: Option<String>,
+    /// Where `fridayd` listens on this computer. Something like Tailscale brings the devices there.
+    pub port: u16,
+    pub is_listening: bool,
+    /// Why it isn't listening although it's on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub problem: Option<String>,
+    /// In order of name.
+    pub devices: Vec<Device>,
+}
+
+/// A device that was paired. Its name is what it's known by.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Device {
+    pub name: String,
+    pub paired_at: String,
+    pub last_seen: String,
+    pub is_connected: bool,
+}
+
+/// An invitation for one device.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Pairing {
+    pub name: String,
+    /// To type on the device. It works once.
+    pub code: String,
+    pub expires_at: String,
+    /// To open on the device.
+    pub address: String,
+    /// The address as a QR code: rows of `1` for dark and `0` for light, without the margin.
+    pub qr: Vec<String>,
+}
+
+/// So that the code can't end up in a log.
+impl std::fmt::Debug for Pairing {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Pairing")
+            .field("name", &self.name)
+            .finish_non_exhaustive()
+    }
+}
+
+/// A missing field is left alone.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(default, deny_unknown_fields)]
+pub struct RemoteChanges {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub enabled: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub address: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub port: Option<u16>,
 }

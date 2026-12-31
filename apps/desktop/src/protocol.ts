@@ -23,7 +23,15 @@ export type AuditEntry = { id: number, at: string, conversation: string | null, 
 /**
  * The error, or the start of the output.
  */
-detail: string | null, };
+detail: string | null, 
+/**
+ * Which client it was done for, when that's known.
+ */
+source?: string, 
+/**
+ * Which client the user said yes or no on, when Friday had to ask.
+ */
+answered_by?: string, };
 
 export type AuditOutcome = "ok" | "error" | "declined" | "unknown_tool";
 
@@ -107,6 +115,8 @@ title: string | null,
  */
 source: string, created_at: string, updated_at: string, archived: boolean, message_count: number, };
 
+export type Device = { name: string, paired_at: string, last_seen: string, is_connected: boolean, };
+
 export type EventStatus = "confirmed" | "cancelled";
 
 export type Goal = { id: string, title: string, notes: string | null, status: GoalStatus, 
@@ -177,6 +187,20 @@ why?: string, };
 export type MaterialKind = "theory" | "practice";
 
 export type Milestone = { title: string, target_date: string, };
+
+export type Pairing = { name: string, 
+/**
+ * To type on the device. It works once.
+ */
+code: string, expires_at: string, 
+/**
+ * To open on the device.
+ */
+address: string, 
+/**
+ * The address as a QR code: rows of `1` for dark and `0` for light, without the margin.
+ */
+qr: Array<string>, };
 
 export type Plan = { 
 /**
@@ -355,6 +379,26 @@ export type KeyInfo = {
  */
 name: string, used_for: KeyUse, };
 
+export type Remote = { enabled: boolean, 
+/**
+ * What the devices open.
+ */
+address?: string, 
+/**
+ * Where `fridayd` listens on this computer. Something like Tailscale brings the devices there.
+ */
+port: number, is_listening: boolean, 
+/**
+ * Why it isn't listening although it's on.
+ */
+problem?: string, 
+/**
+ * In order of name.
+ */
+devices: Array<Device>, };
+
+export type RemoteChanges = { enabled?: boolean, address?: string, port?: number, };
+
 export type Routine = { id: string, title: string, kind: RoutineKind, 
 /**
  * Lowercase three-letter days, e.g. `["mon", "wed", "fri"]`.
@@ -441,7 +485,16 @@ until: string, };
 
 export type WorkItem = "goal" | "task";
 
-export type ClientMessage = { "type": "chat", conversation?: string, text: string, source: string, } | { "type": "cancel_turn", conversation: string, } | { "type": "list_conversations", limit?: number, search?: string, include_archived: boolean, } | { "type": "get_conversation", conversation: string, } | { "type": "rename_conversation", conversation: string, title: string, } | { "type": "archive_conversation", conversation: string, archived: boolean, } | { "type": "delete_conversation", conversation: string, } | { "type": "list_approvals" } | { "type": "answer_approval", approval: string, approve: boolean, source: string, } | { "type": "list_work", include_closed: boolean, } | { "type": "save_goal" } & GoalChanges | { "type": "save_task" } & TaskChanges | { "type": "place_task", task: string, before?: string, } | { "type": "sort_tasks", status: TaskStatus, } | { "type": "suggest_milestones", goal: string, } | { "type": "suggest_searches", task: string, } | { "type": "find_material", task: string, theory?: string, practice?: string, } | { "type": "drop_material", task: string, link: string, } | { "type": "list_schedule", from?: string, days?: number, include_cancelled: boolean, } | { "type": "set_event_busy", event: string, busy?: boolean, } | { "type": "get_plan", from?: string, days?: number, } | { "type": "make_plan" } & PlanLimits | { "type": "prepare", item: string, } | { "type": "edit_suggestion", plan: string, version: number, task: string, title?: string, minutes?: number, } | { "type": "edit_plan", plan: string, version: number, block: string, 
+export type ClientMessage = { "type": "chat", conversation?: string, text: string, 
+/**
+ * A paired device's is the name that the user gave it, whatever it says here.
+ */
+source: string, 
+/**
+ * Something random that's new for each message. If the same one arrives twice, because the
+ * client couldn't tell whether the first got through, the reply is `already_started`.
+ */
+key?: string, } | { "type": "cancel_turn", conversation: string, } | { "type": "list_conversations", limit?: number, search?: string, include_archived: boolean, } | { "type": "get_conversation", conversation: string, } | { "type": "rename_conversation", conversation: string, title: string, } | { "type": "archive_conversation", conversation: string, archived: boolean, } | { "type": "delete_conversation", conversation: string, } | { "type": "list_approvals" } | { "type": "answer_approval", approval: string, approve: boolean, source: string, } | { "type": "list_work", include_closed: boolean, } | { "type": "save_goal" } & GoalChanges | { "type": "save_task" } & TaskChanges | { "type": "place_task", task: string, before?: string, } | { "type": "sort_tasks", status: TaskStatus, } | { "type": "suggest_milestones", goal: string, } | { "type": "suggest_searches", task: string, } | { "type": "find_material", task: string, theory?: string, practice?: string, } | { "type": "drop_material", task: string, link: string, } | { "type": "list_schedule", from?: string, days?: number, include_cancelled: boolean, } | { "type": "set_event_busy", event: string, busy?: boolean, } | { "type": "get_plan", from?: string, days?: number, } | { "type": "make_plan" } & PlanLimits | { "type": "prepare", item: string, } | { "type": "edit_suggestion", plan: string, version: number, task: string, title?: string, minutes?: number, } | { "type": "edit_plan", plan: string, version: number, block: string, 
 /**
  * Local `YYYY-MM-DDTHH:MM`, or RFC 3339.
  */
@@ -450,15 +503,15 @@ start?: string, minutes?: number, } | { "type": "approve_plan", plan: string, ve
  * The `value` of one of the options. Missing if they closed the question: it can still be
  * asked again.
  */
-choice?: string, } | { "type": "set_block", block: string, status: BlockStatus, } | { "type": "move_block", block: string, start?: string, minutes?: number, } | { "type": "list_audit", limit?: number, before?: number, conversation?: string, outcome?: AuditOutcome, } | { "type": "get_settings" } | { "type": "update_settings" } & SettingsChanges | { "type": "init_config" } | { "type": "reload_credentials" } | { "type": "list_integrations" } | { "type": "connect_integration", name: string, } | { "type": "choose_calendars", name: string, calendars: Array<string>, } | { "type": "preview_disconnect", name: string, } | { "type": "disconnect_integration", name: string, } | { "type": "refresh_integration", name: string, } | { "type": "get_backups" } | { "type": "set_backups" } & BackupChanges | { "type": "make_backup" } | { "type": "apply_restore" } | { "type": "subscribe" } | { "type": "status" };
+choice?: string, } | { "type": "set_block", block: string, status: BlockStatus, } | { "type": "move_block", block: string, start?: string, minutes?: number, } | { "type": "list_audit", limit?: number, before?: number, conversation?: string, outcome?: AuditOutcome, } | { "type": "get_settings" } | { "type": "update_settings" } & SettingsChanges | { "type": "init_config" } | { "type": "reload_credentials" } | { "type": "list_integrations" } | { "type": "connect_integration", name: string, } | { "type": "choose_calendars", name: string, calendars: Array<string>, } | { "type": "preview_disconnect", name: string, } | { "type": "disconnect_integration", name: string, } | { "type": "refresh_integration", name: string, } | { "type": "get_backups" } | { "type": "set_backups" } & BackupChanges | { "type": "make_backup" } | { "type": "apply_restore" } | { "type": "list_devices" } | { "type": "pair_device", name: string, } | { "type": "cancel_pairing" } | { "type": "revoke_device", device: string, } | { "type": "set_remote" } & RemoteChanges | { "type": "subscribe" } | { "type": "status" };
 
 export type Event = { "kind": "turn_started", conversation: string, text: string, source: string, } | { "kind": "text_delta", conversation: string, text: string, } | { "kind": "text", conversation: string, text: string, } | { "kind": "tool_started", conversation: string, name: string, input: JsonValue, } | { "kind": "tool_finished", conversation: string, name: string, ok: boolean, } | { "kind": "confirm_requested", approval: Approval, } | { "kind": "approval_resolved", approval: string, conversation: string, approved?: boolean, by?: string, } | { "kind": "turn_finished", conversation: string, ok: boolean, 
 /**
  * The user stopped it, so `ok` is false but nothing went wrong.
  */
-stopped: boolean, error?: string, } | { "kind": "conversation_updated", conversation: ConversationSummary, } | { "kind": "conversation_deleted", conversation: string, } | { "kind": "work_updated", item: WorkItem, id: string, title: string, status: string, } | { "kind": "work_imported" } | { "kind": "schedule_updated" } | { "kind": "plan_updated" } | { "kind": "settings_updated" } | { "kind": "backups_updated" } | { "kind": "integration_updated", integration: Integration, } | { "kind": "status_updated", state: AssistantState, } | { "kind": "lagged", missed: number, };
+stopped: boolean, error?: string, } | { "kind": "conversation_updated", conversation: ConversationSummary, } | { "kind": "conversation_deleted", conversation: string, } | { "kind": "work_updated", item: WorkItem, id: string, title: string, status: string, } | { "kind": "work_imported" } | { "kind": "schedule_updated" } | { "kind": "plan_updated" } | { "kind": "settings_updated" } | { "kind": "backups_updated" } | { "kind": "devices_updated" } | { "kind": "integration_updated", integration: Integration, } | { "kind": "status_updated", state: AssistantState, } | { "kind": "lagged", missed: number, };
 
-export type DaemonMessage = { "type": "turn_started", conversation: string, } | { "type": "text_delta", text: string, } | { "type": "text", text: string, } | { "type": "tool_started", name: string, input: JsonValue, } | { "type": "tool_finished", name: string, ok: boolean, } | { "type": "confirm_request", approval: string, tool: string, input: JsonValue, 
+export type DaemonMessage = { "type": "turn_started", conversation: string, } | { "type": "already_started", conversation: string, } | { "type": "text_delta", text: string, } | { "type": "text", text: string, } | { "type": "tool_started", name: string, input: JsonValue, } | { "type": "tool_finished", name: string, ok: boolean, } | { "type": "confirm_request", approval: string, tool: string, input: JsonValue, 
 /**
  * Why Friday has to ask.
  */
@@ -486,7 +539,7 @@ search_key?: KeySource,
 /**
  * How looking at the plan by herself goes.
  */
-planning?: PlanReview, backup?: BackupStatus, version: string, protocol: number, } | { "type": "conversations", items: Array<ConversationSummary>, } | { "type": "conversation", summary: ConversationSummary, transcript: Array<TranscriptItem>, 
+planning?: PlanReview, backup?: BackupStatus, remote?: Remote, version: string, protocol: number, } | { "type": "conversations", items: Array<ConversationSummary>, } | { "type": "conversation", summary: ConversationSummary, transcript: Array<TranscriptItem>, 
 /**
  * The question that a failed turn left without an answer. The transcript ends with what
  * Friday found for it, and sending the same text again carries on from there.
@@ -511,7 +564,7 @@ because?: LeftoverReason, } | { "type": "audit", items: Array<AuditEntry>, } | {
 /**
  * After refreshing Google: how the plan's calendar there went, if the plan is copied to it.
  */
-plan_calendar?: PlanCalendar, } | { "type": "backups", backups: Backups, } | { "type": "disconnect_preview", 
+plan_calendar?: PlanCalendar, } | { "type": "backups", backups: Backups, } | { "type": "devices", remote: Remote, } | { "type": "pairing", pairing: Pairing, } | { "type": "disconnect_preview", 
 /**
  * Events copied from it, which are deleted.
  */
@@ -578,6 +631,10 @@ export const CAPABILITIES = {
   SetBackups: ["set_backups"],
   SetPassphrase: ["reload_credentials"],
   RestoreBackup: ["apply_restore"],
+  ViewDevices: ["list_devices"],
+  SetRemote: ["set_remote"],
+  PairDevice: ["pair_device", "cancel_pairing"],
+  RevokeDevice: ["revoke_device"],
   Status: ["status"],
   StartDaemon: [],
   Watch: ["subscribe"],

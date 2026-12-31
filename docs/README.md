@@ -73,7 +73,7 @@ The words Friday's code, docs and interfaces use, each with one meaning
 | **Conversation** | One chat thread, saved in the database, reopenable from any client. |
 | **Transcript** | Everything said in a conversation, as people see it. |
 | **Context** (model context) | The messages still sent to the model. The transcript can be longer; see [ADR 0007](decisions/0007-restart-context-instead-of-trimming.md). |
-| **Source** | Which client something came from: `cli`, `app`. |
+| **Source** | Which client something came from: `cli`, `app`, or the name of a device. |
 
 **The assistant**
 
@@ -141,6 +141,15 @@ The words Friday's code, docs and interfaces use, each with one meaning
 | **Backup** | An encrypted copy of what Friday knows, in a folder of the user's. It has no keys or sign-ins. |
 | **Passphrase** | What backups are encrypted with. Only the user knows it. |
 | **Restore** | Put a backup in the place of what Friday has now, which is moved aside. |
+
+**Devices**
+
+| Term | Meaning |
+| --- | --- |
+| **Remote access** | Letting devices reach Friday over a private network. Off until the user turns it on. |
+| **Device** | Something of the user's that was paired, such as a phone. It has a name, and may do less than the clients on the computer. |
+| **Pair** | Give a device its token, by typing a code on it that the computer shows. |
+| **Revoke** | Take away a device's access. |
 
 **The system**
 

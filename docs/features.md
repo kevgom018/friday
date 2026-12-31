@@ -66,6 +66,10 @@ each thing is done in the app, to see that it sends these messages.
 | Back up every night or stop, and choose the folder and how many to keep | `friday backup on --folder ~/Documents/Friday --keep 7`<br>`friday backup off` | Settings → Backups → Back up every night, Folder, Keep | `set_backups` |
 | Choose the passphrase that backups are encrypted with | `friday backup passphrase` | Settings → Backups → Choose a passphrase | `reload_credentials` |
 | Go back to a backup, on this computer or another one | `friday restore friday-20270112T070000Z.tar.age` | Settings → Backups → Restore | `apply_restore` |
+| See whether your phone can reach Friday, and which devices may | `friday remote`<br>`friday devices` | Settings → Devices | `list_devices` |
+| Turn remote access on or off | `friday remote on --address https://mac.example --port 7433`<br>`friday remote off` | Settings → Devices → Let my devices reach Friday | `set_remote` |
+| Pair a device with a code, or take the code back | `friday devices add iPhone`<br>`friday devices cancel` | Settings → Devices → Pair a device | `pair_device`, `cancel_pairing` |
+| Take a device's access away | `friday devices revoke iPhone --yes` | Settings → Devices → Revoke | `revoke_device` |
 | See whether fridayd is running, and its model | `friday status` | Bottom of the sidebar | `status` |
 | Start fridayd | `friday daemon start` | The screen shown when it isn't running | — |
 | Watch everything Friday does, live | `friday watch` | Everywhere: chats, badges and lists update by themselves | `subscribe` |
@@ -465,6 +469,26 @@ In the app it's all under **Settings → Backups**.
   to your accounts. Writing the plan to Google Calendar is off until you turn it on again.
 - `friday status` and the app say when the last one was made, and what went wrong if it wasn't.
 - Before an update changes the database, Friday also keeps a copy of it beside the original.
+
+### Devices
+
+*FR-61, NFR-14.* Let your phone reach Friday, over your own private network
+([ADR 0042](decisions/0042-paired-devices.md)). Off until you turn it on; [setting it up](operations.md#use-friday-from-your-phone)
+takes a few steps outside Friday.
+
+```sh
+friday remote on --address https://desk.example.ts.net
+friday devices add iPhone      # shows a code, for 10 minutes
+friday devices                 # which ones are paired, and when each was last here
+friday devices revoke iPhone
+friday remote off
+```
+
+In the app it's under **Settings → Devices**.
+
+- **A device can't change** your settings, keys, accounts, backups or devices. Friday refuses it, whatever the device shows.
+- The audit log says which device asked for something and where it was approved.
+- Taking away a device's access works at once. One that you don't use for 90 days has to be paired again.
 
 ### Secrets in the keychain
 

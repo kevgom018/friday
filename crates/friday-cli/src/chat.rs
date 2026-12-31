@@ -201,6 +201,7 @@ impl Chat {
                 conversation: self.conversation.clone(),
                 text: text.into(),
                 source: SOURCE.into(),
+                key: None,
             })
             .await?;
         let mut speech = Speech::new(std::io::stdout().is_terminal());

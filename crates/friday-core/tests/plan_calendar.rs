@@ -257,7 +257,7 @@ impl World {
         let world = Self::planned().await;
         world.copy.turn(true).await.unwrap();
         world.google.agenda().deleting = deleting;
-        world.planner.plans.undo().await.unwrap();
+        world.planner.plans.undo(None).await.unwrap();
         world.copy.sync().await.unwrap();
         world
     }

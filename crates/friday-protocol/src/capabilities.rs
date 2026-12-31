@@ -363,6 +363,30 @@ capabilities! {
         cli: ["restore friday-20270112T070000Z.tar.age"],
         app: "Settings → Backups → Restore",
     }
+    ViewDevices {
+        title: "See whether your phone can reach Friday, and which devices may",
+        messages: ["list_devices"],
+        cli: ["remote", "devices"],
+        app: "Settings → Devices",
+    }
+    SetRemote {
+        title: "Turn remote access on or off",
+        messages: ["set_remote"],
+        cli: ["remote on --address https://mac.example --port 7433", "remote off"],
+        app: "Settings → Devices → Let my devices reach Friday",
+    }
+    PairDevice {
+        title: "Pair a device with a code, or take the code back",
+        messages: ["pair_device", "cancel_pairing"],
+        cli: ["devices add iPhone", "devices cancel"],
+        app: "Settings → Devices → Pair a device",
+    }
+    RevokeDevice {
+        title: "Take a device's access away",
+        messages: ["revoke_device"],
+        cli: ["devices revoke iPhone --yes"],
+        app: "Settings → Devices → Revoke",
+    }
     Status {
         title: "See whether fridayd is running, and its model",
         messages: ["status"],
@@ -427,6 +451,10 @@ pub fn of(message: &ClientMessage) -> &'static [Capability] {
         ClientMessage::MakeBackup => &[MakeBackup],
         ClientMessage::SetBackups(_) => &[SetBackups],
         ClientMessage::ApplyRestore => &[RestoreBackup],
+        ClientMessage::ListDevices => &[ViewDevices],
+        ClientMessage::PairDevice { .. } | ClientMessage::CancelPairing => &[PairDevice],
+        ClientMessage::RevokeDevice { .. } => &[RevokeDevice],
+        ClientMessage::SetRemote(_) => &[SetRemote],
         ClientMessage::ListIntegrations => &[ViewIntegrations, ChooseCalendars],
         ClientMessage::ChooseCalendars { .. } => &[ChooseCalendars],
         ClientMessage::ConnectIntegration { .. } => &[SignIn, ConnectIntegration],
@@ -502,10 +530,10 @@ mod tests {
         let mut wire = json!({
             "text": "x", "conversation": "x", "title": "x", "approval": "x", "approve": true, "name": "x", "event": "x",
             "plan": "x", "version": 1, "block": "x", "task": "x", "item": "x", "status": "done", "on": true, "goal": "x", "link": "x", "question": "x",
-            "calendars": [],
+            "calendars": [], "device": "x",
             "type": kind,
         });
-        if ["update_settings", "save_goal", "save_task", "set_backups"].contains(&kind) {
+        if ["update_settings", "save_goal", "save_task", "set_backups", "set_remote"].contains(&kind) {
             wire = json!({"type": kind}); // every field may be missing, and some mean something else here
         }
         serde_json::from_value(wire).unwrap_or_else(|err| panic!("`{kind}` isn't a message: {err}"))

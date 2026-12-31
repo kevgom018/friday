@@ -2,6 +2,9 @@
 //! serves clients (the `friday` CLI, the desktop app, later voice) over a local socket that
 //! only your user can open. Protocol: docs/ipc-protocol.md.
 
+#[cfg(unix)]
+mod remote;
+
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -110,8 +113,19 @@ async fn run() -> Result<Ended> {
 
 fn log_filter() -> Result<EnvFilter> {
     let chosen = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
-    // The MCP library logs what servers send, which may be someone's email, at `debug`.
-    Ok(chosen.add_directive("rmcp=warn".parse()?))
+    // The MCP library logs what servers send, which may be someone's email, at `debug`. The others would
+    // log what devices send, with their tokens.
+    let quiet = [
+        "rmcp=warn",
+        "tungstenite=warn",
+        "tokio_tungstenite=warn",
+        "hyper=info",
+        "hyper_util=info",
+        "axum=info",
+    ];
+    quiet
+        .into_iter()
+        .try_fold(chosen, |filter, directive| Ok(filter.add_directive(directive.parse()?)))
 }
 
 #[cfg(unix)]
@@ -122,7 +136,7 @@ mod server {
     use std::time::Duration;
 
     use anyhow::{Context, Result, bail};
-    use friday_core::{Connection, Friday};
+    use friday_core::{Caller, Connection, Friday};
     use friday_protocol::{self as protocol, ClientMessage, Malformed};
     use tokio::io::BufReader;
     use tokio::net::{UnixListener, UnixStream};
@@ -154,6 +168,7 @@ mod server {
         tracing::info!("listening on {}", socket.display());
         // Only now: clients can connect, and see "loading", while macOS asks about the key.
         friday.load_in_background();
+        tokio::spawn(crate::remote::keep_listening(friday.clone()));
 
         let mut terminate = signal(SignalKind::terminate())?;
         let ended = loop {
@@ -184,7 +199,7 @@ mod server {
     async fn serve(friday: Arc<Friday>, stream: UnixStream) -> Result<()> {
         let (reader, mut writer) = stream.into_split();
         let mut reader = BufReader::new(reader);
-        let (mut connection, mut outgoing) = Connection::open(friday);
+        let (mut connection, mut outgoing) = Connection::open(friday, Caller::Local);
         let read = async {
             while let Some(message) = protocol::recv::<_, ClientMessage>(&mut reader).await? {
                 match message {

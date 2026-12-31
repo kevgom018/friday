@@ -13,7 +13,7 @@ use friday_domain::events::DomainEvent;
 use friday_domain::messages::Message;
 use tokio_util::sync::CancellationToken;
 
-use crate::agent::{Agent, Stopped, Task, TurnObserver};
+use crate::agent::{Agent, Start, Stopped, Task, TurnObserver};
 use crate::ports::{Clock, EventPublisher};
 
 /// What a conversation is working on right now.
@@ -138,10 +138,9 @@ impl TurnService {
             running = busy.lock() => running,
             () = stop.cancelled() => bail!(Stopped),
         };
-        let user_text = turn.text.clone();
-        self.set_active(conversation, Some(turn));
+        self.set_active(conversation, Some(turn.clone()));
         started();
-        let result = self.run_alone(agent, conversation, &user_text, observer, &stop).await;
+        let result = self.run_alone(agent, conversation, &turn, observer, &stop).await;
         self.set_active(conversation, None);
         result
     }
@@ -156,7 +155,7 @@ impl TurnService {
         &self,
         agent: &Agent,
         id: ConversationId,
-        user_text: &str,
+        turn: &ActiveTurn,
         observer: &dyn TurnObserver,
         stop: &CancellationToken,
     ) -> Result<String> {
@@ -176,11 +175,17 @@ impl TurnService {
             context.clear();
         }
         let task = match &unfinished {
-            Some(question) if question == user_text.trim() => Task::CarryOn,
-            _ => Task::Answer(user_text),
+            Some(question) if question == turn.text.trim() => Task::CarryOn,
+            _ => Task::Answer(&turn.text),
         };
-        let private = conversation.private.clone();
-        let failed = match agent.run(id, context, private, task, observer, stop).await {
+        let start = Start {
+            conversation: id,
+            source: turn.source.clone(),
+            context,
+            private: conversation.private.clone(),
+            task,
+        };
+        let failed = match agent.run(start, observer, stop).await {
             Ok(outcome) => {
                 self.record(agent, id, &outcome.turn.messages, &outcome.private).await?;
                 return Ok(outcome.turn.text);

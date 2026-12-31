@@ -111,7 +111,7 @@ async fn blocks_can_be_answered_and_a_plan_undone() {
         .edit_block(&first.to_string(), BlockEdit::Done)
         .await
         .unwrap();
-    let undone = planner.plans.undo().await.unwrap();
+    let undone = planner.plans.undo(None).await.unwrap();
     assert_eq!(undone.blocks.len(), 1);
     assert_eq!(
         (undone.blocks[0].id, undone.blocks[0].status),
@@ -127,7 +127,7 @@ async fn blocks_can_be_answered_and_a_plan_undone() {
         .map(|span| span.length().num_minutes())
         .sum();
     assert_eq!(minutes + undone.blocks[0].span.length().num_minutes(), 240);
-    planner.plans.decline(&again.id.to_string(), 1).await.unwrap();
+    planner.plans.decline(&again.id.to_string(), 1, None).await.unwrap();
     assert!(planner.view().await.proposal.is_none());
     planner.go_to(30, 8);
     assert!(planner.view().await.blocks.is_empty(), "old blocks aren't shown");
@@ -253,7 +253,7 @@ async fn an_exam_becomes_tasks_once_the_user_approves() {
             .all(|task| task.due.unwrap().to_string() == "2027-01-13T09:00")
     );
 
-    planner.plans.undo().await.unwrap();
+    planner.plans.undo(None).await.unwrap();
     assert!(planner.view().await.blocks.is_empty());
     assert!(
         planner
@@ -379,7 +379,7 @@ async fn suggested_tasks_can_be_changed_and_left_out() {
         .unwrap();
     planner
         .plans
-        .decline(&more.id.to_string(), more.revision)
+        .decline(&more.id.to_string(), more.revision, None)
         .await
         .unwrap();
     assert_eq!(planner.board().await.len(), 1);
@@ -405,7 +405,7 @@ async fn an_assignment_gets_an_estimate_and_nonsense_gets_nothing() {
     planner.approve(&view).await.unwrap();
     assert_eq!(planner.board().await[0].estimate, Estimate::from_minutes(120));
     assert!(error(planner.plans.prepare(&models, &essay.to_string()).await).contains("has an estimate"));
-    planner.plans.undo().await.unwrap();
+    planner.plans.undo(None).await.unwrap();
     let board = planner.board().await;
     assert_eq!((board[0].estimate, board[0].status), (None, TaskStatus::Todo));
 }

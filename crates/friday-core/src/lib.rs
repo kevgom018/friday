@@ -5,6 +5,7 @@
 mod connection;
 mod convert;
 mod events;
+mod permissions;
 mod requests;
 mod status;
 pub mod tools;
@@ -21,12 +22,14 @@ use friday_application::approvals::ApprovalService;
 use friday_application::audit::AuditService;
 use friday_application::backups::BackupService;
 use friday_application::conversations::ConversationService;
+use friday_application::devices::DeviceService;
 use friday_application::imports::ImportService;
 use friday_application::integrations::{IntegrationService, Toolbox};
 use friday_application::mail::MailService;
 use friday_application::planning::{CopyService, ModelSource, PlanService, Records};
 use friday_application::ports::{Clock, EventPublisher, Models, SecretStore, SystemClock, ToolRegistry};
 use friday_application::schedule::ScheduleService;
+use friday_application::sent::SentMessages;
 use friday_application::settings::SettingsService;
 use friday_application::titles::TitleService;
 use friday_application::turns::TurnService;
@@ -37,6 +40,7 @@ use friday_domain::settings::{SearchKind, Settings};
 use friday_infrastructure::accounts::Accounts;
 use friday_infrastructure::accounts::google::GooglePlan;
 use friday_infrastructure::backups::{Files, FolderVault, restore};
+use friday_infrastructure::devices::OsCredentials;
 use friday_infrastructure::mcp::{Limits, McpHost};
 use friday_infrastructure::secrets::Keychain;
 use friday_infrastructure::settings::TomlSettings;
@@ -49,6 +53,7 @@ use tokio::sync::{Notify, broadcast};
 use status::{Assistant, Loaded};
 
 pub use connection::Connection;
+pub use permissions::Caller;
 
 /// How many events a slow subscriber may fall behind before it gets `lagged`.
 const EVENT_BUFFER: usize = 1024;
@@ -65,6 +70,8 @@ pub struct Friday {
     /// What runs for as long as Friday does was started.
     is_running: AtomicBool,
     backups: Arc<BackupService>,
+    devices: Arc<DeviceService>,
+    sent: SentMessages,
     files: Files,
     /// Says that Friday has to start again, to put a backup in place.
     restart: Notify,
@@ -161,6 +168,14 @@ impl Friday {
                 events.clone(),
                 clock.clone(),
             )),
+            devices: Arc::new(DeviceService::new(
+                database.clone(),
+                settings.clone(),
+                Arc::new(OsCredentials),
+                events.clone(),
+                clock.clone(),
+            )),
+            sent: SentMessages::default(),
             files,
             restart: Notify::new(),
             audit: AuditService::new(database.clone()),
@@ -258,6 +273,11 @@ impl Friday {
         }
         self.restart.notify_one();
         Ok(())
+    }
+
+    /// For whoever lets devices in.
+    pub fn devices(&self) -> &Arc<DeviceService> {
+        &self.devices
     }
 
     /// Returns when Friday has to be started again.

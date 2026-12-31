@@ -14,7 +14,6 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
 use chrono::{DateTime, Local, TimeDelta, Utc};
-use friday_domain::Timestamp;
 use friday_domain::audit::{AuditLog, AuditOutcome, ToolRecord};
 use friday_domain::conversations::PrivateSources;
 use friday_domain::events::DomainEvent;
@@ -27,6 +26,7 @@ use friday_domain::schedule::{
 };
 use friday_domain::settings::SettingsRepository;
 use friday_domain::work::{GoalId, GoalRepository, GoalStatus, Task, TaskId, TaskRepository, TaskStatus};
+use friday_domain::{ClientSource, Timestamp};
 use serde_json::{Value, json};
 use tokio::sync::Notify;
 
@@ -476,7 +476,7 @@ impl PlanService {
 
     /// Makes the changes in the proposal that the user saw. If they can't all be made any more,
     /// none are, and there's a new proposal instead.
-    pub async fn approve(&self, plan: &str, revision: u32) -> Result<PlanView> {
+    pub async fn approve(&self, plan: &str, revision: u32, by: Option<&ClientSource>) -> Result<PlanView> {
         let (given, facts, now) = (plan, self.facts().await?, self.clock.now());
         let (mut stale, mut detail) = (false, String::new());
         let plan = self
@@ -510,12 +510,17 @@ impl PlanService {
                  look at it and approve that one"
             );
         }
-        self.record("approve_plan", json!({ "plan": given, "version": revision }), &detail)
-            .await;
+        self.record(
+            "approve_plan",
+            json!({ "plan": given, "version": revision }),
+            &detail,
+            by,
+        )
+        .await;
         self.show(&plan).await
     }
 
-    pub async fn decline(&self, plan: &str, revision: u32) -> Result<PlanView> {
+    pub async fn decline(&self, plan: &str, revision: u32, by: Option<&ClientSource>) -> Result<PlanView> {
         let (given, now) = (plan, self.clock.now());
         let plan = self
             .update(&mut |plan| {
@@ -523,13 +528,13 @@ impl PlanService {
                 plan.decline(id, revision, now)
             })
             .await?;
-        self.record("decline_plan", json!({ "plan": given, "version": revision }), "")
+        self.record("decline_plan", json!({ "plan": given, "version": revision }), "", by)
             .await;
         self.show(&plan).await
     }
 
     /// Takes back the last plan that was approved.
-    pub async fn undo(&self) -> Result<PlanView> {
+    pub async fn undo(&self, by: Option<&ClientSource>) -> Result<PlanView> {
         let (facts, now) = (self.facts().await?, self.clock.now());
         let mut undone = None;
         let plan = self
@@ -542,7 +547,7 @@ impl PlanService {
                 Ok(())
             })
             .await?;
-        self.record("undo_plan", json!({ "plan": undone }), "").await;
+        self.record("undo_plan", json!({ "plan": undone }), "", by).await;
         self.show(&plan).await
     }
 
@@ -597,9 +602,10 @@ impl PlanService {
     }
 
     /// What was proposed and what the user said is in the audit log, without what it's about.
-    async fn record(&self, action: &str, input: Value, detail: &str) {
+    async fn record(&self, action: &str, input: Value, detail: &str, by: Option<&ClientSource>) {
         let detail = (!detail.is_empty()).then_some(detail);
-        let record = ToolRecord::new(self.clock.now(), None, action, &input, AuditOutcome::Ok, detail);
+        let record =
+            ToolRecord::new(self.clock.now(), None, action, &input, AuditOutcome::Ok, detail).from(by.cloned());
         if let Err(err) = self.audit.record(&record).await {
             tracing::error!("could not write to the audit log: {err:#}");
         }

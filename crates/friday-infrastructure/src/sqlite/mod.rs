@@ -10,6 +10,7 @@
 mod audit;
 pub mod backups;
 mod conversations;
+mod devices;
 mod integrations;
 mod plan;
 mod schedule;
@@ -41,6 +42,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0014_leftovers.sql"),
     include_str!("migrations/0015_account_calendars.sql"),
     include_str!("migrations/0016_backups.sql"),
+    include_str!("migrations/0017_devices.sql"),
 ];
 
 pub struct Database {

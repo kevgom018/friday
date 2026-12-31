@@ -159,6 +159,17 @@ Change it with `friday backup on` and `off`, or in Settings → Backups.
 
 With `FRIDAY_DATA_DIR` set, the usual folder is `backups` in there.
 
+### [remote]
+
+Change it with `friday remote on` and `off`, or in Settings → Devices. [Setting it up](operations.md#use-friday-from-your-phone)
+takes more than this.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `enabled` | `false` | Listen for devices that you've paired. |
+| `address` | none | Where they find this computer: `https://` and a name, without anything after it. Needed to turn it on. |
+| `port` | `7433` | Where Friday listens, on `127.0.0.1` only. Your private network has to publish this one. |
+
 ### [integrations.NAME]
 
 An MCP server that Friday may use, once you connect it (`friday integrations connect NAME`, or

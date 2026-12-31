@@ -124,7 +124,7 @@ impl Planner {
 
     pub async fn approve(&self, view: &PlanView) -> Result<PlanView> {
         let open = view.proposal.as_ref().unwrap();
-        self.plans.approve(&open.id.to_string(), open.revision).await
+        self.plans.approve(&open.id.to_string(), open.revision, None).await
     }
 
     pub async fn view(&self) -> PlanView {

@@ -3,23 +3,24 @@
 
 use std::sync::Arc;
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use friday_application::advice::Searches;
 use friday_application::agent::said_by_user;
 use friday_application::planning::NewTime;
 use friday_application::refresh::refresh;
+use friday_domain::Title;
 use friday_domain::audit::AuditQuery;
 use friday_domain::conversations::{ConversationQuery, PrivateSources, unfinished_question};
-use friday_domain::{ClientSource, Title};
 use friday_protocol::{ActiveTurn, ClientMessage, DaemonMessage, PROTOCOL_VERSION};
 
-use crate::convert::{backups, plan::plan_reply};
+use crate::convert::{backups, devices, plan::plan_reply};
+use crate::permissions::Caller;
 use crate::{Friday, convert};
 
 const DEFAULT_CONVERSATIONS: u32 = 50;
 const DEFAULT_AUDIT_ENTRIES: u32 = 50;
 
-pub async fn answer(friday: &Arc<Friday>, request: ClientMessage) -> Result<DaemonMessage> {
+pub async fn answer(friday: &Arc<Friday>, caller: &Caller, request: ClientMessage) -> Result<DaemonMessage> {
     Ok(match request {
         ClientMessage::Status => {
             let status = friday.status().await;
@@ -31,7 +32,14 @@ pub async fn answer(friday: &Arc<Friday>, request: ClientMessage) -> Result<Daem
                 used_up: status.used_up.into_iter().map(convert::used_up).collect(),
                 key: status.key.map(convert::key_source),
                 search_key: status.search_key.map(convert::key_source),
-                backup: friday.backups.summary().await.ok().map(backups::status),
+                backup: match caller.is_device() {
+                    true => None,
+                    false => friday.backups.summary().await.ok().map(backups::status),
+                },
+                remote: match caller.is_device() {
+                    true => None,
+                    false => friday.devices.view().await.ok().map(devices::remote),
+                },
                 planning: friday.plans.review_state().await.ok().map(convert::plan::review),
                 version: env!("CARGO_PKG_VERSION").into(),
                 protocol: PROTOCOL_VERSION,
@@ -96,7 +104,7 @@ pub async fn answer(friday: &Arc<Friday>, request: ClientMessage) -> Result<Daem
             approve,
             source,
         } => {
-            friday.approvals.answer(&approval, approve, ClientSource::new(source))?;
+            friday.approvals.answer(&approval, approve, caller.signs(source))?;
             DaemonMessage::Ok
         }
         ClientMessage::ListWork { include_closed } => {
@@ -197,9 +205,13 @@ pub async fn answer(friday: &Arc<Friday>, request: ClientMessage) -> Result<Daem
             let time = (start.is_some() || minutes.is_some()).then_some(NewTime { start, minutes });
             plan_reply(friday.plans.edit(&plan, version, &block, time.as_ref()).await)?
         }
-        ClientMessage::ApprovePlan { plan, version } => plan_reply(friday.plans.approve(&plan, version).await)?,
-        ClientMessage::DeclinePlan { plan, version } => plan_reply(friday.plans.decline(&plan, version).await)?,
-        ClientMessage::UndoPlan => plan_reply(friday.plans.undo().await)?,
+        ClientMessage::ApprovePlan { plan, version } => {
+            plan_reply(friday.plans.approve(&plan, version, caller.known()).await)?
+        }
+        ClientMessage::DeclinePlan { plan, version } => {
+            plan_reply(friday.plans.decline(&plan, version, caller.known()).await)?
+        }
+        ClientMessage::UndoPlan => plan_reply(friday.plans.undo(caller.known()).await)?,
         ClientMessage::SetPlanCalendar { on } => {
             friday.plan_copy.turn(on).await?;
             plan_reply(friday.plans.view(None, None).await)?
@@ -272,6 +284,8 @@ pub async fn answer(friday: &Arc<Friday>, request: ClientMessage) -> Result<Daem
         }
         ClientMessage::ReloadCredentials => {
             friday.backups.passphrase_changed();
+            // `friday.toml` may have been edited too.
+            friday.devices.settings_changed();
             friday.reload();
             DaemonMessage::Ok
         }
@@ -282,6 +296,18 @@ pub async fn answer(friday: &Arc<Friday>, request: ClientMessage) -> Result<Daem
             friday.apply_restore()?;
             DaemonMessage::Ok
         }
+        ClientMessage::ListDevices => devices::reply(friday.devices.view().await?),
+        ClientMessage::PairDevice { name } => {
+            let pairing = friday.devices.invite(&name).await?;
+            let address = friday.devices.settings().await?.address;
+            devices::pairing(&pairing, address.as_deref().context("remote access has no address")?)?
+        }
+        ClientMessage::CancelPairing => {
+            friday.devices.cancel_pairing();
+            DaemonMessage::Ok
+        }
+        ClientMessage::RevokeDevice { device } => devices::reply(friday.devices.revoke(&device).await?),
+        ClientMessage::SetRemote(changes) => devices::reply(friday.devices.change(devices::changes(changes)).await?),
         ClientMessage::ListIntegrations => DaemonMessage::Integrations {
             items: friday
                 .integrations

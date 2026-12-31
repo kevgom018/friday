@@ -7,6 +7,7 @@ use anyhow::{Context, Result};
 use async_trait::async_trait;
 use friday_domain::Change;
 use friday_domain::backups::{BackupChanges, BackupSettings};
+use friday_domain::devices::{RemoteChanges, RemoteSettings};
 use friday_domain::settings::{PlannerChanges, PlannerSettings, Settings, SettingsChanges, SettingsRepository};
 use toml_edit::{Array, DocumentMut, Item, Table, Value, value};
 
@@ -89,6 +90,33 @@ fn edit_backup(root: &mut Table, changes: &BackupChanges, now: &BackupSettings) 
         change(backup, "folder", &folder);
     }
     Ok(())
+}
+
+fn edit_remote(root: &mut Table, changes: &RemoteChanges, now: &RemoteSettings) -> Result<()> {
+    if *changes == RemoteChanges::default() {
+        return Ok(());
+    }
+    let remote = table(root, "remote")?;
+    if changes.enabled.is_some() {
+        set(remote, "enabled", now.enabled);
+    }
+    if changes.port.is_some() {
+        set(remote, "port", i64::from(now.port));
+    }
+    if let (Some(_), Some(address)) = (&changes.address, &now.address) {
+        set(remote, "address", address);
+    }
+    Ok(())
+}
+
+/// The same settings with remote access off. The rest of the file stays as it is.
+pub fn without_remote_access(text: &str) -> Result<String> {
+    if !parse(text)?.remote.enabled {
+        return Ok(text.to_string());
+    }
+    let mut document: DocumentMut = text.parse()?;
+    set(table(document.as_table_mut(), "remote")?, "enabled", false);
+    Ok(document.to_string())
 }
 
 /// `document[name]` as a table, created if missing.
@@ -216,6 +244,7 @@ impl SettingsRepository for TomlSettings {
         change(assistant, "persona", &changes.persona);
         edit_planner(root, &changes.planner, &edited.planner)?;
         edit_backup(root, &changes.backup, &edited.backup)?;
+        edit_remote(root, &changes.remote, &edited.remote)?;
 
         let text = document.to_string();
         // Nothing is written unless what we're about to write loads.

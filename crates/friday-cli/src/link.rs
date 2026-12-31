@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail};
-use friday_core::{Connection, Friday};
+use friday_core::{Caller, Connection, Friday};
 #[cfg(unix)]
 use friday_protocol::ConnectError;
 use friday_protocol::{ClientMessage, DaemonMessage};
@@ -46,7 +46,7 @@ impl Link {
     }
 
     pub fn local(config: Option<&Path>) -> Result<Self> {
-        let (connection, messages) = Connection::open(Friday::open(config)?);
+        let (connection, messages) = Connection::open(Friday::open(config)?, Caller::Local);
         Ok(Self::Local(connection, messages))
     }
 

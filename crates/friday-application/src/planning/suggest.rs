@@ -264,7 +264,7 @@ impl PlanService {
             })
             .await?;
         let id = plan.open().map(|open| open.id.to_string());
-        self.record("propose_plan", json!({ "plan": id }), &detail).await;
+        self.record("propose_plan", json!({ "plan": id }), &detail, None).await;
         self.show(&plan).await
     }
 }

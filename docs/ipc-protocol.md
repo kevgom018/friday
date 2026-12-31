@@ -8,6 +8,8 @@ daemon's answers are in `crates/friday-core/src/connection.rs` and `requests.rs`
 
 ## Transport
 
+Programs on this computer use a socket. A [paired device](#from-a-paired-device) uses the same messages over a WebSocket.
+
 - A Unix domain socket at `paths::socket_path()`: `~/Library/Application Support/friday/fridayd.sock`
   on macOS, `$XDG_RUNTIME_DIR/friday/fridayd.sock` on Linux, or
   `$FRIDAY_DATA_DIR/fridayd.sock`. Mode `0600`: only the user's account can connect.
@@ -62,6 +64,9 @@ daemon's answers are in `crates/friday-core/src/connection.rs` and `requests.rs`
 | `refresh_integration` | `integration` |
 | `get_backups`, `set_backups`, `make_backup` | `backups` |
 | `apply_restore` | `ok`, and then every connection closes |
+| `list_devices`, `set_remote`, `revoke_device` | `devices` |
+| `pair_device` | `pairing` |
+| `cancel_pairing` | `ok` |
 | `subscribe` | `ok`, then `event` messages until the connection closes |
 | `status` | `status` |
 
@@ -83,7 +88,15 @@ Say something to Friday.
 | --- | --- | --- |
 | `text` | yes | What the user said. |
 | `conversation` | no | Continue this conversation. Leave out to start a new one. |
-| `source` | no | Which client this is (`cli`, `app`, `voice`); recorded on new conversations. Default `cli`. |
+| `source` | no | Which client this is (`cli`, `app`, `voice`); recorded on new conversations. Default `cli`. For a paired device it's ignored: Friday uses the name that the user gave it. |
+| `key` | no | Something random that names this message. Send the same one with the same message after a lost connection, and Friday won't answer it twice. |
+
+If a message with that `key` arrived before, the only reply is `already_started`, with its conversation, and nothing runs. The
+daemon remembers the last 200, until it restarts:
+
+```json
+{"type": "already_started", "conversation": "c69deec9-12be-497d-91a6-aaf48bb252d4"}
+```
 
 The daemon replies, in order:
 
@@ -408,9 +421,12 @@ that something is at that time, so nothing changed, and which times are free.
 {"type": "list_audit", "limit": 50, "before": 812, "conversation": "c69deec9", "outcome": "declined"}
 {"type": "audit", "items": [
   {"id": 811, "at": "2026-12-29T15:00:00Z", "conversation": "c69deec9-...", "tool": "save_note",
-   "input": {"text": "..."}, "outcome": "declined", "detail": null}
+   "input": {"text": "..."}, "outcome": "declined", "detail": null, "source": "iPhone", "answered_by": "app"}
 ]}
 ```
+
+`source` is the client that asked, and `answered_by` the one where the user said yes or no. Each is left out if there's
+none, and for entries from before Friday kept them.
 
 Newest first. All fields are optional (`limit` defaults to 50, at most 500). For the next
 page, send the last `id` as `before`.
@@ -510,6 +526,21 @@ Restoring is mostly the client's work, because it replaces what the daemon runs 
 data folder, and sends `apply_restore`. The daemon replies `ok`, starts again with them, and answers on the same socket
 a moment later. With nothing ready it replies `error`.
 
+### list_devices, set_remote, pair_device, cancel_pairing, revoke_device
+
+```json
+{"type": "set_remote", "enabled": true, "address": "https://desk.example.ts.net"}
+{"type": "devices", "remote": {"enabled": true, "address": "https://desk.example.ts.net", "port": 7433, "is_listening": true,
+ "devices": [{"name": "iPhone", "paired_at": "2027-01-12T15:00:00Z", "last_seen": "2027-01-12T18:00:00Z", "is_connected": true}]}}
+{"type": "pair_device", "name": "iPhone"}
+{"type": "pairing", "pairing": {"name": "iPhone", "code": "ABCD-EFGH", "expires_at": "2027-01-12T15:10:00Z",
+ "address": "https://desk.example.ts.net", "qr": ["1110...", "..."]}}
+```
+
+In `set_remote` a missing field is left alone. `problem` says why remote access doesn't work although it's on. `pair_device`
+replaces a code that was waiting, and works only while Friday listens. `qr` draws the address, not the code: a row
+of `0` and `1` for each line. `revoke_device` takes the `device`'s name, and closes its connections.
+
 ### subscribe
 
 ```json
@@ -538,6 +569,7 @@ those.
 | `plan_updated` | | A block changed, or what's proposed |
 | `settings_updated` | | `friday.toml` was edited through the daemon |
 | `backups_updated` | | A backup was made or couldn't be, or how they're made changed |
+| `devices_updated` | | A device was paired, connected, left or lost its access, or remote access changed |
 | `work_imported` | | An account's tasks were copied, and some are new or different |
 | `integration_updated` | `integration` (as in `list_integrations`) | Connected, disconnected, refreshed or failing |
 | `status_updated` | `state` | What `status` reports changed |
@@ -571,8 +603,46 @@ Example:
 | `search_key` | The same, for the key to search the web |
 | `planning` | When Friday last looked at the plan for the night (`reviewed_at`), and what has to wait (`problem`) |
 | `backup` | Whether backups are made every night (`nightly`), when the last one was made (`made_at`), and why the last try didn't work (`problem`) |
+| `remote` | Whether remote access is on, and the devices: as in `list_devices` |
 
 Answers at once, even while loading.
+
+## From a paired device
+
+Off until the user turns it on ([ADR 0042](decisions/0042-paired-devices.md)). `fridayd` listens on `127.0.0.1` and a private
+network publishes that port as the `address`, with HTTPS. Code: `crates/fridayd/src/remote.rs`.
+
+| Request | Answer |
+| --- | --- |
+| `POST /pair` with `{"code": "ABCD-EFGH"}` | 200 with the cookie, or 403 with `{"problem": "wrong"}`, or `"over"` when the code doesn't work any more |
+| `GET /session` | 200 with `{"device": "iPhone", "protocol": 3}`, or 401 if it isn't paired |
+| `GET /ws` | A WebSocket, or 401 |
+
+Everything has to ask for exactly that address (`Host`, or 421) and come from its own pages (`Origin`, or 403).
+
+**Lanes.** One WebSocket does the work of many connections. Each message says which one it's for, and a lane begins with its
+first message. In a lane everything is as on the socket: one request at a time, and one lane for `subscribe`. Without a
+`message` it closes the lane, from either side.
+
+```json
+{"lane": 1, "message": {"type": "subscribe"}}
+{"lane": 2, "message": {"type": "chat", "text": "What's due?", "key": "0b1c..."}}
+{"lane": 2}
+```
+
+At most 32 lanes, 256 KB for each message and 4 WebSockets for each device. The daemon pings every 20 seconds, and
+gives up on a device that's silent for 60. It closes with a code of its own:
+
+| Code | Why |
+| --- | --- |
+| 4001 | The device's access was taken away |
+| 4002 | Remote access was turned off |
+| 4003 | It sent something that isn't a message, or too much |
+
+**What it may not do** gets `error`: `update_settings`, `init_config`, `reload_credentials`, `connect_integration`,
+`preview_disconnect`, `disconnect_integration`, `choose_calendars`, `set_plan_calendar`, and everything about backups and
+devices. It doesn't get the events `backups_updated` and `devices_updated`, and `status` leaves out `backup` and `remote`. The list
+is in `crates/friday-core/src/permissions.rs`.
 
 ## Versioning
 
@@ -585,7 +655,7 @@ Answers at once, even while loading.
 | --- | --- |
 | 1 | Phase 1: `chat` with a client-chosen session name, `reset`, `status`. |
 | 2 | Phase 2: stored conversations (`turn_started`, `list_conversations`, `get_conversation`, `rename_conversation`, `archive_conversation`), `subscribe` and events, `protocol` in `status`; `reset` removed. |
-| 3 | Phase 3: approvals have ids and can be answered from any connection (`answer_approval` replaces `confirm`); turns outlive their client; `cancel_turn`, `text_delta`, work board, schedule, audit and settings requests; `status` has a `state`; a malformed line gets `error` instead of closing the connection. Added since: `delete_conversation`, `conversation_deleted`; in Phase 4 the integration requests, `integration_updated`, an optional `reason` on approvals and `confirm_request`, `private_provider` and `keys` in the settings, and `search_key` in `status`; in Phase 5 the requests about [the plan](#the-plan), `plan_updated`, `set_event_busy`, milestones (`parent_id` on goals) and study material (`material` on tasks), `planner` in the settings, and `planning` in `status`; `fallback_models` in the settings and `used_up` in `status`; after it, `plan_calendar` in `integration`, `place_task`, `sort_tasks` and `placed` on tasks, `list_leftovers`, `delete_leftover`, `answer_leftover`, `leftovers` and `asking` in the plan's `calendar`, `choose_calendars`, `preview_disconnect`, `disconnect_preview`, and `calendars` and `held_back` on integrations; in Phase 10 the requests about backups, `backups_updated`, and `backup` in `status`. |
+| 3 | Phase 3: approvals have ids and can be answered from any connection (`answer_approval` replaces `confirm`); turns outlive their client; `cancel_turn`, `text_delta`, work board, schedule, audit and settings requests; `status` has a `state`; a malformed line gets `error` instead of closing the connection. Added since: `delete_conversation`, `conversation_deleted`; in Phase 4 the integration requests, `integration_updated`, an optional `reason` on approvals and `confirm_request`, `private_provider` and `keys` in the settings, and `search_key` in `status`; in Phase 5 the requests about [the plan](#the-plan), `plan_updated`, `set_event_busy`, milestones (`parent_id` on goals) and study material (`material` on tasks), `planner` in the settings, and `planning` in `status`; `fallback_models` in the settings and `used_up` in `status`; after it, `plan_calendar` in `integration`, `place_task`, `sort_tasks` and `placed` on tasks, `list_leftovers`, `delete_leftover`, `answer_leftover`, `leftovers` and `asking` in the plan's `calendar`, `choose_calendars`, `preview_disconnect`, `disconnect_preview`, and `calendars` and `held_back` on integrations; in Phase 10 the requests about backups, `backups_updated`, and `backup` in `status`; paired devices: their requests, `devices_updated`, `remote` in `status`, `key` in `chat` and `already_started`, and `source` and `answered_by` in `list_audit`. |
 
 ## Adding a message
 

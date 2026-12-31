@@ -2,6 +2,7 @@
 
 use anyhow::Result;
 use async_trait::async_trait;
+use friday_domain::ClientSource;
 use friday_domain::audit::{AuditEntry, AuditLog, AuditOutcome, AuditQuery, ToolRecord};
 use friday_domain::conversations::ConversationId;
 use rusqlite::params;
@@ -13,8 +14,8 @@ use super::{Database, read, read_optional, timestamp};
 impl AuditLog for Database {
     async fn record(&self, record: &ToolRecord) -> Result<()> {
         self.db().execute(
-            "INSERT INTO audit_log (at, conversation_id, tool, input, outcome, detail)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            "INSERT INTO audit_log (at, conversation_id, tool, input, outcome, detail, source, answered_by)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
             params![
                 record.at.to_string(),
                 record.conversation.map(|id| id.to_string()),
@@ -22,6 +23,8 @@ impl AuditLog for Database {
                 record.input.to_string(),
                 record.outcome.as_str(),
                 record.detail(),
+                record.source.as_ref().map(ClientSource::as_str),
+                record.answered_by.as_ref().map(ClientSource::as_str),
             ],
         )?;
         Ok(())
@@ -30,7 +33,8 @@ impl AuditLog for Database {
     async fn list(&self, query: &AuditQuery) -> Result<Vec<AuditEntry>> {
         let db = self.db();
         let mut statement = db.prepare(
-            "SELECT id, at, conversation_id, tool, input, outcome, detail FROM audit_log
+            "SELECT id, at, conversation_id, tool, input, outcome, detail, source, answered_by
+             FROM audit_log
              WHERE (?1 IS NULL OR id < ?1)
                AND (?2 IS NULL OR conversation_id = ?2)
                AND (?3 IS NULL OR outcome = ?3)
@@ -54,7 +58,9 @@ impl AuditLog for Database {
                     &input,
                     read(row.get(5)?, AuditOutcome::parse)?,
                     row.get::<_, Option<String>>(6)?.as_deref(),
-                ),
+                )
+                .from(row.get::<_, Option<String>>(7)?.map(ClientSource::new))
+                .answered_by(row.get::<_, Option<String>>(8)?.map(ClientSource::new)),
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -80,7 +86,9 @@ mod tests {
             (Some(conversation.id), "save_note", AuditOutcome::Declined, None),
             (None, "read_notes", AuditOutcome::Ok, Some(long.as_str())),
         ] {
-            let record = ToolRecord::new(now, id, tool, &json!({"text": "hi"}), outcome, detail);
+            let record = ToolRecord::new(now, id, tool, &json!({"text": "hi"}), outcome, detail)
+                .from(Some(ClientSource::new("cli")))
+                .answered_by(id.map(|_| ClientSource::new("iPhone")));
             database.record(&record).await.unwrap();
         }
         let list = async |query: AuditQuery| AuditLog::list(&database, &query).await.unwrap();
@@ -93,6 +101,9 @@ mod tests {
         assert_eq!(entries[0].record.tool, "read_notes");
         assert_eq!(entries[0].record.detail().unwrap().len(), 500);
         assert_eq!(entries[1].record.input, json!({"text": "hi"}));
+        assert_eq!(entries[1].record.source, Some(ClientSource::new("cli")));
+        assert_eq!(entries[1].record.answered_by, Some(ClientSource::new("iPhone")));
+        assert_eq!(entries[0].record.answered_by, None);
         let older = AuditQuery {
             before: Some(entries[0].id),
             ..all.clone()

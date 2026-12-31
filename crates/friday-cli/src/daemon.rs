@@ -6,7 +6,7 @@ use friday_protocol::{AssistantState, ClientMessage, DaemonMessage, Event, KeySo
 
 use crate::link::{Link, Place, expect_ok, unexpected};
 use crate::render::{dim, local_time, short};
-use crate::{backups, integrations};
+use crate::{backups, devices, integrations};
 
 pub async fn status(place: &Place) -> Result<()> {
     let Some(mut daemon) = Link::daemon(&place.socket).await? else {
@@ -25,6 +25,7 @@ pub async fn status(place: &Place) -> Result<()> {
             search_key,
             planning,
             backup,
+            remote,
             ..
         } => {
             println!("fridayd {version} is running ({provider} / {model}, protocol {protocol})");
@@ -53,6 +54,9 @@ pub async fn status(place: &Place) -> Result<()> {
             }
             if let Some(backup) = &backup {
                 println!("{}", backups::status_line(backup));
+            }
+            if let Some(remote) = &remote {
+                println!("{}", devices::status_line(remote));
             }
             Ok(())
         }
@@ -160,6 +164,7 @@ fn describe(event: &Event) -> Option<String> {
         Event::WorkImported => "Tasks from your accounts changed.".into(),
         Event::ScheduleUpdated => "The schedule changed.".into(),
         Event::PlanUpdated => "The plan changed; see `friday plan`.".into(),
+        Event::DevicesUpdated => "Devices changed; see `friday devices`.".into(),
         Event::BackupsUpdated => "Backups changed; see `friday backup list`.".into(),
         Event::SettingsUpdated => "The settings changed.".into(),
         Event::IntegrationUpdated { integration } => integrations::line(integration),

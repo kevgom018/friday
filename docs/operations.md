@@ -205,6 +205,36 @@ approval", this way is closed. Otherwise:
 4. Run `friday integrations connect outlook` and press Enter instead of pasting a link, or choose
    **Sign in with Microsoft** in the app. Give the ID, and sign in with your university account.
 
+## Use Friday from your phone
+
+The computer that Friday runs on has to be on and awake. The phone reaches it over [Tailscale](https://tailscale.com), a private
+network between your own devices ([why](decisions/0014-remote-access-over-private-network.md)).
+
+**Names first.** HTTPS puts the computer's name and your tailnet's name in a public list, for good. In Tailscale's
+[admin console](https://login.tailscale.com/admin), before the next step:
+
+1. **Machines** → your computer → **⋯** → **Edit machine name**: choose something that isn't about you, such as `desk`.
+2. **DNS** → **Tailnet name**: if it has your name in it, choose **Rename tailnet…** and one of the random names.
+3. **DNS** → **HTTPS Certificates** → **Enable HTTPS**.
+
+**Then, on the computer:**
+
+1. Publish Friday's port to your own devices. On a Mac with Tailscale from the App Store:
+
+   ```sh
+   /Applications/Tailscale.app/Contents/MacOS/Tailscale serve --bg 7433
+   ```
+
+   It prints the address, `https://desk.….ts.net`, and remembers this after a restart. Never use `funnel`: that's the open
+   internet, and Friday refuses it.
+2. `friday remote on --address https://desk.….ts.net`, or Settings → Devices.
+3. `friday devices add iPhone`, or **Pair a device** in Settings → Devices. It shows what to do on the phone, and the code to type there.
+
+`friday status` says whether remote access is on, and for which devices.
+
+**To turn it off**: `friday remote off`. To stop publishing the port too:
+`/Applications/Tailscale.app/Contents/MacOS/Tailscale serve --https=443 off`.
+
 ## A test instance
 
 To try something without touching your real data or the running service:
@@ -266,6 +296,8 @@ The app uses the same variables, and may run next to your usual one:
 | Friday can't read a page that opens in your browser | Some sites refuse programs, and some build their text in the browser. PDFs aren't read either. |
 | "macOS doesn't let Friday into …" for a backup | macOS protects iCloud Drive and some other folders. In System Settings → Privacy & Security → Files & Folders (or Full Disk Access), allow `fridayd`, or choose another folder: `friday backup on --folder ~/Documents/…`. A folder in your home that isn't Documents, Desktop or Downloads needs no permission. |
 | "that isn't its passphrase, or the file is damaged" | A backup keeps the passphrase it was made with, also after you change it. |
+| "couldn't listen on port 7433" for remote access | Another program has it. Choose one with `friday remote on --port 7434`, and publish that one instead. |
+| The phone says that it isn't paired any more | Its access was taken away, it wasn't used for 90 days, or a backup was restored. Pair it again. |
 | `fridayd` doesn't start after a restore | Its log says why. The backup is in `restoring` in the data folder, and the old files are there or in `before-restore-…`. Starting it again goes on where it stopped. |
 | qwen3 on Ollama takes minutes to answer | It's thinking silently. Set `reasoning_effort = "none"` for that provider. |
 | A key in the shell profile isn't picked up by the service | launchd and systemd don't read your shell profile. Use `friday auth set` instead. |

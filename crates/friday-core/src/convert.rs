@@ -2,6 +2,7 @@
 //! value objects here, so a bad date or priority is refused before any use case runs.
 
 pub mod backups;
+pub mod devices;
 pub mod plan;
 
 use anyhow::Result;
@@ -140,6 +141,8 @@ pub fn audit_entry(entry: &domain_audit::AuditEntry) -> AuditEntry {
         input: record.input.clone(),
         outcome: audit_outcome(record.outcome),
         detail: record.detail().map(str::to_string),
+        source: record.source.as_ref().map(ToString::to_string),
+        answered_by: record.answered_by.as_ref().map(ToString::to_string),
     }
 }
 

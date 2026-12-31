@@ -6,7 +6,6 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use async_trait::async_trait;
-use friday_domain::Timestamp;
 use friday_domain::approvals::Permission;
 use friday_domain::assistant::{StopReason, Usage};
 use friday_domain::conversations::{ConversationId, PrivateSources};
@@ -19,6 +18,7 @@ use friday_domain::schedule::{EventImport, ImportedEvent};
 use friday_domain::settings::IntegrationSettings;
 use friday_domain::web::{Page, SearchQuery, SearchResult, WebAddress};
 use friday_domain::work::{ImportWindow, TaskImport};
+use friday_domain::{ClientSource, Timestamp};
 use serde_json::Value;
 
 pub use crate::mail::Mailbox;
@@ -126,6 +126,8 @@ pub struct ToolContext {
     pub private: PrivateSources,
     /// What the user said in it, in their own words.
     pub user_wrote: Vec<String>,
+    /// The client that the turn was started on.
+    pub source: Option<ClientSource>,
 }
 
 impl ToolContext {
@@ -134,6 +136,7 @@ impl ToolContext {
             conversation,
             private: PrivateSources::default(),
             user_wrote: Vec::new(),
+            source: None,
         }
     }
 }

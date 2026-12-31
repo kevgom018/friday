@@ -289,7 +289,9 @@ One row per tool call, per plan that's proposed, approved, declined or undone, a
 Google Calendar: when, in which conversation, which tool, its input (JSON),
 `outcome` (`ok`, `error`, `declined`, `unknown_tool`) and `detail` (the error message,
 or the first 500 characters of the output). For an integration's tool, `detail` only says how
-long the output was, because it may be personal. Rows are never updated.
+long the output was, because it may be personal. `source` is the client or device that asked, and `answered_by` the one
+where the user said yes or no; both are missing for what's from before migration 17, and when there's none. Rows are
+never updated.
 
 ### integrations
 
@@ -305,6 +307,14 @@ and doesn't let Friday read any more.
 
 One row: the last night with a backup, when it was made, and why the last try didn't work. The backups themselves are
 files in a folder that the user chooses ([ADR 0041](decisions/0041-encrypted-backups.md)), and `friday.toml` says which.
+
+A backup has the whole database except how the plan is copied to Google Calendar, and the paired devices.
+
+### devices
+
+The devices that the user has paired ([ADR 0042](decisions/0042-paired-devices.md)): the name they gave it, which is unique
+and signs what it does, when it was paired and when it was last here. `token_hash` is the SHA-256 of a random token that only the
+device has. Taking away its access deletes the row, and so does not using it for 90 days.
 
 ## Conventions
 
@@ -356,12 +366,11 @@ in-process CLI can use the database at the same time.
 | 14 | `0014_leftovers.sql` | `block_copies.ours` and `block_copies.removal`. |
 | 15 | `0015_account_calendars.sql` | `account_calendars`, `integrations.held_back` and `events.calendar`. |
 | 16 | `0016_backups.sql` | `backup_state`. |
+| 17 | `0017_devices.sql` | `devices`, and `audit_log.source` and `answered_by`. |
 
 ## Planned
 
 - **Phase 7**: long-term memory (facts and embeddings with sqlite-vec); full-text search
   (FTS5) for conversations if `LIKE` search gets slow.
-- **Phase 10**: a `devices` table for paired remote devices (name, token hash, created,
-  last seen, revoked).
 - **Phase 11**: a PostgreSQL migration set beside the SQLite one, with the same numbers
   and an equivalent schema ([ADR 0015](decisions/0015-supabase-postgres-storage.md)).

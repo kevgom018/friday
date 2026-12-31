@@ -267,7 +267,7 @@ account; it may answer Google's questions about old events, which don't send a n
 | Slice | Delivers | Status |
 | --- | --- | --- |
 | A | Encrypted nightly backups, restoring, and a copy before each upgrade of the database ([ADR 0041](decisions/0041-encrypted-backups.md)) | Done; iCloud Drive from the service not tried yet |
-| B | Paired devices, the listener, and what a device may do | Planned |
+| B | Paired devices, the listener, and what a device may do ([ADR 0042](decisions/0042-paired-devices.md)) | Done; not tried over Tailscale yet |
 | C1 | The web app: connecting, pairing, chats and approvals | Planned |
 | C2 | The rest of the screens on a phone, reconnecting and updates | Planned |
 | D | Notifications | Planned |

@@ -1,6 +1,6 @@
 # 0014. Remote access: one always-on daemon, reached over a private network
 
-- **Status**: Accepted (Phase 10)
+- **Status**: Accepted (Phase 10). How devices are paired and what they may do is in [ADR 0042](0042-paired-devices.md)
 - **Date**: 2026-12-29
 - **Requirements**: FR-60, FR-61, NFR-6, NFR-14
 

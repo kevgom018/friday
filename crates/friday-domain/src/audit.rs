@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use serde_json::Value;
 
 use crate::conversations::ConversationId;
-use crate::shared::{Timestamp, named_enum};
+use crate::shared::{ClientSource, Timestamp, named_enum};
 
 named_enum!(AuditOutcome {
     Ok = "ok",
@@ -29,6 +29,10 @@ pub struct ToolRecord {
     pub input: Value,
     pub outcome: AuditOutcome,
     detail: Option<String>,
+    /// Which client it was done for. Missing if nobody asked, or if it isn't known.
+    pub source: Option<ClientSource>,
+    /// Which client the user said yes or no on, when Friday had to ask.
+    pub answered_by: Option<ClientSource>,
 }
 
 impl ToolRecord {
@@ -47,7 +51,17 @@ impl ToolRecord {
             input: input.clone(),
             outcome,
             detail: detail.map(|text| text.chars().take(DETAIL_CHARS).collect()),
+            source: None,
+            answered_by: None,
         }
+    }
+
+    pub fn from(self, source: Option<ClientSource>) -> Self {
+        Self { source, ..self }
+    }
+
+    pub fn answered_by(self, answered_by: Option<ClientSource>) -> Self {
+        Self { answered_by, ..self }
     }
 
     /// The error message, or the start of the output.

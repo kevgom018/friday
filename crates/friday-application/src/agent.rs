@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use anyhow::{Result, bail};
 use chrono::Local;
+use friday_domain::ClientSource;
 use friday_domain::approvals::{Approval, Decision, Permission};
 use friday_domain::assistant::{FinishedTurn, NextStep, ToolCall, Turn, TurnedDown, Usage};
 use friday_domain::audit::{AuditLog, AuditOutcome, ToolRecord};
@@ -84,6 +85,18 @@ pub enum Task<'a> {
     CarryOn,
 }
 
+/// Where a turn happens, and what it starts from.
+pub struct Start<'a> {
+    pub conversation: ConversationId,
+    /// The client that asked.
+    pub source: ClientSource,
+    /// What the model already sees of the conversation.
+    pub context: Vec<Message>,
+    /// Whose private content is in it already.
+    pub private: PrivateSources,
+    pub task: Task<'a>,
+}
+
 pub struct Agent {
     models: Models,
     tools: ToolRegistry,
@@ -127,21 +140,24 @@ impl Agent {
         self.settings.history_messages
     }
 
-    /// Runs one user request to completion. `context` is what the model already sees of the
-    /// conversation, and `private` whose private content is in it already. Nothing is saved
-    /// here: the caller records the finished turn, or the progress of a failed one.
+    /// Runs one user request to completion. Nothing is saved here: the caller records the finished
+    /// turn, or the progress of a failed one.
     ///
     /// `stop` is checked while waiting for the model or for an approval, but never in the
     /// middle of a tool, so a side effect always ends up in the audit log.
     pub async fn run(
         &self,
-        conversation: ConversationId,
-        context: Vec<Message>,
-        private: PrivateSources,
-        task: Task<'_>,
+        start: Start<'_>,
         observer: &dyn TurnObserver,
         stop: &CancellationToken,
     ) -> Result<Outcome, FailedTurn> {
+        let Start {
+            conversation,
+            source,
+            context,
+            private,
+            task,
+        } = start;
         // The time goes in the user message, not the system prompt, so the system
         // prompt stays byte-identical across requests and can be cached.
         let runtime = format!(
@@ -152,6 +168,7 @@ impl Agent {
             conversation,
             private,
             user_wrote: said_by_user(&context).collect(),
+            source: Some(source),
         };
         let max_steps = self.settings.max_steps;
         let mut turn = match task {
@@ -237,34 +254,40 @@ impl Agent {
         stop: &CancellationToken,
     ) -> Result<ContentBlock> {
         let ToolCall { id, name, input } = call;
-        let conversation = context.conversation;
+        let (conversation, source) = (context.conversation, context.source.clone());
+        let mut answered_by = None;
         let result = |content: String, is_error: bool| ContentBlock::ToolResult {
             tool_use_id: id.clone(),
             content,
             is_error,
         };
-        let audit = async |outcome: AuditOutcome, detail: Option<&str>| {
-            let record = ToolRecord::new(self.clock.now(), Some(conversation), &name, &input, outcome, detail);
+        let audit = async |by: &Option<ClientSource>, outcome: AuditOutcome, detail: Option<&str>| {
+            let record = ToolRecord::new(self.clock.now(), Some(conversation), &name, &input, outcome, detail)
+                .from(source.clone())
+                .answered_by(by.clone());
             // A failure to write the audit log is reported but doesn't stop the turn.
             if let Err(err) = self.audit.record(&record).await {
                 tracing::warn!("could not write the audit log: {err:#}");
             }
         };
         let Some(tool) = tools.get(&name) else {
-            audit(AuditOutcome::UnknownTool, None).await;
+            audit(&None, AuditOutcome::UnknownTool, None).await;
             return Ok(result(format!("Unknown tool: {name}"), true));
         };
         match tool.permission(&input, context) {
             Permission::Allowed => {}
             Permission::Ask(reason) => {
-                let approved = self.approved(conversation, &name, &input, &reason, observer, stop);
-                if !approved.await? {
-                    audit(AuditOutcome::Declined, None).await;
+                let decision = self
+                    .decision(conversation, &name, &input, &reason, observer, stop)
+                    .await?;
+                answered_by = Some(decision.by);
+                if !decision.approved {
+                    audit(&answered_by, AuditOutcome::Declined, None).await;
                     return Ok(result("The user declined this action.".into(), true));
                 }
             }
             Permission::Refused(reason) => {
-                audit(AuditOutcome::Error, Some(&reason)).await;
+                audit(&None, AuditOutcome::Error, Some(&reason)).await;
                 return Ok(result(format!("Not allowed: {reason}"), true));
             }
         }
@@ -289,18 +312,19 @@ impl Agent {
                 } else {
                     AuditOutcome::Ok
                 };
-                audit(kind, Some(kept)).await;
+                audit(&answered_by, kind, Some(kept)).await;
                 result(output.text, output.is_error)
             }
             Err(err) => {
                 let message = format!("{err:#}");
-                audit(AuditOutcome::Error, Some(&message)).await;
+                audit(&answered_by, AuditOutcome::Error, Some(&message)).await;
                 result(message, true)
             }
         })
     }
 
-    async fn approved(
+    /// Asks the user, and waits for as long as they take.
+    async fn decision(
         &self,
         conversation: ConversationId,
         tool: &str,
@@ -308,7 +332,7 @@ impl Agent {
         reason: &str,
         observer: &dyn TurnObserver,
         stop: &CancellationToken,
-    ) -> Result<bool> {
+    ) -> Result<Decision> {
         let mut waiting = self.approvals.request(conversation, tool, input, reason);
         let approval = waiting.approval.clone();
         observer.event(AgentEvent::ApprovalRequested(approval.clone()));
@@ -322,7 +346,7 @@ impl Agent {
             decision: decision.clone(),
         });
         match decision {
-            Some(decision) => Ok(decision.approved),
+            Some(decision) => Ok(decision),
             None => bail!(Stopped),
         }
     }

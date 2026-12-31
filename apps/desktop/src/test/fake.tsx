@@ -14,6 +14,7 @@ import type {
   ClientMessage,
   ConversationSummary,
   DaemonMessage,
+  Device,
   Event,
   Goal,
   Integration,
@@ -22,6 +23,7 @@ import type {
   Plan,
   Proposal,
   Question,
+  Remote,
   Routine,
   Settings,
   Suggestion,
@@ -51,6 +53,8 @@ export const APPROVAL: Approval = {
   input: { text: "buy milk" },
   requested_at: AT,
 };
+
+export const IPAD: Device = { name: "iPad", paired_at: AT, last_seen: AT, is_connected: true };
 
 export const LEFTOVER: Leftover = {
   block: "99999999-aaaa",
@@ -235,6 +239,13 @@ export class FakeFriday implements Transport, Host {
     made_at: AT,
     items: [{ name: "friday-20270105T070000Z.tar.age", made_at: "2027-01-05T07:00:00Z", bytes: 1_200_000 }],
   };
+  remote: Remote = {
+    enabled: true,
+    address: "https://mac.example",
+    port: 7433,
+    is_listening: true,
+    devices: [IPAD],
+  };
   leftovers: Leftover[] = [];
   /** Google asks it about everything that's deleted. */
   question: Question | undefined;
@@ -353,6 +364,30 @@ export class FakeFriday implements Transport, Host {
         this.backups = { ...this.backups, ...changes, ...(folder && { folder, is_chosen: true }) };
         return { type: "backups", backups: this.backups };
       }
+      case "list_devices":
+        return { type: "devices", remote: this.remote };
+      case "set_remote": {
+        const { type: _, ...changes } = message;
+        this.remote = { ...this.remote, ...changes };
+        return { type: "devices", remote: this.remote };
+      }
+      case "revoke_device":
+        this.remote = {
+          ...this.remote,
+          devices: this.remote.devices.filter((device) => device.name !== message.device),
+        };
+        return { type: "devices", remote: this.remote };
+      case "pair_device":
+        return {
+          type: "pairing",
+          pairing: {
+            name: message.name,
+            code: "ABCD-EFGH",
+            expires_at: AT,
+            address: "https://mac.example",
+            qr: ["10", "01"],
+          },
+        };
       case "list_integrations":
         return { type: "integrations", items: this.integrations };
       case "preview_disconnect":
@@ -370,12 +405,17 @@ export class FakeFriday implements Transport, Host {
       case "sort_tasks":
       case "reload_credentials":
       case "apply_restore":
+      case "cancel_pairing":
         return { type: "ok" };
     }
   }
 
+  /** Loses the connection right after a chat message was sent, before any answer. */
+  losesChats = false;
+
   async chat(message: Chat, onMessage: (message: DaemonMessage) => void): Promise<void> {
     this.sent.push(message);
+    if (this.losesChats) throw new Failure("not_running", "the connection was lost");
     onMessage({ type: "turn_started", conversation: message.conversation ?? CHAT.id });
     await new Promise<void>((over) => {
       this.#turn = { onMessage, over };

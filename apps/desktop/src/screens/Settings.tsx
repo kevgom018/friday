@@ -11,6 +11,7 @@ import { useChange, useFriday, useRead } from "../state/friday";
 import { Action, Badge, Choice, Field, Problem, ScreenHeader, Toggle } from "../ui/parts";
 import { Backups } from "./Backups";
 import { Connections } from "./Connections";
+import { Devices } from "./Devices";
 
 type Props = { appearance: Appearance; onAppearance: (appearance: Appearance) => void };
 
@@ -31,6 +32,7 @@ export function Settings({ appearance, onAppearance }: Props) {
             <Planning key={JSON.stringify(settings.planner)} planner={settings.planner} />
             <Connections />
             {host && <Keys keys={settings.keys} />}
+            {host && <Devices />}
             {host && <Backups host={host} />}
           </>
         )}

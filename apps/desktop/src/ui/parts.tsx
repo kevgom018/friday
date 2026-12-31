@@ -120,15 +120,15 @@ export function Choice<T extends string>({ label, value, options, onChange, hide
 
 export function Toggle({
   children,
-  isSelected,
-  onChange,
+  ...props
 }: {
   children: ReactNode;
   isSelected: boolean;
+  isDisabled?: boolean;
   onChange: (selected: boolean) => void;
 }) {
   return (
-    <Switch className="toggle" isSelected={isSelected} onChange={onChange}>
+    <Switch {...props} className="toggle">
       <span className="track" />
       {children}
     </Switch>

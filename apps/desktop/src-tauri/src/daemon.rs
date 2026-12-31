@@ -80,7 +80,10 @@ impl Daemon {
             let message = client.next().await?;
             let over = matches!(
                 message,
-                DaemonMessage::Done { .. } | DaemonMessage::Cancelled | DaemonMessage::Error { .. }
+                DaemonMessage::Done { .. }
+                    | DaemonMessage::Cancelled
+                    | DaemonMessage::AlreadyStarted { .. }
+                    | DaemonMessage::Error { .. }
             );
             on_message(message);
             if over {
@@ -157,6 +160,7 @@ mod tests {
             conversation: None,
             text: words.into(),
             source: "app".into(),
+            key: None,
         }
     }
 

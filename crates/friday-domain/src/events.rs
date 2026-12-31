@@ -28,6 +28,8 @@ pub enum DomainEvent {
     SettingsChanged,
     /// One was made, or couldn't be.
     BackupsChanged,
+    /// One was paired, revoked, came or went, or remote access changed.
+    DevicesChanged,
     /// Its blocks, or what's proposed.
     PlanChanged,
     /// Connected, disconnected, refreshed or failing, with how many tools it offers now.

@@ -10,13 +10,14 @@ use std::time::Duration;
 
 use anyhow::Result;
 use friday_application::agent::{AgentEvent, Stopped, TurnObserver};
+use friday_application::sent::Place;
 use friday_application::turns::ActiveTurn;
-use friday_domain::ClientSource;
 use friday_domain::conversations::ConversationId;
 use friday_protocol::{ClientMessage, DaemonMessage, Event};
 use tokio::sync::{broadcast, mpsc};
 use tokio::task::JoinHandle;
 
+use crate::permissions::Caller;
 use crate::{Friday, convert, requests};
 
 /// How long the first turn may wait for integrations that are still starting.
@@ -30,6 +31,7 @@ struct OwnTurn {
 
 pub struct Connection {
     friday: Arc<Friday>,
+    caller: Caller,
     out: mpsc::UnboundedSender<DaemonMessage>,
     turn: Option<OwnTurn>,
     subscription: Option<JoinHandle<()>>,
@@ -44,11 +46,12 @@ impl Drop for Connection {
 }
 
 impl Connection {
-    /// A new connection, and the messages it will send its client.
-    pub fn open(friday: Arc<Friday>) -> (Self, mpsc::UnboundedReceiver<DaemonMessage>) {
+    /// A new connection of `caller`, and the messages it will send there.
+    pub fn open(friday: Arc<Friday>, caller: Caller) -> (Self, mpsc::UnboundedReceiver<DaemonMessage>) {
         let (out, messages) = mpsc::unbounded_channel();
         let connection = Self {
             friday,
+            caller,
             out,
             turn: None,
             subscription: None,
@@ -83,6 +86,16 @@ impl Connection {
 
     /// Handles one message. Replies arrive on the receiver from [`Connection::open`].
     pub async fn handle(&mut self, message: ClientMessage) {
+        if self.caller.is_gone() {
+            return;
+        }
+        if !self.caller.may_send(&message) {
+            let message = "this can only be done on the computer that Friday runs on".to_string();
+            return self.send(match self.running_turn() {
+                Some(_) => DaemonMessage::Rejected { message },
+                None => DaemonMessage::Error { message },
+            });
+        }
         if self.subscription.is_some() {
             return self.send_error("this connection is subscribed to events; open another for requests");
         }
@@ -94,13 +107,18 @@ impl Connection {
                 conversation,
                 text,
                 source,
+                key,
             } => {
-                if let Err(err) = self.chat(conversation, text, ClientSource::new(source)).await {
+                let turn = ActiveTurn {
+                    text,
+                    source: self.caller.signs(source),
+                };
+                if let Err(err) = self.chat(conversation, turn, key).await {
                     self.send_error(format!("{err:#}"));
                 }
             }
             ClientMessage::Subscribe => self.subscribe(),
-            request => match requests::answer(&self.friday, request).await {
+            request => match requests::answer(&self.friday, &self.caller, request).await {
                 Ok(reply) => self.send(reply),
                 Err(err) => self.send_error(format!("{err:#}")),
             },
@@ -112,7 +130,7 @@ impl Connection {
     /// a reply.
     async fn during_turn(&self, conversation: ConversationId, message: ClientMessage) {
         let refused = match message {
-            ClientMessage::AnswerApproval { .. } => requests::answer(&self.friday, message)
+            ClientMessage::AnswerApproval { .. } => requests::answer(&self.friday, &self.caller, message)
                 .await
                 .err()
                 .map(|err| format!("{err:#}")),
@@ -130,7 +148,7 @@ impl Connection {
         // Listen before saying `ok`, so nothing that happens after `ok` is missed.
         let mut events = self.friday.events.subscribe();
         self.send(DaemonMessage::Ok);
-        let out = self.out.clone();
+        let (out, caller) = (self.out.clone(), self.caller.clone());
         self.subscription = Some(tokio::spawn(async move {
             loop {
                 let event = match events.recv().await {
@@ -138,7 +156,7 @@ impl Connection {
                     Err(broadcast::error::RecvError::Lagged(missed)) => Event::Lagged { missed },
                     Err(broadcast::error::RecvError::Closed) => return,
                 };
-                if out.send(DaemonMessage::Event { event }).is_err() {
+                if caller.may_see(&event) && out.send(DaemonMessage::Event { event }).is_err() {
                     return;
                 }
             }
@@ -146,11 +164,22 @@ impl Connection {
     }
 
     /// Starts a turn as its own task and returns at once; the turn reports as it goes.
-    async fn chat(&mut self, conversation: Option<String>, text: String, source: ClientSource) -> Result<()> {
+    async fn chat(&mut self, conversation: Option<String>, turn: ActiveTurn, key: Option<String>) -> Result<()> {
         let friday = self.friday.clone();
-        let id = match conversation {
-            Some(given) => friday.conversations.resolve(&given).await?,
-            None => friday.conversations.start(source.clone()).await?.id,
+        let find = async {
+            match conversation {
+                Some(given) => friday.conversations.resolve(&given).await,
+                None => Ok(friday.conversations.start(turn.source.clone()).await?.id),
+            }
+        };
+        let id = match friday.sent.place(&turn.source, key, find).await? {
+            Place::New(id) => id,
+            Place::Again(id) => {
+                self.send(DaemonMessage::AlreadyStarted {
+                    conversation: id.to_string(),
+                });
+                return Ok(());
+            }
         };
         self.send(DaemonMessage::TurnStarted {
             conversation: id.to_string(),
@@ -167,7 +196,7 @@ impl Connection {
             began: AtomicBool::new(false),
         };
         tokio::spawn(async move {
-            let result = run_turn(&friday, id, ActiveTurn { text, source }, &relay).await;
+            let result = run_turn(&friday, id, turn, &relay).await;
             let answered = result.is_ok();
             let (reply, stopped, error) = match result {
                 Ok(text) => (DaemonMessage::Done { text }, false, None),

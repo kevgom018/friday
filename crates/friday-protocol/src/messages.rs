@@ -6,8 +6,8 @@ use serde_json::Value;
 use crate::records::{
     ActiveTurn, Approval, AssistantState, AuditEntry, AuditOutcome, BackupChanges, BackupStatus, Backups, BlockStatus,
     CalendarEvent, ConversationSummary, Goal, GoalChanges, Integration, KeySource, Leftover, LeftoverReason, Milestone,
-    Plan, PlanCalendar, PlanLimits, PlanReview, Question, Routine, Settings, SettingsChanges, Task, TaskChanges,
-    TaskStatus, TimeRange, TranscriptItem, UsedUpModel, WorkItem,
+    Pairing, Plan, PlanCalendar, PlanLimits, PlanReview, Question, Remote, RemoteChanges, Routine, Settings,
+    SettingsChanges, Task, TaskChanges, TaskStatus, TimeRange, TranscriptItem, UsedUpModel, WorkItem,
 };
 
 /// Bumped when a message changes incompatibly. Clients check it when they connect.
@@ -31,8 +31,14 @@ pub enum ClientMessage {
         #[cfg_attr(test, ts(optional))]
         conversation: Option<String>,
         text: String,
+        /// A paired device's is the name that the user gave it, whatever it says here.
         #[serde(default = "default_source")]
         source: String,
+        /// Something random that's new for each message. If the same one arrives twice, because the
+        /// client couldn't tell whether the first got through, the reply is `already_started`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        key: Option<String>,
     },
     /// Stop what Friday is doing in a conversation, whoever started it. Nothing is saved.
     CancelTurn {
@@ -285,6 +291,21 @@ pub enum ClientMessage {
     /// Start again with the backup that a client on this computer has opened, shown to the user and put
     /// ready. Replies `ok` and closes every connection.
     ApplyRestore,
+    /// Whether devices can reach Friday, and which ones may. Replies `devices`.
+    ListDevices,
+    /// Invite a device. Replies `pairing`, with a code to type there within ten minutes. Another
+    /// invitation takes its place.
+    PairDevice {
+        name: String,
+    },
+    /// Take the invitation back.
+    CancelPairing,
+    /// Take a device's access away and close its connections. Replies `devices`.
+    RevokeDevice {
+        device: String,
+    },
+    /// Turn remote access on or off, or change where. Replies `devices`.
+    SetRemote(RemoteChanges),
     /// Turn this connection into a stream of `event` messages about all activity.
     Subscribe,
     Status,
@@ -296,6 +317,10 @@ pub enum ClientMessage {
 pub enum DaemonMessage {
     /// The first reply to `chat`: which conversation the turn belongs to.
     TurnStarted {
+        conversation: String,
+    },
+    /// The reply to a `chat` whose `key` was used before. Nothing was started.
+    AlreadyStarted {
         conversation: String,
     },
     /// A piece of the `text` that will follow. Clients that don't show words as they arrive
@@ -377,6 +402,9 @@ pub enum DaemonMessage {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(test, ts(optional))]
         backup: Option<BackupStatus>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        remote: Option<Remote>,
         version: String,
         protocol: u32,
     },
@@ -471,6 +499,12 @@ pub enum DaemonMessage {
     Backups {
         backups: Backups,
     },
+    Devices {
+        remote: Remote,
+    },
+    Pairing {
+        pairing: Pairing,
+    },
     /// Nothing at all for what keeps what was copied from it.
     DisconnectPreview {
         /// Events copied from it, which are deleted.
@@ -562,6 +596,8 @@ pub enum Event {
     SettingsUpdated,
     /// One was made, or couldn't be, or how they're made changed.
     BackupsUpdated,
+    /// One was paired, revoked, came or went, or remote access changed.
+    DevicesUpdated,
     /// Connected, disconnected, refreshed or failing.
     IntegrationUpdated {
         integration: Integration,
@@ -604,7 +640,8 @@ mod tests {
             ClientMessage::Chat {
                 conversation: None,
                 text: "hi".into(),
-                source: "cli".into()
+                source: "cli".into(),
+                key: None,
             }
         );
         let archive: ClientMessage =

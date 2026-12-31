@@ -14,8 +14,10 @@ flowchart LR
         APP["Desktop app"]
         VOICE["Voice<br/>(Phase 6)"]
     end
+    PHONE["Paired device"]
     subgraph fridayd
         SERVER["Socket server<br/>+ event broadcast"]
+        REMOTE["Listener on 127.0.0.1<br/>(off by default)"]
         AGENT["Agent loop"]
         TOOLS["Tool registry"]
         STORE[("SQLite<br/>friday.db")]
@@ -27,6 +29,8 @@ flowchart LR
     CLI -- "JSON lines over<br/>Unix socket (0600)" --> SERVER
     APP --> SERVER
     VOICE -.-> SERVER
+    PHONE -- "HTTPS and WebSocket<br/>over Tailscale" --> REMOTE
+    REMOTE --> SERVER
     SERVER --> AGENT
     AGENT --> TOOLS
     AGENT --> PROVIDERS
@@ -60,18 +64,19 @@ flowchart TD
 
 | Crate | Role |
 | --- | --- |
-| `friday-domain` | The model and its rules, one module per bounded context: `conversations`, `work`, `schedule`, `approvals`, `audit`, `settings`, `integrations`, `web`, `planning`, `assistant` (a turn). Repository traits. |
+| `friday-domain` | The model and its rules, one module per bounded context: `conversations`, `work`, `schedule`, `approvals`, `audit`, `settings`, `backups`, `devices`, `integrations`, `web`, `planning`, `assistant` (a turn). Repository traits. |
 | `friday-application` | Use cases, one service per context, plus the agent loop (`agent.rs`), turns (`turns.rs`), naming conversations (`titles.rs`) and web access (`web.rs`). Ports (`ports.rs`): `Provider`, `Tool`, `IntegrationHost`, `WebSearch`, `PageReader`, `SecretStore`, `EventPublisher`, `Clock`. |
 | `friday-infrastructure` | Adapters: `sqlite/`, `llm/`, `mcp/` (integrations), `web/` (search and reading pages), `tools/`, `secrets.rs` (keychain), `settings.rs` (`friday.toml`), `paths.rs`. |
 | `friday-protocol` | The messages between `fridayd` and clients, their framing, and a socket client. Depends on none of the others. |
-| `friday-core` | Puts it together: `Friday` (services wired to adapters), `Connection` (answers one client's messages), `convert.rs` (wire format to domain and back), `tools.rs` (the work board and schedule as tools). |
-| `fridayd` | The daemon binary: the socket, and a `Connection` per client. |
+| `friday-core` | Puts it together: `Friday` (services wired to adapters), `Connection` (answers one client's messages), `permissions.rs` (what a paired device may do), `convert.rs` (wire format to domain and back), `tools.rs` (the work board and schedule as tools). |
+| `fridayd` | The daemon binary: the socket, the listener for devices (`remote.rs`), and a `Connection` per client. |
 | `friday-cli` | The `friday` binary. |
 | `friday-desktop` | The desktop app, in `apps/desktop/src-tauri`; its interface is TypeScript. |
 | `friday-testkit` | Tests only: scratch daemons, a fake model server and a fake MCP server. |
 
 `Connection` knows nothing about sockets. The CLI uses one directly when the daemon isn't
-running, so both modes run the same code.
+running, so both modes run the same code. A paired device's WebSocket has one for each of its lanes, opened with a
+`Caller` that says which device it is ([ADR 0042](decisions/0042-paired-devices.md)).
 
 ## A request, end to end
 
@@ -355,7 +360,9 @@ moves them in before it opens the database.
 
 | Concern | Measure |
 | --- | --- |
-| Who can talk to Friday | Only the user's OS account: the socket and the database are mode `0600`. There is no network listener yet; Phase 10 adds one for paired devices over a private network ([ADR 0014](decisions/0014-remote-access-over-private-network.md)). |
+| Who can talk to Friday | Only the user's OS account: the socket and the database are mode `0600`. The listener for devices is off by default, on `127.0.0.1`, and wants a device's token from everyone ([ADR 0042](decisions/0042-paired-devices.md)). |
+| A lost or stolen phone | It can't change settings, keys, accounts, backups or devices: `permissions.rs` decides for every message, with no default. Taking away its access closes its connections. Friday signs what it does, so the audit log can be trusted. |
+| Pages and programs that try the listener | Exact `Host` and `Origin`; a cookie that scripts can't read and other sites can't send; pairing codes with five tries; limits on connections, sizes and silence. Tokens are stored as hashes and never logged. |
 | API keys and tokens | OS keychain only (macOS Keychain, Linux Secret Service), service `friday`, one entry per provider or integration. An instance with `FRIDAY_DATA_DIR` has entries of its own. Never in `friday.toml`, the repository or logs ([ADR 0005](decisions/0005-secrets-in-os-keychain.md)). Environment variables are an opt-in alternative for keys. |
 | Unwanted actions | Tools with external effects require confirmation; internal changes are reversible and audited ([ADR 0006](decisions/0006-confirm-external-side-effects.md)). |
 | Prompt injection | What integrations return, and how they describe their tools, is untrusted. It's marked as information for the model, but the guarantee is in code: a tool that may change something asks, whatever the model was told ([ADR 0021](decisions/0021-permission-per-call.md)). The same goes for web pages and search results. |
@@ -376,8 +383,7 @@ Windows support is Phase 9.
 
 ## Planned changes to this architecture
 
-- **Phase 10**: an optional WebSocket listener on localhost, published to the owner's
-  devices over Tailscale, with per-device tokens; an iPhone client
+- **Phase 10**: a web app for the iPhone, served by the listener
   ([ADR 0014](decisions/0014-remote-access-over-private-network.md)).
 - **Phase 11**: PostgreSQL implementations of the repositories beside the SQLite ones;
   Supabase Postgres becomes the main store

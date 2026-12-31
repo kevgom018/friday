@@ -422,15 +422,27 @@ fn print_audit_entry(entry: &AuditEntry) {
         AuditOutcome::UnknownTool => "unknown tool",
     };
     println!(
-        "{:>5}  {}  {outcome:<12}  {} {}",
+        "{:>5}  {}  {outcome:<12}  {} {}{}",
         entry.id,
         dim(&local_time(&entry.at)),
         entry.tool,
-        entry.input
+        entry.input,
+        dim(&who(entry))
     );
     if let (AuditOutcome::Error, Some(detail)) = (entry.outcome, &entry.detail) {
         println!("{}", dim(&format!("       {detail}")));
     }
+}
+
+/// Where it was asked for and approved, if that's known.
+fn who(entry: &AuditEntry) -> String {
+    let asked = entry.source.as_ref().map(|source| format!("  asked from {source}"));
+    let verb = match entry.outcome {
+        AuditOutcome::Declined => "declined",
+        _ => "approved",
+    };
+    let answered = entry.answered_by.as_ref().map(|by| format!("  {verb} from {by}"));
+    [asked, answered].into_iter().flatten().collect()
 }
 
 #[cfg(test)]

@@ -430,6 +430,13 @@ impl Scratch {
         }
     }
 
+    /// Adds to `friday.toml`.
+    pub fn configure(&self, more: &str) {
+        let file = self.dir.path().join("friday.toml");
+        let config = std::fs::read_to_string(&file).unwrap();
+        std::fs::write(file, format!("{config}\n{more}")).unwrap();
+    }
+
     /// Lists the pretend MCP server in `friday.toml`, behaving this way (`fake-mcp.rs`).
     pub fn integrate(&self, name: &str, behavior: &str, trusted: bool) {
         self.integrate_program(name, &program("fake-mcp"), behavior, trusted);

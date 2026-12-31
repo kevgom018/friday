@@ -159,6 +159,16 @@ pub enum Command {
         /// A backup file, or the name of one from `friday backup list`.
         backup: String,
     },
+    /// Show whether your phone can reach Friday, or turn that on or off.
+    Remote {
+        #[command(subcommand)]
+        command: Option<RemoteCommand>,
+    },
+    /// Show the devices that may reach Friday, add one, or take one's access away.
+    Devices {
+        #[command(subcommand)]
+        command: Option<DeviceCommand>,
+    },
     /// Show whether fridayd is running and which model it uses.
     Status,
     /// Manage the background daemon.
@@ -568,6 +578,41 @@ pub enum BackupCommand {
     Off,
     /// Choose the passphrase that backups are encrypted with.
     Passphrase,
+}
+
+#[derive(Subcommand)]
+pub enum RemoteCommand {
+    /// Let paired devices reach Friday, through Tailscale (docs/operations.md).
+    On {
+        /// What the devices open, such as https://mac.tail1234.ts.net. Remembered for the next time.
+        #[arg(long, value_name = "ADDRESS")]
+        address: Option<String>,
+        /// Where Tailscale finds Friday on this computer (default: 7433).
+        #[arg(long)]
+        port: Option<u16>,
+    },
+    /// Close it. The devices stay paired.
+    Off,
+}
+
+#[derive(Subcommand)]
+pub enum DeviceCommand {
+    /// Pair a device: shows a code to type there within ten minutes.
+    Add {
+        /// What to call it, such as iPhone.
+        #[arg(required = true)]
+        name: Vec<String>,
+    },
+    /// Take back the code from `add`.
+    Cancel,
+    /// Take a device's access away at once, such as when it's lost.
+    Revoke {
+        #[arg(required = true)]
+        name: Vec<String>,
+        /// Don't ask first.
+        #[arg(long, short)]
+        yes: bool,
+    },
 }
 
 #[derive(Subcommand)]

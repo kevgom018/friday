@@ -171,6 +171,8 @@ pub fn finish(files: &Files) -> Result<Option<PathBuf>> {
             std::fs::copy(&files.settings, &old)?;
         }
         let text = std::fs::read_to_string(stage.join(SETTINGS))?;
+        // The backup may be from another computer, and has no devices.
+        let text = settings::without_remote_access(&text)?;
         TomlSettings::locate(Some(&files.settings))?.replace(&text)?;
     }
     files::sync_folder(&files.data)?;

@@ -1,7 +1,7 @@
 // The app's connection to Friday, shared by every screen.
 
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
-import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { DaemonMessage, Event } from "../protocol";
 import { Failure, type Host, type Request, type Transport, toFailure } from "../transport";
 import { LiveStore } from "./live";
@@ -153,6 +153,8 @@ function refresh(queries: QueryClient, live: LiveStore, event: Event) {
       return stale("get_settings", "get_backups", "status", "list_integrations");
     case "backups_updated":
       return stale("get_backups", "status");
+    case "devices_updated":
+      return stale("list_devices", "status");
     case "integration_updated":
       return stale("list_integrations");
     case "status_updated":
@@ -179,6 +181,9 @@ export function FridayProvider({ transport, host, children }: ProviderProps) {
   const [notices, setNotices] = useState<Record<string, Notice>>({});
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [restored, setRestored] = useState<string>();
+  /** Messages that may have arrived or not, because the connection was lost. The same text sent again
+   * from the same place gets the same key, so that Friday doesn't answer it twice. */
+  const unanswered = useRef<Record<string, { text: string; key: string }>>({});
 
   // Stay subscribed for as long as the app is open.
   useEffect(() => {
@@ -261,15 +266,26 @@ export function FridayProvider({ transport, host, children }: ProviderProps) {
     };
 
     const say: Friday["say"] = async (text, conversation, opened) => {
+      const from = conversation ?? NEW_CHAT;
+      const unsure = unanswered.current[from];
+      const key = unsure?.text === text ? unsure.key : crypto.randomUUID();
       let id = conversation;
+      let heard = false;
       let failure: string | undefined;
       let stopped = false;
       try {
-        await transport.chat({ type: "chat", conversation, text, source: SOURCE }, (message) => {
+        await transport.chat({ type: "chat", conversation, text, source: SOURCE, key }, (message) => {
+          heard = true;
           if (message.type === "turn_started") {
             id = message.conversation;
             // Show it at once: the event waits until the model provider has loaded.
             if (!live.get()[id]) live.apply({ kind: "turn_started", conversation: id, text, source: SOURCE });
+            opened?.(id);
+          }
+          if (message.type === "already_started") {
+            // It did arrive the first time. What came of it is in the conversation, or arrives as events.
+            id = message.conversation;
+            void queries.invalidateQueries({ queryKey: conversationKey(id) });
             opened?.(id);
           }
           if (message.type === "error") failure = message.message;
@@ -278,6 +294,7 @@ export function FridayProvider({ transport, host, children }: ProviderProps) {
       } catch (thrown) {
         failure = toFailure(thrown).message;
       }
+      unanswered.current = put(unanswered.current, from, heard ? undefined : { text, key });
       if (failure === undefined && !stopped) return;
       const place = id ?? NEW_CHAT;
       // Unless the question is in the transcript, to carry on with, it goes back where the user

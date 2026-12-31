@@ -10,6 +10,7 @@ mod backups;
 mod chat;
 mod conversations;
 mod daemon;
+mod devices;
 mod integrations;
 mod leftovers;
 mod link;
@@ -99,6 +100,8 @@ async fn run(cli: Cli) -> Result<()> {
         Command::Config(command) => settings::config(place, command).await,
         Command::Backup { command } => backups::backup(place, command).await,
         Command::Restore { backup } => backups::restore(place, &backup).await,
+        Command::Remote { command } => devices::remote(place, command).await,
+        Command::Devices { command } => devices::devices(place, command).await,
         Command::Status => daemon::status(place).await,
         Command::Daemon(DaemonCommand::Start) => daemon::start(place).await,
         Command::Watch => daemon::watch(place).await,

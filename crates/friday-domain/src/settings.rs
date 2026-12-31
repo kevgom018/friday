@@ -9,6 +9,7 @@ use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 
 use crate::backups::{BackupChanges, BackupSettings};
+use crate::devices::{RemoteChanges, RemoteSettings};
 use crate::integrations::{Account, IntegrationName};
 use crate::planning::{Preferences, weekday};
 use crate::schedule::short_name;
@@ -39,6 +40,8 @@ pub struct Settings {
     pub planner: PlannerSettings,
     #[serde(default)]
     pub backup: BackupSettings,
+    #[serde(default)]
+    pub remote: RemoteSettings,
     /// Other people's MCP servers the user wants to be able to connect.
     #[serde(default)]
     pub integrations: BTreeMap<IntegrationName, IntegrationSettings>,
@@ -322,6 +325,7 @@ impl Default for Settings {
             outlook: OutlookSettings::default(),
             planner: PlannerSettings::default(),
             backup: BackupSettings::default(),
+            remote: RemoteSettings::default(),
             integrations: BTreeMap::new(),
         }
     }
@@ -348,6 +352,7 @@ impl Settings {
         }
         self.planner.preferences()?;
         self.backup.check().context("[backup]")?;
+        self.remote.check().context("[remote]")?;
         if let Some(account) = self.integrations.keys().find_map(Account::of) {
             bail!("[integrations.{account}] has the name of an account Friday reads by herself; give it another name");
         }
@@ -444,6 +449,7 @@ pub struct SettingsChanges {
     pub persona: Change<String>,
     pub planner: PlannerChanges,
     pub backup: BackupChanges,
+    pub remote: RemoteChanges,
 }
 
 impl Settings {
@@ -492,6 +498,7 @@ impl Settings {
         changes.persona.clone().apply(&mut settings.assistant.persona);
         settings.planner = self.planner.edited(&changes.planner)?;
         settings.backup = self.backup.edited(&changes.backup)?;
+        settings.remote = self.remote.edited(&changes.remote)?;
         Ok(settings)
     }
 }

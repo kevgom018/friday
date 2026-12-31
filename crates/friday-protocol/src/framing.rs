@@ -60,6 +60,7 @@ mod tests {
             conversation: None,
             text: "hi".into(),
             source: "cli".into(),
+            key: None,
         };
         send(&mut client_writer, &sent).await.unwrap();
         let received: ClientMessage = recv(&mut server_reader).await.unwrap().unwrap().unwrap();

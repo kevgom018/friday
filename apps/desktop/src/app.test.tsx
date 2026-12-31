@@ -221,6 +221,24 @@ test("a turn that can't begin says why and gives the text back", async () => {
   expect(screen.queryByText("Working…")).toBeNull();
 });
 
+test("sending the same words again after a lost connection says that they're the same", async () => {
+  const friday = new FakeFriday();
+  friday.losesChats = true;
+  const { user } = start(friday, `/chats/${CHAT.id}`);
+  const keys = () => friday.all("chat").map((message) => message.key);
+  await user.type(await composer(), "Move the exam{Enter}");
+  // Whether it arrived isn't known, so the text comes back and the user decides.
+  await waitFor(async () => expect((await composer()).value).toBe("Move the exam"));
+  await user.type(await composer(), "{Enter}");
+  await waitFor(() => expect(keys()).toHaveLength(2));
+  expect(keys()[1]).toBe(keys()[0]);
+
+  await waitFor(async () => expect((await composer()).value).toBe("Move the exam"));
+  await user.type(await composer(), " to Friday{Enter}");
+  await waitFor(() => expect(keys()).toHaveLength(3));
+  expect(keys()[2]).not.toBe(keys()[0]);
+});
+
 test("an approval can be answered inside the conversation, or by someone else", async () => {
   const { friday, user } = start(undefined, `/chats/${CHAT.id}`);
   await screen.findByText("When is the exam?");

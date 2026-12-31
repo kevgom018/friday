@@ -62,7 +62,7 @@ async fn a_missed_block_is_proposed_again_until_the_user_answers() {
     assert_eq!(planner.open().await, Some(open.id.to_string()), "the same one");
     planner
         .plans
-        .decline(&open.id.to_string(), open.revision)
+        .decline(&open.id.to_string(), open.revision, None)
         .await
         .unwrap();
     planner.review().await;
@@ -165,7 +165,7 @@ async fn a_new_exam_is_prepared_for_once() {
     let open = planner.view().await.proposal.unwrap();
     planner
         .plans
-        .decline(&open.id.to_string(), open.revision)
+        .decline(&open.id.to_string(), open.revision, None)
         .await
         .unwrap();
     planner.go_to(12, 9);

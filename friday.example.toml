@@ -98,6 +98,12 @@ keep = 14
 # Default: the folder Friday in iCloud Drive, on a Mac.
 # folder = "~/Backups/Friday"
 
+# Using Friday from your phone, over a private network. See docs/operations.md before you turn it on.
+[remote]
+enabled = false
+port = 7433                       # on this computer only
+# address = "https://desk.example.ts.net"
+
 # An integration: an MCP server Friday may use after you connect it, with
 # `friday integrations connect weather` or in Settings. It's a program that runs as you.
 # [integrations.weather]

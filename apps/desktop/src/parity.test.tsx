@@ -15,6 +15,7 @@ import {
   FakeFriday,
   GOAL,
   GOOGLE,
+  IPAD,
   LEFTOVER,
   MOODLE,
   PROPOSAL,
@@ -58,7 +59,9 @@ const WAYS: Record<keyof typeof CAPABILITIES, Way> = {
       await user.type(await field("Message to Friday"), "plan my week{Enter}");
       await friday.event({ kind: "text_delta", conversation: CHAT.id, text: "Let me see" });
       await screen.findByText("Let me see");
-      expect(friday.all("chat")).toEqual([{ type: "chat", text: "plan my week", source: "app" }]);
+      expect(friday.all("chat")).toEqual([
+        { type: "chat", text: "plan my week", source: "app", key: expect.any(String) },
+      ]);
     },
   },
   AskOnce: {
@@ -804,6 +807,66 @@ const WAYS: Record<keyof typeof CAPABILITIES, Way> = {
       await friday.event(null);
       await screen.findByRole("dialog", { name: "Restored" }, { timeout: 4000 });
       screen.getByText("/scratch/before-restore-20270106T000000Z");
+    },
+  },
+  ViewDevices: {
+    at: "/settings",
+    given: (friday) => {
+      friday.remote.problem = "port 7433 is taken";
+    },
+    do: async () => {
+      const list = await screen.findByRole("list", { name: "Devices" });
+      expect(list.textContent).toMatch(/iPad.*connected/);
+      screen.getByText("Your devices can’t reach Friday: port 7433 is taken");
+    },
+  },
+  SetRemote: {
+    at: "/settings",
+    do: async ({ user, friday }) => {
+      const panel = within(await screen.findByRole("region", { name: "Devices" }));
+      await user.click(await panel.findByRole("switch", { name: "Let my devices reach Friday" }));
+      const address = panel.getByRole("textbox", { name: /^Address/ });
+      await user.clear(address);
+      await user.type(address, "https://other.example");
+      await user.click(panel.getByRole("button", { name: "Save" }));
+      expect(friday.all("set_remote")).toEqual([
+        { type: "set_remote", enabled: false },
+        { type: "set_remote", address: "https://other.example" },
+      ]);
+    },
+  },
+  PairDevice: {
+    at: "/settings",
+    do: async ({ user, friday }) => {
+      const invite = async () => {
+        await user.click(await button("Pair a device"));
+        await user.click(await button("Show the code"));
+        await screen.findByText("ABCD-EFGH");
+      };
+      await invite();
+      screen.getByRole("img", { name: "The address, to scan" });
+      await user.click(await button("Cancel"));
+      expect(friday.all("cancel_pairing")).toHaveLength(1);
+      // It says so by itself once the phone has it.
+      await invite();
+      friday.remote = {
+        ...friday.remote,
+        devices: [...friday.remote.devices, { ...IPAD, name: "iPhone" }],
+      };
+      await friday.event({ kind: "devices_updated" });
+      const sheet = within(await screen.findByRole("dialog", { name: "iPhone is paired" }));
+      await user.click(sheet.getByRole("button", { name: "Done" }));
+      expect(friday.all("cancel_pairing")).toHaveLength(1);
+    },
+  },
+  RevokeDevice: {
+    at: "/settings",
+    do: async ({ user, friday }) => {
+      await user.click(await button("Revoke iPad"));
+      const sheet = within(await screen.findByRole("dialog", { name: "Take away iPad’s access?" }));
+      expect(friday.all("revoke_device")).toEqual([]);
+      await user.click(sheet.getByRole("button", { name: "Revoke" }));
+      expect(friday.all("revoke_device")).toEqual([{ type: "revoke_device", device: "iPad" }]);
     },
   },
   Status: {

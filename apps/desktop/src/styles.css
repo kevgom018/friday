@@ -1735,6 +1735,31 @@ details pre {
   gap: 8px;
 }
 
+.steps {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding-left: 20px;
+}
+
+.pairing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+}
+
+.qr {
+  width: 180px;
+  border-radius: 8px;
+}
+
+.code {
+  font-size: 26px;
+  letter-spacing: 0.08em;
+}
+
 .location {
   display: grid;
   gap: 8px;

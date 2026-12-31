@@ -89,6 +89,18 @@ export function Audit() {
   );
 }
 
+/** Friday's own programs by what the user calls them, and a device by its name. */
+const CLIENTS: Record<string, string> = { app: "the app", cli: "the terminal" };
+const client = (name: string) => CLIENTS[name] ?? name;
+
+/** "Asked from the app, approved from iPhone". */
+function who({ source, answered_by, outcome }: AuditEntry): string {
+  const answered =
+    answered_by && `${outcome === "declined" ? "declined" : "approved"} from ${client(answered_by)}`;
+  const said = [source && `asked from ${client(source)}`, answered].filter(Boolean).join(", ");
+  return said.charAt(0).toUpperCase() + said.slice(1);
+}
+
 function Entry({
   entry,
   title,
@@ -114,6 +126,7 @@ function Entry({
         </summary>
         <ToolInput input={entry.input} />
         {entry.detail && <pre className="mono">{entry.detail}</pre>}
+        {(entry.source || entry.answered_by) && <p className="hint">{who(entry)}</p>}
         {conversation && (
           <p className="audit-links">
             <a href={`#/chats/${conversation}`}>{title ?? "Open the conversation"}</a>

@@ -266,7 +266,7 @@ impl PlanService {
         if let Some(detail) = detail {
             let id = plan.open().map(|open| open.id.to_string());
             // Nobody asked for this one.
-            self.record("propose_plan", json!({ "plan": id, "by_herself": true }), &detail)
+            self.record("propose_plan", json!({ "plan": id, "by_herself": true }), &detail, None)
                 .await;
         }
     }
