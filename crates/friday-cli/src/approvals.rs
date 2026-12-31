@@ -19,6 +19,9 @@ pub async fn list(place: &Place) -> Result<()> {
             }
             for approval in &items {
                 println!("{}  `{}` with {}", short(&approval.id), approval.tool, approval.input);
+                if let Some(reason) = &approval.reason {
+                    println!("          {reason}");
+                }
                 let from = format!(
                     "          asked {} in conversation {}",
                     local_time(&approval.requested_at),

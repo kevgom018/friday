@@ -22,7 +22,7 @@ flowchart LR
     end
     PROVIDERS["Model providers<br/>Gemini · Claude · Ollama · vLLM"]
     KEYCHAIN["OS keychain"]
-    INTEGRATIONS["MCP servers (Phase 4)<br/>Google · Outlook · Moodle"]
+    INTEGRATIONS["Integrations<br/>(MCP servers)"]
 
     CLI -- "JSON lines over<br/>Unix socket (0600)" --> SERVER
     APP --> SERVER
@@ -32,7 +32,7 @@ flowchart LR
     AGENT --> PROVIDERS
     AGENT --> STORE
     TOOLS --> STORE
-    TOOLS -.-> INTEGRATIONS
+    TOOLS -- "JSON lines over<br/>stdin and stdout" --> INTEGRATIONS
     PROVIDERS -. keys .-> KEYCHAIN
 ```
 
@@ -60,15 +60,15 @@ flowchart TD
 
 | Crate | Role |
 | --- | --- |
-| `friday-domain` | The model and its rules, one module per bounded context: `conversations`, `work`, `schedule`, `approvals`, `audit`, `settings`, `assistant` (a turn). Repository traits. |
-| `friday-application` | Use cases, one service per context, plus the agent loop (`agent.rs`), turns (`turns.rs`) and naming conversations (`titles.rs`). Ports (`ports.rs`): `Provider`, `Tool`, `EventPublisher`, `Clock`. |
-| `friday-infrastructure` | Adapters: `sqlite/`, `llm/`, `tools/`, `secrets.rs` (keychain), `settings.rs` (`friday.toml`), `paths.rs`. |
+| `friday-domain` | The model and its rules, one module per bounded context: `conversations`, `work`, `schedule`, `approvals`, `audit`, `settings`, `integrations`, `web`, `assistant` (a turn). Repository traits. |
+| `friday-application` | Use cases, one service per context, plus the agent loop (`agent.rs`), turns (`turns.rs`), naming conversations (`titles.rs`) and web access (`web.rs`). Ports (`ports.rs`): `Provider`, `Tool`, `IntegrationHost`, `WebSearch`, `PageReader`, `SecretStore`, `EventPublisher`, `Clock`. |
+| `friday-infrastructure` | Adapters: `sqlite/`, `llm/`, `mcp/` (integrations), `web/` (search and reading pages), `tools/`, `secrets.rs` (keychain), `settings.rs` (`friday.toml`), `paths.rs`. |
 | `friday-protocol` | The messages between `fridayd` and clients, their framing, and a socket client. Depends on none of the others. |
 | `friday-core` | Puts it together: `Friday` (services wired to adapters), `Connection` (answers one client's messages), `convert.rs` (wire format to domain and back), `tools.rs` (the work board and schedule as tools). |
 | `fridayd` | The daemon binary: the socket, and a `Connection` per client. |
 | `friday-cli` | The `friday` binary. |
 | `friday-desktop` | The desktop app, in `apps/desktop/src-tauri`; its interface is TypeScript. |
-| `friday-testkit` | Tests only: scratch daemons and a fake model server. |
+| `friday-testkit` | Tests only: scratch daemons, a fake model server and a fake MCP server. |
 
 `Connection` knows nothing about sockets. The CLI uses one directly when the daemon isn't
 running, so both modes run the same code.
@@ -108,17 +108,79 @@ Key properties of the loop (`crates/friday-application/src/agent.rs`):
 
 - **One turn, many steps.** The model may call tools several times; each round trip is a
   step, capped at `max_steps`.
-- **All or nothing.** A turn's messages are saved only when it finishes. If the model
-  call fails, the reply is cut off at `max_tokens`, or the model refuses, the session and
-  the database are left exactly as before. Refusals and cut-off replies never enter the
-  history.
-- **Confirmation.** A tool whose `needs_confirmation()` is true asks the client before
-  running, through the approvals service. Declining returns an error result to the model.
+- **A busy model is asked again** by its adapter, for a few seconds and only before a reply has
+  begun. For Claude, the SDK does this.
+- **A failure keeps the progress.** A turn's messages are saved when it ends. If the model call
+  fails, the reply is cut off at `max_tokens` or the steps run out, the messages up to the last tool
+  results are saved, and the same question carries on from there. Stopped turns save nothing, and
+  neither do requests that were turned down. Refusals and cut-off replies never enter the history
+  ([ADR 0030](decisions/0030-failed-turns-keep-their-progress.md)).
+- **Confirmation.** Before each call, the tool's `permission()` sees the input and the
+  conversation: its private sources and what the user wrote. It allows the call, asks with a
+  reason, or refuses. Asking goes through the approvals service; declining or refusing returns
+  an error result to the model ([ADR 0021](decisions/0021-permission-per-call.md)).
+- **Private content.** A tool says whose private content its answer holds. The conversation
+  remembers that, and the model is chosen again at each step, so a private answer goes only to
+  the provider meant for it ([ADR 0023](decisions/0023-private-conversations.md)).
 - **Stable prompt.** The current time goes in a `<context>` block at the start of each
   user message, not in the system prompt, so the system prompt is identical on every
   request and providers can cache it.
 - **Context limit.** Past `history_messages`, the model context restarts instead of being
   trimmed ([ADR 0007](decisions/0007-restart-context-instead-of-trimming.md)).
+
+## Integrations
+
+An integration is an MCP server: a separate program that offers tools
+([ADR 0009](decisions/0009-integrations-as-mcp-servers.md)). `IntegrationService` decides when
+to start, refresh and stop them, and keeps their tools in a `Toolbox`. Each turn begins with
+Friday's own tools plus what's in it. `mcp/` runs the programs.
+
+- **Failure stays small.** Starting may take 30 seconds and a call 60; then the process is
+  stopped and the call fails. A crash fails the call it was answering, which isn't repeated,
+  because it may have done its work. The next call starts a new process.
+- **Starting Friday never waits for them.** The first turn gives them 3 seconds, then goes on
+  with those that are ready.
+- **Idle ones stop** after five minutes, and start when they're needed (NFR-1).
+- **Little is taken on faith.** Tool names, descriptions, schemas and answers have size limits,
+  and a server's tool is always called `<integration>__<tool>`, so it can't pose as one of
+  Friday's. Servers can't use Friday's model or ask the user anything.
+- **Little gets out.** A server sees a few ordinary environment variables and no keys. What it
+  prints, and what it answers, isn't logged.
+
+### Accounts
+
+Moodle, Google and Outlook are read by servers of our own: `fridayd serve-account moodle`, in
+`accounts/` ([ADR 0025](decisions/0025-moodle-sign-in.md), [ADR 0026](decisions/0026-google-sign-in.md),
+[ADR 0028](decisions/0028-outlook-two-ways.md)). They
+differ from the others in a few ways:
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant K as Keychain
+    participant D as fridayd
+    participant S as serve-account
+    participant M as Moodle
+    C->>M: opens the sign-in page in the browser
+    C->>K: saves the token from the link
+    C->>D: connect_integration
+    D->>K: reads the token
+    D->>S: starts it; the token is its first line of input
+    D->>S: import
+    S->>M: reads courses and what's due
+    S-->>D: items
+    D->>D: reconcile, save, announce once
+```
+
+- **Their sign-in** comes over standard input, never as an argument, a file or an environment
+  variable. Google's and Microsoft's only get an access token, and are started again before it ends.
+- **Their tools need no confirmation**: they only make requests that read.
+- **Mail goes through a use case**, `MailService`, and Friday's own tools `search_mail` and
+  `read_mail`. An `Email` hides sign-in codes when it's created, so nothing beyond the adapter ever
+  has one ([ADR 0027](decisions/0027-mail-hides-sign-ins.md)).
+- **Their items are copied** by `ImportService`, now and every 30 minutes; after a failure it tries
+  again after 2 minutes, then more slowly. What an import may change is a rule in the domain
+  ([ADR 0024](decisions/0024-who-owns-imported-items.md)).
 
 ## Providers
 
@@ -219,11 +281,16 @@ the main store to Supabase Postgres behind the same repositories
 | Concern | Measure |
 | --- | --- |
 | Who can talk to Friday | Only the user's OS account: the socket and the database are mode `0600`. There is no network listener yet; Phase 10 adds one for paired devices over a private network ([ADR 0014](decisions/0014-remote-access-over-private-network.md)). |
-| API keys and tokens | OS keychain only (macOS Keychain, Linux Secret Service), service `friday`, one entry per provider or integration. Never in `friday.toml`, the repository or logs ([ADR 0005](decisions/0005-secrets-in-os-keychain.md)). Environment variables are an opt-in alternative for keys. |
+| API keys and tokens | OS keychain only (macOS Keychain, Linux Secret Service), service `friday`, one entry per provider or integration. An instance with `FRIDAY_DATA_DIR` has entries of its own. Never in `friday.toml`, the repository or logs ([ADR 0005](decisions/0005-secrets-in-os-keychain.md)). Environment variables are an opt-in alternative for keys. |
 | Unwanted actions | Tools with external effects require confirmation; internal changes are reversible and audited ([ADR 0006](decisions/0006-confirm-external-side-effects.md)). |
-| Prompt injection (Phase 4+) | Email, calendar and Moodle content is untrusted. Confirmation on external effects is the main defense; read-only integrations come first. |
-| The app's webview | It may call only Friday's own commands and move its window (`capabilities/main.json`), and its content policy allows no network. Replies can't run HTML or load images; only web links open, when clicked. |
-| Data leaving the machine | Only to the model provider the user configured. The default (Gemini free tier) lets Google use content to improve its products; see [ADR 0004](decisions/0004-gemini-free-tier-default.md). |
+| Prompt injection | What integrations return, and how they describe their tools, is untrusted. It's marked as information for the model, but the guarantee is in code: a tool that may change something asks, whatever the model was told ([ADR 0021](decisions/0021-permission-per-call.md)). The same goes for web pages and search results. |
+| Leaks through searches and addresses | A page opens without asking only if the user wrote its address or a search found it. Once private content is in a conversation, searches and other integrations' tools ask first ([ADR 0022](decisions/0022-web-access-built-in.md), [ADR 0023](decisions/0023-private-conversations.md)). |
+| Reaching inside the home network | `read_page` connects only to public addresses that were checked first, on every redirect (`web/guard.rs`). |
+| Accounts | Read-only by construction. The sign-in goes from the keychain to one process, over its input. Redirects aren't followed (a published calendar's only within Outlook), so it can't be sent elsewhere, and error messages never quote what a service answered. |
+| Mail | Read when asked, and kept only in the conversation that asked. Sign-in codes, resets and sign-in links are hidden in the domain, before any model or log. |
+| Integrations | They run as the user, so only `friday.toml` can add one, never a client. None starts until the user connects it. |
+| The app's webview | It may call only Friday's own commands and move its window (`capabilities/main.json`), and its content policy allows no network. Replies can't run HTML or load images. Only web links open, when clicked, and one that neither the user nor a search gave shows its whole address first ([ADR 0029](decisions/0029-links-show-where-they-go.md)). |
+| Data leaving the machine | To the model provider the user configured, and what is searched for to Tavily. The default (Gemini free tier) lets Google use content to improve its products; see [ADR 0004](decisions/0004-gemini-free-tier-default.md). |
 
 ## Platform support
 
@@ -233,9 +300,6 @@ Windows support is Phase 9.
 
 ## Planned changes to this architecture
 
-- **Phase 4**: an MCP client in `friday-infrastructure`; integrations run as MCP servers. Web
-  search goes through a separate search service
-  ([ADR 0020](decisions/0020-separate-search-service.md)).
 - **Phase 5**: a scheduler task in the daemon for nightly re-planning.
 - **Phase 10**: an optional WebSocket listener on localhost, published to the owner's
   devices over Tailscale, with per-device tokens; an iPhone client

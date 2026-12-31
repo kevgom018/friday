@@ -8,7 +8,8 @@ use chrono::Local;
 use serde_json::{Value, json};
 use tokio::io::AsyncWriteExt;
 
-use friday_application::ports::{Tool, ToolSpec};
+use friday_application::ports::{Tool, ToolContext, ToolOutput, ToolSpec};
+use friday_domain::approvals::Permission;
 
 fn spec(name: &str, description: &str, input_schema: Value) -> ToolSpec {
     ToolSpec {
@@ -34,8 +35,11 @@ impl Tool for CurrentTime {
         )
     }
 
-    async fn call(&self, _input: Value) -> Result<String> {
-        Ok(Local::now().format("%A, %B %-d, %Y, %H:%M:%S (UTC%:z)").to_string())
+    async fn call(&self, _input: Value, _context: &ToolContext) -> Result<ToolOutput> {
+        Ok(Local::now()
+            .format("%A, %B %-d, %Y, %H:%M:%S (UTC%:z)")
+            .to_string()
+            .into())
     }
 }
 
@@ -51,13 +55,14 @@ impl Tool for SystemInfo {
         )
     }
 
-    async fn call(&self, _input: Value) -> Result<String> {
+    async fn call(&self, _input: Value, _context: &ToolContext) -> Result<ToolOutput> {
         Ok(json!({
             "os": std::env::consts::OS,
             "arch": std::env::consts::ARCH,
             "friday_version": env!("CARGO_PKG_VERSION"),
         })
-        .to_string())
+        .to_string()
+        .into())
     }
 }
 
@@ -88,11 +93,11 @@ impl Tool for SaveNote {
         )
     }
 
-    fn needs_confirmation(&self) -> bool {
-        true
+    fn permission(&self, _input: &Value, _context: &ToolContext) -> Permission {
+        Permission::Ask("It adds to your notes file.".into())
     }
 
-    async fn call(&self, input: Value) -> Result<String> {
+    async fn call(&self, input: Value, _context: &ToolContext) -> Result<ToolOutput> {
         let Some(text) = input.get("text").and_then(Value::as_str).map(str::trim) else {
             bail!("`text` is required");
         };
@@ -142,7 +147,7 @@ impl Tool for ReadNotes {
         )
     }
 
-    async fn call(&self, input: Value) -> Result<String> {
+    async fn call(&self, input: Value, _context: &ToolContext) -> Result<ToolOutput> {
         let limit = input.get("limit").and_then(Value::as_u64).unwrap_or(20).clamp(1, 200) as usize;
         let text = match tokio::fs::read_to_string(&self.path).await {
             Ok(text) => text,
@@ -153,12 +158,14 @@ impl Tool for ReadNotes {
         if lines.is_empty() {
             return Ok("No notes yet.".into());
         }
-        Ok(lines[lines.len().saturating_sub(limit)..].join("\n"))
+        Ok(lines[lines.len().saturating_sub(limit)..].join("\n").into())
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use friday_domain::conversations::ConversationId;
+
     use super::*;
 
     #[tokio::test]
@@ -167,16 +174,17 @@ mod tests {
         let path = dir.join("notes.md");
         let _ = tokio::fs::remove_dir_all(&dir).await;
 
+        let context = ToolContext::new(ConversationId::new());
         let read = ReadNotes::new(path.clone());
-        assert_eq!(read.call(json!({})).await.unwrap(), "No notes yet.");
+        assert_eq!(read.call(json!({}), &context).await.unwrap().text, "No notes yet.");
 
         let save = SaveNote::new(path.clone());
-        assert!(save.needs_confirmation());
-        save.call(json!({"text": "first"})).await.unwrap();
-        save.call(json!({"text": "second"})).await.unwrap();
-        assert!(save.call(json!({"text": "  "})).await.is_err());
+        assert!(matches!(save.permission(&json!({}), &context), Permission::Ask(_)));
+        save.call(json!({"text": "first"}), &context).await.unwrap();
+        save.call(json!({"text": "second"}), &context).await.unwrap();
+        assert!(save.call(json!({"text": "  "}), &context).await.is_err());
 
-        let last = read.call(json!({"limit": 1})).await.unwrap();
+        let last = read.call(json!({"limit": 1}), &context).await.unwrap().text;
         assert!(last.ends_with("second"), "{last}");
         assert!(!last.contains("first"));
 

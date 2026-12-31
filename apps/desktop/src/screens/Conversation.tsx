@@ -39,6 +39,7 @@ export function Conversation({ id }: { id: string }) {
   const turn: LiveTurn | undefined =
     active && !running?.source ? { ...active, parts: running?.parts ?? [] } : running;
   const notice = notices[id];
+  const unfinished = data?.unfinished;
   const bottom = useFollow();
 
   if (error && !data) {
@@ -70,11 +71,17 @@ export function Conversation({ id }: { id: string }) {
       <div className="transcript" ref={bottom} role="log" aria-label="Messages" aria-busy={Boolean(turn)}>
         <div className="messages">
           <Transcript items={data?.transcript ?? []} />
-          {turn && <Live turn={turn} />}
+          {turn && <Live turn={turn} carriesOn={turn.text.trim() === unfinished} />}
           {notice && (
             <p className={`notice ${notice.tone}`} role="status">
               {notice.message}
             </p>
+          )}
+          {unfinished && !turn && (
+            <div className="unfinished">
+              <p className="hint">Friday didn’t finish answering. What she found so far is saved.</p>
+              <Action onPress={() => say(unfinished, id)}>Carry on</Action>
+            </div>
           )}
         </div>
       </div>
@@ -120,7 +127,7 @@ function Transcript({ items }: { items: TranscriptItem[] }) {
       case "user":
         return <Said key={key} text={item.text} />;
       case "assistant":
-        return <Markdown key={key} text={item.text} />;
+        return <Markdown key={key} text={item.text} knownLinks={item.known_links} />;
       case "tool_call": {
         const result = results.get(item.id);
         return (
@@ -176,13 +183,14 @@ function Tool({
   );
 }
 
-function Live({ turn }: { turn: LiveTurn }) {
+/** `carriesOn`: with a question that's in the transcript already. */
+function Live({ turn, carriesOn }: { turn: LiveTurn; carriesOn: boolean }) {
   const last = turn.parts.at(-1);
   const isWriting = last?.kind === "text" && !last.whole;
   const isAsking = last?.kind === "approval" && !last.answer;
   return (
     <div className="live">
-      <Said text={turn.text} />
+      {!carriesOn && <Said text={turn.text} />}
       {turn.parts.map((part, index) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: parts are only added at the end
         <LivePart key={index} part={part} />

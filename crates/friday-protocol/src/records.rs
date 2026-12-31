@@ -36,6 +36,11 @@ pub enum TranscriptItem {
         seq: u32,
         at: String,
         text: String,
+        /// The links in it that the user wrote or a search found. Any other may have been made
+        /// up to carry data out, so a client shows where it goes before opening it.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[cfg_attr(test, ts(optional, as = "Option<Vec<String>>"))]
+        known_links: Vec<String>,
     },
     ToolCall {
         seq: u32,
@@ -150,8 +155,24 @@ pub struct Task {
     pub goal_id: Option<String>,
     pub source: String,
     pub external_id: Option<String>,
+    /// For a task from `source`, which owns its title, due date and this.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub imported: Option<ImportedDetails>,
     pub created_at: String,
     pub updated_at: String,
+}
+
+/// What the system a task or event comes from says about it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct ImportedDetails {
+    pub description: Option<String>,
+    pub link: Option<String>,
+    /// Handed in there. `status` stays the user's. Never for events.
+    pub submitted: bool,
+    /// Not there any more.
+    pub gone: bool,
 }
 
 /// See [`GoalChanges`] for what missing and empty fields mean.
@@ -200,6 +221,10 @@ pub struct CalendarEvent {
     pub status: EventStatus,
     pub source: String,
     pub external_id: Option<String>,
+    /// For an event from `source`, which owns its title, times, place and this.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub imported: Option<ImportedDetails>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
@@ -264,6 +289,10 @@ pub struct Approval {
     pub conversation: String,
     pub tool: String,
     pub input: Value,
+    /// Why Friday has to ask.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub reason: Option<String>,
     pub requested_at: String,
 }
 
@@ -299,6 +328,34 @@ pub enum WorkItem {
     Task,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum IntegrationState {
+    Disconnected,
+    Connected,
+    /// Connected, but it didn't answer the last time.
+    Failing,
+}
+
+/// An outside service Friday can use: an account of the user's, or one of those in
+/// `friday.toml`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Integration {
+    pub name: String,
+    /// The user signs in to it before connecting. The sign-in goes to the keychain, never here.
+    #[serde(default)]
+    pub account: bool,
+    pub state: IntegrationState,
+    /// What's wrong and what to do about it, when `state` is `failing`.
+    pub problem: Option<String>,
+    /// The last time it answered.
+    pub last_refresh: Option<String>,
+    /// How many tools it offers Friday now.
+    pub tools: u32,
+}
+
 /// Whether Friday can answer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
@@ -329,7 +386,14 @@ pub struct Settings {
     /// Without a file, these are the built-in defaults.
     pub exists: bool,
     pub default_provider: String,
+    /// For conversations with private content in them. Missing means the default one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub private_provider: Option<String>,
     pub providers: Vec<ProviderInfo>,
+    /// The keys Friday can use. Never the keys themselves, nor whether they're saved.
+    #[serde(default)]
+    pub keys: Vec<KeyInfo>,
     pub assistant_name: String,
     pub user_name: Option<String>,
     pub persona: Option<String>,
@@ -342,7 +406,25 @@ pub struct ProviderInfo {
     pub model: String,
 }
 
-/// A missing field is left alone; an empty string clears `user_name` and `persona`. A
+/// What a key is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum KeyUse {
+    Model,
+    Search,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct KeyInfo {
+    /// What it's saved as, such as `gemini` or `tavily`.
+    pub name: String,
+    pub used_for: KeyUse,
+}
+
+/// A missing field is left alone; an empty string clears `private_provider`, `user_name` and
+/// `persona`. A
 /// provider's address isn't here on purpose: changing it could send a key elsewhere.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
@@ -351,6 +433,9 @@ pub struct SettingsChanges {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub default_provider: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub private_provider: Option<String>,
     /// New models, by provider.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub models: BTreeMap<String, String>,

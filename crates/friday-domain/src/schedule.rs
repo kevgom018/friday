@@ -4,6 +4,7 @@
 //! A `CalendarEvent` is something in the user's day. A *domain event* ([`crate::events`]) is
 //! something that happened in Friday.
 
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 
 use anyhow::{Context, Result, bail};
@@ -11,7 +12,7 @@ use async_trait::async_trait;
 use chrono::{DateTime, Duration, NaiveTime, Utc};
 
 use crate::shared::{Change, Timestamp, Title, aggregate, named_enum, typed_id};
-use crate::work::{Edit, Origin};
+use crate::work::{Edit, Origin, Reconcile};
 
 typed_id!(EventId);
 typed_id!(RoutineId);
@@ -57,6 +58,10 @@ impl TimeSpan {
     pub fn length(self) -> Duration {
         self.end - self.start
     }
+
+    pub fn overlaps(self, other: Self) -> bool {
+        self.start < other.end && self.end > other.start
+    }
 }
 
 /// Something at a fixed time: an exam, a class session, an appointment.
@@ -73,11 +78,80 @@ pub struct CalendarEventState {
     pub all_day: bool,
     pub location: Option<String>,
     pub notes: Option<String>,
+    /// The user's own decision: an imported event they cancel here stays in its calendar.
     pub status: EventStatus,
     pub origin: Origin,
+    pub details: EventDetails,
+}
+
+/// What the calendar an event was imported from says about it, besides its title, time and place.
+/// All of those belong to that calendar (docs/decisions/0024-who-owns-imported-items.md).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct EventDetails {
+    pub description: Option<String>,
+    pub link: Option<String>,
+    /// Cancelled, removed or declined there.
+    pub gone: bool,
 }
 
 aggregate!(CalendarEvent, CalendarEventState);
+
+/// An event as the calendar it comes from has it now. Each occurrence of a repeating one is an
+/// event of its own.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ImportedEvent {
+    pub external_id: String,
+    pub title: Title,
+    pub span: TimeSpan,
+    pub all_day: bool,
+    pub location: Option<String>,
+    pub description: Option<String>,
+    pub link: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct EventImport {
+    pub events: Vec<ImportedEvent>,
+    /// Whether that's every event in the window. Only then does a missing one mean that it's gone.
+    pub complete: bool,
+}
+
+/// Compares what's here from `source` with what it has now in `window`, and returns the events to
+/// save: new ones, and those that changed. The same rules as for tasks
+/// ([`reconcile_tasks`](crate::work::reconcile_tasks)). Events outside the window weren't asked
+/// about, so they stay as they are.
+pub fn reconcile_events(
+    source: &str,
+    here: Vec<CalendarEvent>,
+    import: &EventImport,
+    window: TimeSpan,
+) -> Vec<CalendarEvent> {
+    let mut here: HashMap<String, CalendarEvent> = here
+        .into_iter()
+        .filter_map(|event| Some((event.origin.external_id.clone()?, event)))
+        .collect();
+    let mut changed = Vec::new();
+    let mut seen = HashSet::new();
+    for item in &import.events {
+        if !seen.insert(&item.external_id) {
+            continue;
+        }
+        match here.remove(&item.external_id) {
+            Some(mut event) => {
+                if event.follow(item) {
+                    changed.push(event);
+                }
+            }
+            None if item.span.overlaps(window) => changed.push(CalendarEvent::import(source, item)),
+            None => {}
+        }
+    }
+    if import.complete {
+        let missing = here.into_values().filter(|event| event.span.overlaps(window));
+        changed.extend(missing.filter_map(CalendarEvent::lose));
+    }
+    changed
+}
 
 #[derive(Debug, Clone, Default)]
 pub struct CalendarEventChanges {
@@ -106,15 +180,60 @@ impl CalendarEvent {
             notes: None,
             status: changes.status.unwrap_or(EventStatus::Confirmed),
             origin: Origin::user(),
+            details: EventDetails::default(),
         };
         changes.location.apply(&mut state.location);
         changes.notes.apply(&mut state.notes);
         Ok(Self { state })
     }
 
-    /// Moving the start without a new end keeps the event's length.
-    pub fn edit(&mut self, changes: CalendarEventChanges) -> Result<()> {
+    fn import(source: &str, item: &ImportedEvent) -> Self {
+        let mut event = Self {
+            state: CalendarEventState {
+                id: EventId::new(),
+                title: item.title.clone(),
+                span: item.span,
+                all_day: item.all_day,
+                location: None,
+                notes: None,
+                status: EventStatus::Confirmed,
+                origin: Origin {
+                    source: source.to_string(),
+                    external_id: Some(item.external_id.clone()),
+                },
+                details: EventDetails::default(),
+            },
+        };
+        event.follow(item);
+        event
+    }
+
+    /// Takes over what its calendar says now. Returns whether anything changed.
+    fn follow(&mut self, item: &ImportedEvent) -> bool {
+        let before = self.state.clone();
         let state = &mut self.state;
+        state.title = item.title.clone();
+        state.span = item.span;
+        state.all_day = item.all_day;
+        state.location = item.location.clone();
+        state.details = EventDetails {
+            description: item.description.clone(),
+            link: item.link.clone(),
+            gone: false,
+        };
+        self.state != before
+    }
+
+    /// Its calendar doesn't have it any more. `None` if that was known.
+    fn lose(mut self) -> Option<Self> {
+        let was_here = !std::mem::replace(&mut self.state.details.gone, true);
+        was_here.then_some(self)
+    }
+
+    /// Moving the start without a new end keeps the event's length. An imported event's title, time
+    /// and place belong to its calendar: the next import would undo a change made here.
+    pub fn edit(&mut self, changes: CalendarEventChanges) -> Result<()> {
+        let mut state = self.state.clone();
         let start = changes.start.unwrap_or(state.span.start());
         let end = changes.end.unwrap_or(start + state.span.length());
         state.span = TimeSpan::new(start, end)?;
@@ -123,8 +242,17 @@ impl CalendarEvent {
         }
         state.all_day = changes.all_day.unwrap_or(state.all_day);
         changes.location.apply(&mut state.location);
+        let same = state == self.state;
+        if self.state.origin.is_imported() && !same {
+            bail!(
+                "this event comes from {}, so its title, time and place can only be changed there; its notes and \
+                 whether it's cancelled for you can be changed here",
+                state.origin.source
+            );
+        }
         changes.notes.apply(&mut state.notes);
         state.status = changes.status.unwrap_or(state.status);
+        self.state = state;
         Ok(())
     }
 }
@@ -257,10 +385,14 @@ pub trait EventRepository: Send + Sync {
     async fn add(&self, event: &CalendarEvent, now: Timestamp) -> Result<()>;
     async fn find(&self, id: EventId) -> Result<Option<CalendarEvent>>;
     async fn ids_starting_with(&self, prefix: &str) -> Result<Vec<EventId>>;
-    /// Events overlapping `window`, earliest first. Cancelled ones only if asked for.
+    /// Events overlapping `window`, earliest first. Cancelled ones, here or in the calendar they
+    /// come from, only if asked for.
     async fn list(&self, window: TimeSpan, include_cancelled: bool) -> Result<Vec<CalendarEvent>>;
     async fn update(&self, id: EventId, now: Timestamp, edit: Edit<'_, CalendarEvent>)
     -> Result<Option<CalendarEvent>>;
+    /// Hands `reconcile` every event from `source` and saves the ones it returns, all or none.
+    /// Returns how many.
+    async fn import(&self, source: &str, now: Timestamp, reconcile: Reconcile<'_, CalendarEvent>) -> Result<usize>;
 }
 
 /// Where routines are kept.
@@ -328,6 +460,77 @@ mod tests {
         };
         assert!(event.edit(backwards).is_err());
         assert_eq!(event, before);
+    }
+
+    fn meeting(from: u32) -> ImportedEvent {
+        ImportedEvent {
+            external_id: "event:1".into(),
+            title: Title::new("Meeting").unwrap(),
+            span: TimeSpan::new(hour(from), hour(from + 1)).unwrap(),
+            all_day: false,
+            location: Some("Room 2".into()),
+            description: None,
+            link: None,
+        }
+    }
+
+    fn all(events: &[ImportedEvent]) -> EventImport {
+        EventImport {
+            events: events.to_vec(),
+            complete: true,
+        }
+    }
+
+    #[test]
+    fn imported_events_follow_their_calendar_and_keep_what_is_the_users() {
+        let day = TimeSpan::new(hour(0), hour(23)).unwrap();
+        let import = |here, found: &EventImport| reconcile_events("google", here, found, day);
+        let mut event = import(vec![], &all(&[meeting(9), meeting(9)])).remove(0);
+        assert_eq!(import(vec![event.clone()], &all(&[meeting(9)])), []);
+        let mine = CalendarEventChanges {
+            notes: Change::Set("bring the form".into()),
+            status: Some(EventStatus::Cancelled),
+            ..Default::default()
+        };
+        event.edit(mine).unwrap();
+
+        let moved = import(vec![event], &all(&[meeting(14)])).remove(0);
+        assert_eq!(moved.span.start(), hour(14));
+        assert_eq!(moved.status, EventStatus::Cancelled);
+        assert_eq!(moved.notes.as_deref(), Some("bring the form"));
+
+        // Missing from half an answer means nothing; from a whole one, that it's gone.
+        assert_eq!(import(vec![moved.clone()], &EventImport::default()), []);
+        let lost = import(vec![moved], &all(&[])).remove(0);
+        assert!(lost.details.gone);
+        assert_eq!(import(vec![lost.clone()], &all(&[])), []);
+        assert!(!import(vec![lost], &all(&[meeting(14)]))[0].details.gone);
+    }
+
+    #[test]
+    fn events_outside_the_window_are_neither_added_nor_lost() {
+        let morning = TimeSpan::new(hour(0), hour(12)).unwrap();
+        assert_eq!(reconcile_events("google", vec![], &all(&[meeting(14)]), morning), []);
+        let later = CalendarEvent::import("google", &meeting(14));
+        assert_eq!(reconcile_events("google", vec![later], &all(&[]), morning), []);
+    }
+
+    #[test]
+    fn an_imported_event_is_moved_in_its_calendar() {
+        let mut event = CalendarEvent::import("google", &meeting(9));
+        for changes in [
+            CalendarEventChanges {
+                start: Some(hour(10)),
+                ..Default::default()
+            },
+            CalendarEventChanges {
+                location: Change::Clear,
+                ..Default::default()
+            },
+        ] {
+            let err = event.edit(changes).unwrap_err().to_string();
+            assert!(err.contains("comes from google"), "{err}");
+        }
     }
 
     #[test]

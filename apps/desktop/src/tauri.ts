@@ -21,6 +21,12 @@ export const transport: Transport = {
 export const host: Host = {
   saveKey: (provider, key) => call("save_key", { provider, key }),
   removeKey: (provider) => call("remove_key", { provider }),
+  beginSignIn: () => call("begin_sign_in"),
+  finishSignIn: (pasted) => call("finish_sign_in", { pasted }),
+  saveCalendarLink: (link) => call("save_calendar_link", { link }),
+  hasClient: (account) => call("has_client", { account }),
+  signIn: (account, client) => call("sign_in", { account, client }),
+  cancelSignIn: () => call("cancel_sign_in"),
   startDaemon: () => call("start_daemon"),
   openLink: (url) => call("open_link", { url }),
 };

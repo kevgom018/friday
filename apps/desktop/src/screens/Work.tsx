@@ -11,9 +11,9 @@ import {
   Popover,
   type Selection,
 } from "react-aria-components";
-import { due, isoDate, minutes } from "../format";
+import { due, isoDate, minutes, words } from "../format";
 import type { Goal, GoalChanges, GoalStatus, Task, TaskChanges, TaskStatus } from "../protocol";
-import { useChange, useRead } from "../state/friday";
+import { useChange, useFriday, useRead } from "../state/friday";
 import { go } from "../state/route";
 import { Icon } from "../ui/icons";
 import { Action, Badge, Choice, Empty, Field, Problem, ScreenHeader, Sheet, Toggle } from "../ui/parts";
@@ -115,6 +115,7 @@ export function Work({ id }: { id?: string }) {
                     {task.due && <Due text={task.due} isOpen={isOpen(task.status)} />}
                     {task.estimate_minutes !== null && <span>{minutes(task.estimate_minutes)}</span>}
                     {task.goal_id && <span>{goals.find((goal) => goal.id === task.goal_id)?.title}</span>}
+                    {task.imported && <Source task={task} />}
                   </Card>
                 ))}
               </Column>
@@ -138,6 +139,40 @@ function count(tasks: Task[], goal: Goal): string {
 function Due({ text, isOpen }: { text: string; isOpen: boolean }) {
   const { label, late } = due(text);
   return late && isOpen ? <Badge tone="bad">late · {label}</Badge> : <span>{label}</span>;
+}
+
+/** Where an imported task comes from, and what's to know about it there. */
+function Source({ task: { source, imported } }: { task: Task }) {
+  return (
+    <>
+      <span>{words(source)}</span>
+      {imported?.submitted && <Badge tone="ok">handed in</Badge>}
+      {imported?.gone && <Badge tone="warn">no longer in {words(source)}</Badge>}
+    </>
+  );
+}
+
+/** The part of an imported task that can only be changed where it comes from. */
+function FromSource({ task }: { task: Task }) {
+  const { host } = useFriday();
+  const { error, run } = useChange();
+  const link = task.imported?.link;
+  return (
+    <div className="from-source">
+      <p className="card-meta mono">
+        {task.due && <span>{due(task.due).label}</span>}
+        <Source task={task} />
+      </p>
+      {task.imported?.description && <p className="description">{task.imported.description}</p>}
+      <p className="hint">
+        The title, date and description come from {words(task.source)} and change there. The rest is yours.
+      </p>
+      {link && host && (
+        <Action onPress={() => run(() => host.openLink(link))}>Open in {words(task.source)}</Action>
+      )}
+      <Problem>{error}</Problem>
+    </div>
+  );
 }
 
 function Column({ title, count, children }: { title: string; count: number; children: React.ReactNode }) {
@@ -316,14 +351,18 @@ function TaskForm({ task, goals, onClose }: { task?: Task; goals: Goal[]; onClos
     options.push({ id: form.goal_id, label: "(a closed goal)" });
   }
   return (
-    <Sheet title={task ? "Edit task" : "New task"} onClose={onClose}>
+    <Sheet title={task?.imported ? task.title : task ? "Edit task" : "New task"} onClose={onClose}>
       <form
         onSubmit={async (event) => {
           event.preventDefault();
           if (await send({ type: "save_task", id: task?.id, ...changed(before, form) })) onClose();
         }}
       >
-        <Field label="Title" value={form.title} onChange={(title) => set({ title })} autoFocus />
+        {task?.imported ? (
+          <FromSource task={task} />
+        ) : (
+          <Field label="Title" value={form.title} onChange={(title) => set({ title })} autoFocus />
+        )}
         <div className="field-row">
           <Choice
             label="Status"
@@ -345,18 +384,22 @@ function TaskForm({ task, goals, onClose }: { task?: Task; goals: Goal[]; onClos
           />
         </div>
         <div className="field-row">
-          <Field
-            label="Due date"
-            type="date"
-            value={day}
-            onChange={(day) => set({ due: day && hour ? `${day}T${hour}` : day })}
-          />
-          <Field
-            label="Due time"
-            type="time"
-            value={hour}
-            onChange={(hour) => set({ due: hour ? `${day || isoDate(new Date())}T${hour}` : day })}
-          />
+          {!task?.imported && (
+            <>
+              <Field
+                label="Due date"
+                type="date"
+                value={day}
+                onChange={(day) => set({ due: day && hour ? `${day}T${hour}` : day })}
+              />
+              <Field
+                label="Due time"
+                type="time"
+                value={hour}
+                onChange={(hour) => set({ due: hour ? `${day || isoDate(new Date())}T${hour}` : day })}
+              />
+            </>
+          )}
           <Choice
             label="Goal"
             value={form.goal_id || NO_GOAL}

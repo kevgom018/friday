@@ -3,14 +3,15 @@
 use std::collections::BTreeMap;
 
 use anyhow::{Result, bail};
+use friday_application::ports::SecretStore;
 use friday_domain::settings::SettingsRepository;
-use friday_infrastructure::secrets;
+use friday_infrastructure::secrets::Keychain;
 use friday_infrastructure::settings::TomlSettings;
 use friday_protocol::{ClientMessage, DaemonMessage, Settings, SettingsChanges};
 
 use crate::args::{AuthCommand, ConfigCommand, SettingsCommand};
 use crate::link::{Link, Place, expect_ok, unexpected};
-use crate::render::dim;
+use crate::render::{dim, secret};
 
 pub async fn settings(place: &Place, command: SettingsCommand) -> Result<()> {
     let mut link = Link::open(place).await?;
@@ -31,6 +32,7 @@ pub async fn settings(place: &Place, command: SettingsCommand) -> Result<()> {
     }
     let update = ClientMessage::UpdateSettings(SettingsChanges {
         default_provider: fields.provider,
+        private_provider: fields.private_provider,
         models,
         assistant_name: fields.name,
         user_name: fields.user_name,
@@ -63,6 +65,9 @@ fn print(settings: &Settings) {
         };
         println!("  {used} {:<10} {}", provider.name, provider.model);
     }
+    if let Some(name) = &settings.private_provider {
+        println!("private     {name} (for conversations with private content)");
+    }
     println!("name        {}", settings.assistant_name);
     println!("user name   {}", settings.user_name.as_deref().unwrap_or("(not set)"));
     println!("persona     {}", settings.persona.as_deref().unwrap_or("(not set)"));
@@ -70,18 +75,18 @@ fn print(settings: &Settings) {
 
 pub async fn auth(place: &Place, command: AuthCommand) -> Result<()> {
     match command {
-        AuthCommand::Set { provider } => {
-            let key = rpassword::prompt_password(format!("Key for `{provider}` (input hidden): "))?;
+        AuthCommand::Set { name } => {
+            let key = secret(&format!("Key for `{name}` (input hidden): "))?;
             let key = key.trim();
             if key.is_empty() {
                 bail!("no key entered");
             }
-            secrets::set(&provider, key)?;
+            Keychain::open().set(&name, key)?;
             println!("Saved in the OS keychain.");
         }
-        AuthCommand::Remove { provider } => {
-            if !secrets::delete(&provider)? {
-                println!("No key was saved for `{provider}`.");
+        AuthCommand::Remove { name } => {
+            if !Keychain::open().delete(&name)? {
+                println!("No key was saved for `{name}`.");
                 return Ok(());
             }
             println!("Removed.");

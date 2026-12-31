@@ -53,9 +53,27 @@ fn plan(usual: bool, found: Found) -> Result<Plan> {
     }
 }
 
-fn look() -> Found {
-    let home = BaseDirs::new().map(|dirs| dirs.home_dir().to_path_buf());
-    let in_home = |path: &str| home.as_ref().map(|home| home.join(path)).filter(|file| file.exists());
+/// Opens a web page in the user's browser, if there is one.
+pub fn browser(address: &str) {
+    let program = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+    let opened = Command::new(program)
+        .arg(address)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn();
+    if let Err(err) = opened {
+        tracing::debug!("no browser: {err}");
+    }
+}
+
+fn in_home(path: &str) -> Option<PathBuf> {
+    let file = BaseDirs::new()?.home_dir().join(path);
+    file.exists().then_some(file)
+}
+
+/// Where `fridayd` is: this very program, beside it, or installed.
+pub fn fridayd() -> Option<PathBuf> {
     let beside_us = std::env::current_exe()
         .ok()
         .and_then(|exe| Some(exe.parent()?.join("fridayd")));
@@ -66,14 +84,18 @@ fn look() -> Found {
                 .collect::<Vec<_>>()
         })
         .unwrap_or_default();
+    beside_us
+        .into_iter()
+        .chain(in_home(".cargo/bin/fridayd"))
+        .chain(on_path)
+        .find(|file| file.is_file())
+}
+
+fn look() -> Found {
     Found {
         launchd_plist: in_home(&format!("Library/LaunchAgents/{LABEL}.plist")).filter(|_| cfg!(target_os = "macos")),
         systemd_unit: cfg!(target_os = "linux") && in_home(".config/systemd/user/fridayd.service").is_some(),
-        program: beside_us
-            .into_iter()
-            .chain(in_home(".cargo/bin/fridayd"))
-            .chain(on_path)
-            .find(|file| file.is_file()),
+        program: fridayd(),
     }
 }
 

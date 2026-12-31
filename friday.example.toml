@@ -3,6 +3,9 @@
 
 # Which entry under [providers] Friday talks to.
 default_provider = "gemini"
+# Which one to use once private content, such as email or grades, is in a conversation.
+# Leave it out to use the same one. With "ollama" it stays on this computer.
+# private_provider = "ollama"
 
 [assistant]
 name = "Friday"
@@ -56,3 +59,20 @@ model = "Qwen/Qwen3-32B"
 # Uncomment if the server needs a key. Friday reads it from this environment variable,
 # or from the keychain if you ran `friday auth set vllm`.
 # api_key_env = "VLLM_API_KEY"
+
+# Web search needs a free key from https://app.tavily.com, saved with `friday auth set tavily`
+# (or set TAVILY_API_KEY).
+[search]
+kind = "tavily"
+
+# The Moodle site Friday reads after `friday integrations connect moodle`.
+[moodle]
+url = "https://online.upr.edu"
+
+# An integration: an MCP server Friday may use after you connect it, with
+# `friday integrations connect weather` or in Settings. It's a program that runs as you.
+# [integrations.weather]
+# command = "/usr/local/bin/weather-mcp"
+# args = ["--units", "metric"]
+# Friday asks before every call unless you trust the server to say which tools only read.
+# trusted = false

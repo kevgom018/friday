@@ -4,9 +4,10 @@
 use std::sync::Arc;
 
 use anyhow::{Result, bail};
+use friday_application::agent::said_by_user;
 use friday_domain::ClientSource;
 use friday_domain::audit::AuditQuery;
-use friday_domain::conversations::ConversationQuery;
+use friday_domain::conversations::{ConversationQuery, unfinished_question};
 use friday_protocol::{ActiveTurn, ClientMessage, DaemonMessage, PROTOCOL_VERSION};
 
 use crate::{Friday, convert};
@@ -24,6 +25,7 @@ pub async fn answer(friday: &Arc<Friday>, request: ClientMessage) -> Result<Daem
                 provider: status.provider,
                 model: status.model,
                 key: status.key.map(convert::key_source),
+                search_key: status.search_key.map(convert::key_source),
                 version: env!("CARGO_PKG_VERSION").into(),
                 protocol: PROTOCOL_VERSION,
             }
@@ -50,9 +52,16 @@ pub async fn answer(friday: &Arc<Friday>, request: ClientMessage) -> Result<Daem
         }
         ClientMessage::GetConversation { conversation } => {
             let (conversation, messages) = friday.conversations.read(&conversation).await?;
+            let user_wrote: Vec<_> = said_by_user(messages.iter().map(|stored| &stored.message)).collect();
+            let known_links = |answer: &str| friday.known_addresses.links_in(answer, conversation.id, &user_wrote);
+            // Only what the model still sees can be carried on with.
+            let seen = messages
+                .iter()
+                .filter(|stored| stored.seq >= conversation.context_start);
             DaemonMessage::Conversation {
                 summary: convert::summary(&conversation),
-                transcript: convert::transcript(&messages),
+                unfinished: unfinished_question(seen.map(|stored| &stored.message)),
+                transcript: convert::transcript(&messages, known_links),
                 active_turn: friday.turns.active(conversation.id).map(|turn| ActiveTurn {
                     text: turn.text,
                     source: turn.source.to_string(),
@@ -148,6 +157,24 @@ pub async fn answer(friday: &Arc<Friday>, request: ClientMessage) -> Result<Daem
             friday.reload();
             DaemonMessage::Ok
         }
+        ClientMessage::ListIntegrations => DaemonMessage::Integrations {
+            items: friday
+                .integrations
+                .list()
+                .await?
+                .iter()
+                .map(convert::integration_view)
+                .collect(),
+        },
+        ClientMessage::ConnectIntegration { name } => DaemonMessage::Integration {
+            integration: convert::integration_view(&friday.integrations.connect(&name).await?),
+        },
+        ClientMessage::DisconnectIntegration { name } => DaemonMessage::Integration {
+            integration: convert::integration_view(&friday.integrations.disconnect(&name).await?),
+        },
+        ClientMessage::RefreshIntegration { name } => DaemonMessage::Integration {
+            integration: convert::integration_view(&friday.integrations.refresh(&name).await?),
+        },
         ClientMessage::Chat { .. } | ClientMessage::Subscribe => {
             bail!("this message isn't a request with a single reply")
         }

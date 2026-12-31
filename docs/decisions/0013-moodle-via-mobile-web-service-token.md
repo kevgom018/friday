@@ -1,6 +1,7 @@
 # 0013. Moodle through its mobile web-service token
 
-- **Status**: Accepted (implemented in Phase 4)
+- **Status**: Accepted (implemented in Phase 4). How the token is obtained is replaced by
+  [0025](0025-moodle-sign-in.md).
 - **Date**: 2026-12-22
 - **Requirements**: FR-25, NFR-5
 

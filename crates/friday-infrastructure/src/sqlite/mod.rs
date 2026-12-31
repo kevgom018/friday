@@ -9,6 +9,7 @@
 
 mod audit;
 mod conversations;
+mod integrations;
 mod schedule;
 mod work;
 
@@ -23,6 +24,10 @@ use rusqlite::{Connection, Transaction, TransactionBehavior};
 const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0001_initial.sql"),
     include_str!("migrations/0002_conversation_names.sql"),
+    include_str!("migrations/0003_integrations.sql"),
+    include_str!("migrations/0004_private_conversations.sql"),
+    include_str!("migrations/0005_imported_tasks.sql"),
+    include_str!("migrations/0006_imported_events.sql"),
 ];
 
 pub struct Database {

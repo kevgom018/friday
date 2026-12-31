@@ -14,6 +14,7 @@ import type {
   DaemonMessage,
   Event,
   Goal,
+  Integration,
   Routine,
   Settings,
   Task,
@@ -69,6 +70,62 @@ export const TASK: Task = {
   updated_at: AT,
 };
 
+/** At noon today, so it's in the week that opens first. */
+const noon = new Date(new Date().setHours(12, 0, 0, 0));
+
+export const EVENT: CalendarEvent = {
+  id: "66666666-ffff",
+  title: "Dentist",
+  start: noon.toISOString(),
+  end: new Date(noon.getTime() + 3_600_000).toISOString(),
+  all_day: false,
+  location: "Suite 4",
+  notes: null,
+  status: "confirmed",
+  source: "user",
+  external_id: null,
+};
+
+/** An assignment, copied from Moodle. */
+export const ESSAY: Task = {
+  ...TASK,
+  id: "55555555-eeee",
+  title: "Essay (ESPA3101)",
+  due: "2027-01-20T23:59",
+  estimate_minutes: null,
+  goal_id: null,
+  source: "moodle",
+  external_id: "assign:7",
+  imported: {
+    description: "Two pages about Lloréns Torres.",
+    link: "https://online.upr.edu/mod/assign/view.php?id=70",
+    submitted: false,
+    gone: false,
+  },
+};
+
+export const MOODLE: Integration = {
+  name: "moodle",
+  account: true,
+  state: "disconnected",
+  problem: null,
+  last_refresh: null,
+  tools: 0,
+};
+
+export const GOOGLE: Integration = { ...MOODLE, name: "google" };
+
+export const OUTLOOK: Integration = { ...MOODLE, name: "outlook" };
+
+export const WEATHER: Integration = {
+  name: "weather",
+  account: false,
+  state: "connected",
+  problem: null,
+  last_refresh: AT,
+  tools: 2,
+};
+
 export class FakeFriday implements Transport, Host {
   sent: ClientMessage[] = [];
   /** What the host was asked. Keys are only counted, as nothing should keep one. */
@@ -79,6 +136,8 @@ export class FakeFriday implements Transport, Host {
     { kind: "user", seq: 1, at: AT, text: "When is the exam?" },
     { kind: "assistant", seq: 2, at: AT, text: "On **Friday**." },
   ];
+  /** The question that a failed turn left. */
+  unfinished: string | undefined;
   approvals: Approval[] = [];
   goals = [GOAL];
   tasks = [TASK];
@@ -95,6 +154,7 @@ export class FakeFriday implements Transport, Host {
       detail: "saved",
     },
   ];
+  integrations = [WEATHER];
   settings: Settings = {
     location: "/scratch/friday.toml",
     exists: true,
@@ -102,6 +162,11 @@ export class FakeFriday implements Transport, Host {
     providers: [
       { name: "gemini", model: "gemini-x" },
       { name: "ollama", model: "qwen3:8b" },
+    ],
+    keys: [
+      { name: "gemini", used_for: "model" },
+      { name: "ollama", used_for: "model" },
+      { name: "tavily", used_for: "search" },
     ],
     assistant_name: "Friday",
     user_name: null,
@@ -113,6 +178,7 @@ export class FakeFriday implements Transport, Host {
     provider: "gemini",
     model: "gemini-x",
     key: "keychain",
+    search_key: "none",
     version: "0.1.0",
     protocol: 3,
   };
@@ -133,7 +199,12 @@ export class FakeFriday implements Transport, Host {
       case "list_conversations":
         return { type: "conversations", items: this.chats };
       case "get_conversation":
-        return { type: "conversation", summary: this.chats[0] ?? CHAT, transcript: this.transcript };
+        return {
+          type: "conversation",
+          summary: this.chats[0] ?? CHAT,
+          transcript: this.transcript,
+          unfinished: this.unfinished,
+        };
       case "list_approvals":
         return { type: "approvals", items: this.approvals };
       case "list_work":
@@ -150,6 +221,12 @@ export class FakeFriday implements Transport, Host {
       case "update_settings":
       case "init_config":
         return { type: "settings", settings: this.settings };
+      case "list_integrations":
+        return { type: "integrations", items: this.integrations };
+      case "connect_integration":
+      case "disconnect_integration":
+      case "refresh_integration":
+        return { type: "integration", integration: this.integrations[0] ?? WEATHER };
       case "cancel_turn":
       case "rename_conversation":
       case "archive_conversation":
@@ -199,6 +276,41 @@ export class FakeFriday implements Transport, Host {
     this.hosted.push(`remove ${provider}`);
     await this.request({ type: "reload_credentials" });
     return true;
+  }
+
+  async beginSignIn() {
+    this.hosted.push("open Moodle");
+  }
+
+  async finishSignIn(pasted: string) {
+    if (!pasted.startsWith("friday://")) throw new Failure("failed", "that isn't the link");
+    this.hosted.push(`save the link (${pasted.length} characters)`);
+  }
+
+  async saveCalendarLink(link: string) {
+    if (!link.endsWith(".ics")) throw new Failure("failed", "copy the one called ICS");
+    this.hosted.push(`save the calendar link (${link.length} characters)`);
+  }
+
+  /** Accounts whose client is in the keychain. */
+  clients: string[] = [];
+  /** Finishes the sign-in that's waiting for the browser. */
+  signedIn: ((problem?: string) => void) | null = null;
+
+  async hasClient(account: string) {
+    return this.clients.includes(account);
+  }
+
+  signIn(account: string, client: { id: string; secret: string | null } | null) {
+    this.hosted.push(client ? `sign in to ${account} as ${client.id}` : `sign in to ${account}`);
+    return new Promise<void>((resolve, reject) => {
+      this.signedIn = (problem) => (problem ? reject(new Failure("failed", problem)) : resolve());
+    });
+  }
+
+  async cancelSignIn() {
+    this.hosted.push("cancel");
+    this.signedIn?.("the sign-in was cancelled");
   }
 
   async startDaemon() {

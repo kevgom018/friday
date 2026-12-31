@@ -3,7 +3,8 @@
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use friday_domain::conversations::{
-    Conversation, ConversationId, ConversationQuery, ConversationRepository, ConversationState, StoredMessage,
+    Conversation, ConversationId, ConversationQuery, ConversationRepository, ConversationState, PrivateSources,
+    StoredMessage,
 };
 use friday_domain::messages::{ContentBlock, Message, Role};
 use friday_domain::work::Edit;
@@ -13,6 +14,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use super::{Database, read, timestamp};
 
 const COLUMNS: &str = "c.id, c.title, c.source, c.created_at, c.updated_at, c.archived, c.context_start, c.named, \
+     c.private_sources, \
      (SELECT COALESCE(MAX(seq) + 1, 0) FROM messages m WHERE m.conversation_id = c.id)";
 
 fn conversation(row: &Row<'_>) -> rusqlite::Result<Conversation> {
@@ -25,7 +27,8 @@ fn conversation(row: &Row<'_>) -> rusqlite::Result<Conversation> {
         archived: row.get(5)?,
         context_start: row.get(6)?,
         named: row.get(7)?,
-        message_count: row.get(8)?,
+        private: PrivateSources::parse(&row.get::<_, String>(8)?),
+        message_count: row.get(9)?,
     }))
 }
 
@@ -38,8 +41,9 @@ fn find(db: &Connection, id: ConversationId) -> Result<Option<Conversation>> {
 impl ConversationRepository for Database {
     async fn add(&self, conversation: &Conversation) -> Result<()> {
         self.db().execute(
-            "INSERT INTO conversations (id, title, source, created_at, updated_at, archived, context_start, named)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            "INSERT INTO conversations (id, title, source, created_at, updated_at, archived, context_start, named,
+                                        private_sources)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
             params![
                 conversation.id.to_string(),
                 conversation.title,
@@ -49,6 +53,7 @@ impl ConversationRepository for Database {
                 conversation.archived,
                 conversation.context_start,
                 conversation.named,
+                conversation.private.to_string(),
             ],
         )?;
         Ok(())
@@ -138,7 +143,8 @@ impl ConversationRepository for Database {
                 )?;
             }
             tx.execute(
-                "UPDATE conversations SET title = ?2, updated_at = ?3, archived = ?4, context_start = ?5, named = ?6
+                "UPDATE conversations SET title = ?2, updated_at = ?3, archived = ?4, context_start = ?5, named = ?6,
+                        private_sources = ?7
                  WHERE id = ?1",
                 params![
                     id.to_string(),
@@ -147,6 +153,7 @@ impl ConversationRepository for Database {
                     conversation.archived,
                     conversation.context_start,
                     conversation.named,
+                    conversation.private.to_string(),
                 ],
             )?;
             Ok(Some(conversation))
@@ -204,6 +211,7 @@ mod tests {
         record(&database, id, "two", "2").await;
         let name = &mut |conversation: &mut Conversation| {
             conversation.suggest_title("Counting");
+            conversation.mark_private(&PrivateSources::from("moodle"));
             Ok(())
         };
         database.update(id, name).await.unwrap();
@@ -214,6 +222,7 @@ mod tests {
             (Some("Counting"), true)
         );
         assert_eq!((conversation.message_count, conversation.context_start), (4, 2));
+        assert_eq!(conversation.private.to_string(), "moodle");
         let messages = database.messages(id, 0).await.unwrap();
         assert_eq!(messages.iter().map(|m| m.seq).collect::<Vec<_>>(), [0, 1, 2, 3]);
         assert_eq!(messages[0].provider, None);

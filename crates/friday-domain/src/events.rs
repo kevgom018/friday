@@ -2,6 +2,7 @@
 //! clients can keep up. Each carries the new state.
 
 use crate::conversations::{Conversation, ConversationId};
+use crate::integrations::Integration;
 use crate::schedule::{CalendarEvent, Routine};
 use crate::work::{Goal, Task};
 
@@ -17,7 +18,16 @@ pub enum DomainEvent {
     TurnRecorded(Conversation),
     GoalSaved(Goal),
     TaskSaved(Task),
+    /// Some of an account's tasks are new or different. One event for all of them.
+    TasksImported,
+    /// The same, for the events in its calendars.
+    EventsImported,
     EventSaved(CalendarEvent),
     RoutineSaved(Routine),
     SettingsChanged,
+    /// Connected, disconnected, refreshed or failing, with how many tools it offers now.
+    IntegrationChanged {
+        integration: Integration,
+        tools: usize,
+    },
 }

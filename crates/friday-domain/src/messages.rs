@@ -122,6 +122,11 @@ impl Message {
         text_of(&self.content)
     }
 
+    pub fn has_tool_results(&self) -> bool {
+        let is_result = |block: &ContentBlock| matches!(block, ContentBlock::ToolResult { .. });
+        self.content.iter().any(is_result)
+    }
+
     /// A user message that carries only typed text (not tool results).
     pub fn is_plain_user(&self) -> bool {
         self.role == Role::User

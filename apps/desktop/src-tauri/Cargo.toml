@@ -9,6 +9,8 @@ rust-version.workspace = true
 tauri-build.workspace = true
 
 [dependencies]
+friday-application.workspace = true
+friday-domain.workspace = true
 friday-infrastructure.workspace = true
 friday-protocol.workspace = true
 anyhow.workspace = true

@@ -120,11 +120,14 @@ function refresh(queries: QueryClient, live: LiveStore, event: Event) {
       if (parse(window.location.hash).id === event.conversation) go("chats");
       return stale("list_conversations", "list_audit");
     case "work_updated":
+    case "work_imported":
       return stale("list_work");
     case "schedule_updated":
       return stale("list_schedule");
     case "settings_updated":
-      return stale("get_settings", "status");
+      return stale("get_settings", "status", "list_integrations");
+    case "integration_updated":
+      return stale("list_integrations");
     case "status_updated":
       return stale("status");
     case "lagged":
@@ -218,6 +221,17 @@ export function FridayProvider({ transport, host, children }: ProviderProps) {
     const setDraft = (conversation: string, text: string) =>
       setDrafts((drafts) => put(drafts, conversation, text || undefined));
 
+    /** The question that a failed turn left without an answer. Shows what's new, too. */
+    const unfinished = async (conversation: string) => {
+      try {
+        const now = await ask(transport, { type: "get_conversation", conversation }, "conversation");
+        queries.setQueryData(conversationKey(conversation), now);
+        return now.unfinished;
+      } catch {
+        return undefined; // no connection, so nothing is known to be saved
+      }
+    };
+
     const say: Friday["say"] = async (text, conversation, opened) => {
       let id = conversation;
       let failure: string | undefined;
@@ -237,9 +251,12 @@ export function FridayProvider({ transport, host, children }: ProviderProps) {
         failure = toFailure(thrown).message;
       }
       if (failure === undefined && !stopped) return;
-      // Nothing was saved, so what the user wrote goes back where they wrote it.
       const place = id ?? NEW_CHAT;
-      setDrafts((drafts) => (drafts[place] ? drafts : put(drafts, place, text)));
+      // Unless the question is in the transcript, to carry on with, it goes back where the user
+      // wrote it.
+      if (!id || (await unfinished(id)) !== text.trim()) {
+        setDrafts((drafts) => (drafts[place] ? drafts : put(drafts, place, text)));
+      }
       if (failure !== undefined) {
         const message = failure;
         setNotices((notices) => put(notices, place, { tone: "error", message }));
@@ -248,7 +265,7 @@ export function FridayProvider({ transport, host, children }: ProviderProps) {
       }
     };
     return { transport, host, live, connection, notices, drafts, setDraft, say };
-  }, [transport, host, live, connection, notices, drafts]);
+  }, [transport, queries, host, live, connection, notices, drafts]);
 
   return <Context value={friday}>{children}</Context>;
 }

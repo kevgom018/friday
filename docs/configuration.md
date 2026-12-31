@@ -5,6 +5,9 @@ Everything you can set, and where Friday keeps its files. Code:
 `paths.rs` in `crates/friday-infrastructure/src/`. The annotated
 template is `friday.example.toml` at the repository root.
 
+Friday writes your file once, from that template. Updates never change it, and don't need to: a
+setting that isn't in it has the default listed here. Add one only to change it.
+
 ## Files and folders
 
 | What | macOS | Linux |
@@ -47,6 +50,7 @@ api_key_env = "GEMINI_API_KEY"
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `default_provider` | `"gemini"` | The provider Friday uses. Must name an entry under `[providers]`, or loading fails. |
+| `private_provider` | none | The provider for conversations with private content in them, such as email or grades. Without it, that's `default_provider` too. If it fails, Friday doesn't fall back to the other one ([ADR 0023](decisions/0023-private-conversations.md)). |
 
 ### [assistant]
 
@@ -85,13 +89,74 @@ Claude credentials, first match wins: the keychain entry `NAME` (from `friday au
 claude`), then `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, or an `ant auth login`
 sign-in. Usage is billed to the Claude Console organization, not a claude.ai plan.
 
+### [search]
+
+The service Friday searches the web with. You only need this to change something.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `kind` | `"tavily"` | The only one so far. |
+| `base_url` | `"https://api.tavily.com"` | Where it is. Your key is sent there. |
+| `api_key_env` | `"TAVILY_API_KEY"` | An environment variable to read the key from. If it's unset, the keychain entry `tavily` is used. |
+
+### [moodle]
+
+The Moodle site Friday reads, once you sign in with `friday integrations connect moodle` or
+Settings → Connections. You only need this for another school's site.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `url` | `"https://online.upr.edu"` | The site's address. Your sign-in is sent there. |
+| `token_env` | `"MOODLE_TOKEN"` | An environment variable to read the token from. If it's unset, the keychain entry `moodle` is used. |
+
+### [google]
+
+Nothing here has to be set: signing in does it all.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `sign_in_env` | `"GOOGLE_SIGN_IN"` | An environment variable with what signing in would save in the keychain, for a computer without one: `{"client": {"id": "...", "secret": "..."}, "refresh_token": "..."}`. |
+
+### [outlook]
+
+Nothing here has to be set, except `tenant` for a client that only one organization can use.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `tenant` | `"organizations"` | Who can sign in: any organization, or one, by its domain, such as `"upr.edu"`. |
+| `sign_in_env` | `"OUTLOOK_SIGN_IN"` | An environment variable with what connecting would save in the keychain: `{"calendar_link": "..."}`, or the same as Google's without the secret. |
+
+### [integrations.NAME]
+
+An MCP server that Friday may use, once you connect it (`friday integrations connect NAME`, or
+Settings → Connections). Listing it here starts nothing. `NAME` is up to 24 lowercase letters,
+digits and hyphens, and not that of an account, such as `moodle`.
+
+```toml
+[integrations.weather]
+command = "/usr/local/bin/weather-mcp"
+args = ["--units", "metric"]
+trusted = false
+```
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `command` | required | The program. A full path is safest: the service's `PATH` is shorter than your shell's. |
+| `args` | none | Its arguments. Never a key: other programs can see them. |
+| `trusted` | `false` | Whether to believe the server when it says that a tool only reads. If not, Friday asks before every call ([ADR 0021](decisions/0021-permission-per-call.md)). |
+
+The program runs as you, with access to your files, so list only ones you trust to run. It
+gets a few ordinary environment variables (such as `PATH` and `HOME`) and none of the others,
+so it can't see a key set there. Friday stops it after five minutes without use, and starts it
+again when it's needed.
+
 ## Keys and tokens
 
 Keys live in the OS keychain under the service `friday`, one account per name:
 
 ```sh
 friday auth set gemini       # prompts without echoing; never put the key on the command line
-friday auth set moodle
+friday auth set tavily
 friday auth remove gemini
 ```
 
@@ -102,7 +167,12 @@ Or in the app: **Settings → Keys**.
 | `gemini` | The `gemini` provider | Phase 1 |
 | `claude` | The `claude` provider (optional; `ant auth login` also works) | Phase 1 |
 | any provider name | That provider | Phase 1 |
-| `moodle` | The Moodle integration (stored now, used in Phase 4) | Phase 4 |
+| `tavily` | Web search. Free at [app.tavily.com](https://app.tavily.com), without a card | Phase 4 |
+| `moodle` | Moodle. Signing in saves it, and disconnecting removes it | Phase 4 |
+| `google` | Google Calendar and Gmail. The same | Phase 4 |
+| `google-client` | The Google Cloud client you created. It stays after disconnecting; `friday auth remove google-client` removes it | Phase 4 |
+| `outlook` | UPR Outlook: the calendar link, or Microsoft's sign-in. As `moodle` | Phase 4 |
+| `outlook-client` | The client you registered with Microsoft. As `google-client` | Phase 4 |
 
 On macOS, look for them in the Keychain Access app (search "friday"). The first time
 `fridayd` reads one, macOS asks to allow it: choose **Always Allow** (it may ask again
@@ -116,7 +186,7 @@ editing `friday.toml` by hand, restart it.
 | Variable | Effect |
 | --- | --- |
 | `FRIDAY_CONFIG` | Use this config file instead of the default location. `--config` overrides it. |
-| `FRIDAY_DATA_DIR` | Use this folder for the database, notes and the socket. For test or development instances that must not touch your real data. |
+| `FRIDAY_DATA_DIR` | Use this folder for the database, notes and the socket, and keychain entries of its own. For test or development instances that must not touch your real data. |
 | `RUST_LOG` | Log level, such as `debug` or `friday_core=debug`. Default `info` for `fridayd`, `warn` for `friday` and the app. |
 | `GEMINI_API_KEY` (or whatever `api_key_env` names) | A provider key, instead of the keychain. A daemon started by launchd or systemd doesn't see variables from your shell profile, so prefer the keychain. |
 | `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` | Claude credentials read by the SDK. |

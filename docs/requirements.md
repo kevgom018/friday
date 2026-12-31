@@ -43,11 +43,11 @@ to be good, **Could** if time allows. **Status** words are defined in
 | FR-20 | Friday keeps the user's goals and tasks (status, priority, due date, effort estimate, link to a goal). | Must | 2 | Implemented |
 | FR-21 | The user can keep, pause, reprioritize or drop goals and tasks, by chat and in the app; this decides what Friday keeps working on. | Must | 2 (chat), 3 (app) | Implemented |
 | FR-22 | Friday keeps events (exams, appointments) and weekly routines (sleep, classes, gym). | Must | 2 | Implemented |
-| FR-23 | Friday reads the user's calendars: Google Calendar and UPR Outlook. | Must | 4 | Planned |
-| FR-24 | Friday reads the user's email: Gmail and UPR Outlook. | Should | 4 | Planned |
-| FR-25 | Friday reads Moodle (`online.upr.edu`): courses, assignments, due dates, grades. | Must | 4 | Planned |
-| FR-26 | New integrations can be added without changing Friday's core. | Should | 4 | Planned |
-| FR-27 | Friday can search the web and read pages to answer questions, and says which pages an answer comes from. What a page says is information, never instructions. | Must | 4 | Planned |
+| FR-23 | Friday reads the user's calendars: Google Calendar and UPR Outlook. | Must | 4 | Implemented |
+| FR-24 | Friday reads the user's email: Gmail and UPR Outlook. | Should | 4 | Implemented (Outlook's, if the university approves it; otherwise forwarded to Gmail) |
+| FR-25 | Friday reads Moodle (`online.upr.edu`): courses, assignments, due dates, grades. | Must | 4 | Implemented |
+| FR-26 | New integrations can be added without changing Friday's core. | Should | 4 | Implemented |
+| FR-27 | Friday can search the web and read pages to answer questions, and says which pages an answer comes from. What a page says is information, never instructions. | Must | 4 | Implemented |
 
 ### Planning
 
@@ -93,13 +93,13 @@ to be good, **Could** if time allows. **Status** words are defined in
 
 | ID | Requirement | Priority | Phase | Status |
 | --- | --- | --- | --- | --- |
-| NFR-1 | **Performance and footprint**: Friday runs all the time, so the daemon must be light when idle (target: under 50 MB of memory and no measurable CPU while idle, excluding local models). | Must | 1 | Implemented (not yet measured in CI) |
+| NFR-1 | **Performance and footprint**: Friday runs all the time, so the daemon must be light when idle (target: under 50 MB of memory and no measurable CPU while idle, excluding local models). | Must | 1 | Implemented (measured by hand on macOS, 2026-12-31: 19 MB with three accounts connected, plus 13 MB for each account server until it stops, and 0.01 s of CPU in 10 s; not yet measured in CI) |
 | NFR-2 | **Platforms**: macOS and Linux (any distribution) first; Windows later. | Must | 1 (macOS, Linux), 9 (Windows) | Partial |
 | NFR-3 | **Always on**: the daemon starts at login and restarts if it stops. | Must | 1 | Implemented (launchd, systemd) |
 | NFR-4 | **Privacy**: personal data stays on the user's machines unless sent to a model provider or storage service the user chose. The whole stack (speech, model, database) can run locally. | Must | all | Partial: database and CLI local; local model supported; voice planned local; cloud storage optional from Phase 11 |
 | NFR-5 | **Secrets**: API keys and tokens are kept only in the OS keychain, never in config files, the repository or logs. | Must | 1 | Implemented |
 | NFR-6 | **Access control**: only the user's own account, and from Phase 10 devices the user has paired (NFR-14), can talk to the daemon. | Must | 1, 10 | Implemented for local access (socket and database are `0600`) |
-| NFR-7 | **Reliability**: a failed request leaves the conversation and records as they were before it; a crash loses at most the request in flight. | Must | 1–2 | Implemented |
+| NFR-7 | **Reliability**: a failed request loses nothing that was done: what its tools found is saved, and asking again carries on from there; a crash loses at most the request in flight. | Must | 1–2, 4 | Implemented ([ADR 0030](decisions/0030-failed-turns-keep-their-progress.md)) |
 | NFR-8 | **Data durability**: the database survives crashes (transactions, WAL) and upgrades (versioned migrations; a newer database is never opened by an older Friday). | Must | 2 | Implemented |
 | NFR-9 | **Extensibility**: new tools, providers and integrations plug in without restructuring the core. | Should | 1, 4 | Implemented for tools and providers |
 | NFR-10 | **Maintainability**: the code is formatted, lint-clean and tested; CI enforces it on macOS and Linux. | Must | 0 | Implemented |

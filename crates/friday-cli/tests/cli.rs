@@ -62,6 +62,26 @@ async fn chats_ask_and_history_are_the_same_with_and_without_a_daemon() {
 }
 
 #[tokio::test]
+async fn a_failed_question_can_be_carried_on() {
+    let scratch = Scratch::new().await;
+    // After the tool has run, the model is gone.
+    scratch.script.push([tool("list_work", json!({}))]);
+    let (ok, asked) = friday(&scratch, &["ask", "What is due?"], "").await;
+    assert!(!ok && asked.contains("`friday retry` carries on"), "{asked}");
+    let (_, listed) = friday(&scratch, &["history"], "").await;
+    let (_, shown) = friday(&scratch, &["show", &listed[..8]], "").await;
+    assert!(shown.contains(&format!("`friday retry {}`", &listed[..8])), "{shown}");
+
+    let (_, chatted) = friday(&scratch, &["chat", "--resume"], "/retry\n/quit\n").await;
+    assert!(chatted.contains("/retry carries on from there"), "{chatted}");
+    scratch.script.push([text("Nothing.")]);
+    let (ok, retried) = friday(&scratch, &["retry"], "").await;
+    assert!(ok && retried.contains("friday> Nothing."), "{retried}");
+    let (ok, again) = friday(&scratch, &["retry"], "").await;
+    assert!(!ok && again.contains("nothing to carry on with"), "{again}");
+}
+
+#[tokio::test]
 async fn failures_are_explained() {
     let scratch = Scratch::new().await;
     let (ok, shown) = friday(&scratch, &["show", "zzzz"], "").await;
@@ -219,4 +239,38 @@ async fn the_daemon_is_started_on_request() {
     assert!(ok && started.contains("is running (fake / fake-1"), "{started}");
     assert!(again.contains("already running"), "{again}");
     assert!(stopped.success());
+}
+
+#[tokio::test]
+async fn integrations_are_connected_refreshed_and_disconnected() {
+    let daemon = Daemon::start().await;
+    let (_, none) = friday(&daemon, &["integrations"], "").await;
+    assert!(none.contains("[integrations.NAME]"), "{none}");
+    // Its own program, so it can go missing.
+    let server = daemon.dir.path().join("server");
+    std::fs::copy(program("fake-mcp"), &server).unwrap();
+    daemon.integrate_program("fake", &server, "good", false);
+
+    let (ok, connected) = friday(&daemon, &["integrations", "connect", "fake"], "").await;
+    assert!(
+        ok && connected.contains("connected") && connected.contains("7 tools"),
+        "{connected}"
+    );
+    daemon
+        .script
+        .push([tool("fake__send", json!({"text": "hi"})), text("Sent.")]);
+    let (_, asked) = friday(&daemon, &["ask", "send it"], "y\n").await;
+    assert!(
+        asked.contains("`fake__send`") && asked.contains("friday> Sent."),
+        "{asked}"
+    );
+
+    std::fs::remove_file(&server).unwrap();
+    friday(&daemon, &["integrations", "disconnect", "fake"], "").await;
+    let (ok, missing) = friday(&daemon, &["integrations", "connect", "fake"], "").await;
+    assert!(!ok && missing.contains("there is no program"), "{missing}");
+    let (_, listed) = friday(&daemon, &["integrations"], "").await;
+    assert!(listed.contains("not connected"), "{listed}");
+    let (ok, unknown) = friday(&daemon, &["integrations", "refresh", "other"], "").await;
+    assert!(!ok && unknown.contains("[integrations.other]"), "{unknown}");
 }

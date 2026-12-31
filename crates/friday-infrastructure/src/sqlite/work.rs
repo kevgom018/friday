@@ -3,16 +3,16 @@
 use anyhow::Result;
 use async_trait::async_trait;
 use friday_domain::work::{
-    DueDate, Edit, Estimate, Goal, GoalId, GoalRepository, GoalState, GoalStatus, Origin, Priority, TargetDate, Task,
-    TaskId, TaskRepository, TaskState, TaskStatus,
+    DueDate, Edit, Estimate, Goal, GoalId, GoalRepository, GoalState, GoalStatus, Origin, Priority, Reconcile,
+    SourceDetails, TargetDate, Task, TaskId, TaskRepository, TaskState, TaskStatus,
 };
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use super::{Database, read, read_optional, timestamp, title};
 
 const GOAL_COLUMNS: &str = "id, title, notes, status, priority, target_date, created_at, updated_at";
-const TASK_COLUMNS: &str =
-    "id, title, notes, status, priority, due, estimate_minutes, goal_id, source, external_id, created_at, updated_at";
+const TASK_COLUMNS: &str = "id, title, notes, status, priority, due, estimate_minutes, goal_id, source, external_id, created_at, updated_at, \
+     description, link, submitted, gone";
 
 fn priority(value: u8) -> rusqlite::Result<Priority> {
     read(value.to_string(), |_| Priority::new(value))
@@ -47,6 +47,12 @@ fn task_row(row: &Row<'_>) -> rusqlite::Result<Task> {
         },
         created_at: timestamp(row.get(10)?)?,
         updated_at: timestamp(row.get(11)?)?,
+        details: SourceDetails {
+            description: row.get(12)?,
+            link: row.get(13)?,
+            submitted: row.get(14)?,
+            gone: row.get(15)?,
+        },
     }))
 }
 
@@ -83,10 +89,11 @@ fn find_task(db: &Connection, id: TaskId) -> Result<Option<Task>> {
 fn save_task(db: &Connection, task: &Task) -> Result<()> {
     db.execute(
         "INSERT INTO tasks (id, title, notes, status, priority, due, estimate_minutes, goal_id, source,
-                            external_id, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+                            external_id, created_at, updated_at, description, link, submitted, gone)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
          ON CONFLICT (id) DO UPDATE SET title = ?2, notes = ?3, status = ?4, priority = ?5, due = ?6,
-             estimate_minutes = ?7, goal_id = ?8, updated_at = ?12",
+             estimate_minutes = ?7, goal_id = ?8, updated_at = ?12, description = ?13, link = ?14,
+             submitted = ?15, gone = ?16",
         params![
             task.id.to_string(),
             task.title.as_str(),
@@ -100,6 +107,10 @@ fn save_task(db: &Connection, task: &Task) -> Result<()> {
             task.origin.external_id,
             task.created_at.to_string(),
             task.updated_at.to_string(),
+            task.details.description,
+            task.details.link,
+            task.details.submitted,
+            task.details.gone,
         ],
     )?;
     Ok(())
@@ -181,11 +192,29 @@ impl TaskRepository for Database {
             Ok(Some(task))
         })
     }
+
+    async fn import(&self, source: &str, reconcile: Reconcile<'_, Task>) -> Result<usize> {
+        self.write(|tx| {
+            let here = {
+                let sql = format!("SELECT {TASK_COLUMNS} FROM tasks WHERE source = ?1");
+                let mut statement = tx.prepare(&sql)?;
+                let rows = statement.query_map([source], task_row)?;
+                rows.collect::<rusqlite::Result<_>>()?
+            };
+            let changed = reconcile(here);
+            for task in &changed {
+                save_task(tx, task)?;
+            }
+            Ok(changed.len())
+        })
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use friday_domain::work::{GoalChanges, TaskChanges};
+    use friday_domain::work::{
+        GoalChanges, ImportWindow, ImportedTask, TaskChanges, TaskImport, parse_date, reconcile_tasks,
+    };
     use friday_domain::{Change, Timestamp, Title};
 
     use super::*;
@@ -227,13 +256,50 @@ mod tests {
             status: Some(TaskStatus::Done),
             ..Default::default()
         };
-        let edit = &mut |task: &mut Task| {
-            task.edit(done.clone(), now());
-            Ok(())
-        };
+        let edit = &mut |task: &mut Task| task.edit(done.clone(), now());
         TaskRepository::update(&database, task.id, edit).await.unwrap().unwrap();
         assert!(TaskRepository::list(&database, false).await.unwrap().is_empty());
         assert_eq!(TaskRepository::list(&database, true).await.unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn imported_tasks_are_saved_with_what_their_source_says() {
+        let database = Database::open_in_memory().unwrap();
+        let mine = TaskChanges {
+            title: Some(Title::new("Mine").unwrap()),
+            ..Default::default()
+        };
+        TaskRepository::add(&database, &Task::create(mine, now()).unwrap())
+            .await
+            .unwrap();
+        let day = |text| parse_date(text).unwrap();
+        let window = ImportWindow {
+            from: day("2027-01-01"),
+            to: day("2027-06-30"),
+        };
+        let import = TaskImport {
+            tasks: vec![ImportedTask {
+                external_id: "assign:7".into(),
+                title: Title::new("Essay").unwrap(),
+                due: Some(DueDate::parse("2027-02-01T23:59").unwrap()),
+                description: Some("Two pages".into()),
+                link: Some("https://moodle.example/7".into()),
+                submitted: Some(true),
+            }],
+            ..Default::default()
+        };
+        let run = async || {
+            let reconcile = &mut |here: Vec<Task>| reconcile_tasks("moodle", here, &import, window, now());
+            TaskRepository::import(&database, "moodle", reconcile).await.unwrap()
+        };
+        assert_eq!((run().await, run().await), (1, 0));
+        let all = TaskRepository::list(&database, true).await.unwrap();
+        assert_eq!(all.len(), 2);
+        let essay = &all[0];
+        assert!(essay.origin.is_imported());
+        assert_eq!(essay.details.description.as_deref(), Some("Two pages"));
+        assert_eq!(essay.details.link.as_deref(), Some("https://moodle.example/7"));
+        assert!(essay.details.submitted && !essay.details.gone);
     }
 
     #[tokio::test]

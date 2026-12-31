@@ -40,8 +40,21 @@ pub enum NextStep {
     Finished,
 }
 
-/// One user request being worked on. Its messages reach the conversation only if it
-/// finishes, so a failed turn leaves no trace.
+/// The request itself was turned down, by the model or its server. Sending it again would end the
+/// same way, so nothing of it may stay where the model sees it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TurnedDown(pub String);
+
+impl std::fmt::Display for TurnedDown {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for TurnedDown {}
+
+/// One user request being worked on. If it fails, its [`progress`](Self::progress) can be saved
+/// and carried on later (docs/decisions/0030-failed-turns-keep-their-progress.md).
 #[derive(Debug, Clone)]
 pub struct Turn {
     /// The earlier messages the model sees, then this turn's.
@@ -63,14 +76,22 @@ pub struct FinishedTurn {
 impl Turn {
     /// `context` is what the model already sees; `runtime` is the block with the local time.
     pub fn begin(context: Vec<Message>, runtime: String, user_text: &str, max_steps: usize) -> Self {
+        let text = user_text.to_string();
+        let message = Message::user(vec![ContentBlock::Text { text: runtime }, ContentBlock::Text { text }]);
+        Self::with(context, message, max_steps)
+    }
+
+    /// Carries on with the unfinished turn at the end of `context`. The model gets a new
+    /// `runtime` block, because time has passed.
+    pub fn resume(context: Vec<Message>, runtime: String, max_steps: usize) -> Self {
+        let message = Message::user(vec![ContentBlock::Text { text: runtime }]);
+        Self::with(context, message, max_steps)
+    }
+
+    fn with(context: Vec<Message>, message: Message, max_steps: usize) -> Self {
         let first = context.len();
         let mut messages = context;
-        messages.push(Message::user(vec![
-            ContentBlock::Text { text: runtime },
-            ContentBlock::Text {
-                text: user_text.to_string(),
-            },
-        ]));
+        messages.push(message);
         Self {
             messages,
             first,
@@ -128,13 +149,25 @@ impl Turn {
                 NextStep::Finished
             }
             StopReason::MaxTokens => bail!("the reply was cut off at max_tokens ({max_tokens})"),
-            StopReason::Refusal => bail!("the model declined this request"),
+            StopReason::Refusal => bail!(TurnedDown("the model declined this request".into())),
         })
     }
 
     /// Every call needs a result, and all results go back in one message.
     pub fn record_results(&mut self, results: Vec<ContentBlock>) {
         self.messages.push(Message::user(results));
+    }
+
+    /// What's worth keeping of a turn that failed: everything up to the last tool results. Without
+    /// any there's nothing to keep, since asking again costs the same.
+    pub fn progress(mut self) -> Vec<Message> {
+        let mut own = self.messages.split_off(self.first);
+        let done = own
+            .iter()
+            .rposition(Message::has_tool_results)
+            .map_or(0, |last| last + 1);
+        own.truncate(done);
+        own
     }
 
     pub fn finish(mut self) -> FinishedTurn {
@@ -176,6 +209,32 @@ mod tests {
             assert!(turn.record_reply(text("no"), stop, 10).is_err());
             assert_eq!(turn.messages().len(), 3);
         }
+    }
+
+    #[test]
+    fn progress_ends_with_the_last_tool_results() {
+        let call = || {
+            vec![ContentBlock::ToolUse {
+                id: "t1".into(),
+                name: "echo".into(),
+                input: Value::Null,
+            }]
+        };
+        let result = ContentBlock::ToolResult {
+            tool_use_id: "t1".into(),
+            content: "HI".into(),
+            is_error: false,
+        };
+        let mut turn = turn(5);
+        assert!(turn.clone().progress().is_empty());
+        turn.record_reply(call(), StopReason::ToolUse, 10).unwrap();
+        // A call without its result must never be sent back.
+        assert!(turn.clone().progress().is_empty());
+        turn.record_results(vec![result]);
+        turn.record_reply(call(), StopReason::ToolUse, 10).unwrap();
+        let progress = turn.progress();
+        assert_eq!(progress.len(), 3);
+        assert!(progress[2].has_tool_results());
     }
 
     #[test]

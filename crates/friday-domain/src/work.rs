@@ -2,6 +2,7 @@
 //! Friday keeps working on. Nothing is deleted: goals and tasks are dropped, so every change
 //! can be undone.
 
+use std::collections::{BTreeSet, HashMap};
 use std::fmt;
 
 use anyhow::{Context, Result, bail};
@@ -85,6 +86,13 @@ pub enum DueDate {
 }
 
 impl DueDate {
+    pub fn day(self) -> NaiveDate {
+        match self {
+            Self::Day(date) => date,
+            Self::Time(time) => time.date(),
+        }
+    }
+
     /// `YYYY-MM-DD`, or a local `YYYY-MM-DDTHH:MM`.
     pub fn parse(text: &str) -> Result<Self> {
         let text = text.trim();
@@ -201,10 +209,10 @@ impl Goal {
     }
 }
 
-/// Where a task came from: typed in Friday, or imported from another system (Phase 4).
+/// Where a task or event came from: typed in Friday, or imported from another system.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Origin {
-    /// `user`, later `moodle` and others.
+    /// `user`, or the account it was imported from, such as `moodle`.
     pub source: String,
     /// The item's id in that system.
     pub external_id: Option<String>,
@@ -217,6 +225,22 @@ impl Origin {
             external_id: None,
         }
     }
+
+    pub fn is_imported(&self) -> bool {
+        self.external_id.is_some()
+    }
+}
+
+/// What the system a task was imported from says about it, besides its title and due date.
+/// All of it belongs to that system (docs/decisions/0024-who-owns-imported-items.md).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SourceDetails {
+    pub description: Option<String>,
+    pub link: Option<String>,
+    /// Already handed in there. The user still decides when it's done here.
+    pub submitted: bool,
+    /// No longer there. It's kept here, because the user may have worked on it.
+    pub gone: bool,
 }
 
 /// A concrete piece of work, optionally toward a goal.
@@ -236,11 +260,90 @@ pub struct TaskState {
     pub estimate: Option<Estimate>,
     pub goal: Option<GoalId>,
     pub origin: Origin,
+    pub details: SourceDetails,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
 
 aggregate!(Task, TaskState);
+
+/// A task as the system it comes from has it now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImportedTask {
+    /// Its kind and id there, such as `assign:123`.
+    pub external_id: String,
+    pub title: Title,
+    pub due: Option<DueDate>,
+    pub description: Option<String>,
+    pub link: Option<String>,
+    /// `None` when it couldn't be found out.
+    pub submitted: Option<bool>,
+}
+
+/// Everything one system has to say about its tasks.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TaskImport {
+    pub tasks: Vec<ImportedTask>,
+    /// The kinds (`assign`) of which `tasks` has every single one. Only for these does a missing
+    /// task mean that it's gone.
+    pub complete: BTreeSet<String>,
+}
+
+/// The days for which new items are imported. Those already here are kept up to date whenever
+/// they're due.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ImportWindow {
+    pub from: NaiveDate,
+    pub to: NaiveDate,
+}
+
+impl ImportWindow {
+    pub fn includes(&self, day: NaiveDate) -> bool {
+        (self.from..=self.to).contains(&day)
+    }
+}
+
+/// Compares what's here from `source` with what it has now, and returns the tasks to save: new
+/// ones, and those that changed. Doing it twice changes nothing the second time. Tasks are never
+/// deleted, and what belongs to the user (status, priority, notes, estimate, goal) is never
+/// touched.
+pub fn reconcile_tasks(
+    source: &str,
+    here: Vec<Task>,
+    import: &TaskImport,
+    window: ImportWindow,
+    now: Timestamp,
+) -> Vec<Task> {
+    let mut here: HashMap<String, Task> = here
+        .into_iter()
+        .filter_map(|task| Some((task.origin.external_id.clone()?, task)))
+        .collect();
+    let mut changed = Vec::new();
+    let mut seen = BTreeSet::new();
+    for item in &import.tasks {
+        if !seen.insert(&item.external_id) {
+            continue;
+        }
+        match here.remove(&item.external_id) {
+            Some(mut task) => {
+                if task.follow(item, now) {
+                    changed.push(task);
+                }
+            }
+            None if item.due.is_some_and(|due| window.includes(due.day())) => {
+                changed.push(Task::import(source, item, now));
+            }
+            None => {}
+        }
+    }
+    for (external_id, mut task) in here {
+        let kind = external_id.split(':').next().unwrap_or_default();
+        if import.complete.contains(kind) && task.lose(now) {
+            changed.push(task);
+        }
+    }
+    changed
+}
 
 #[derive(Debug, Clone, Default)]
 pub struct TaskChanges {
@@ -266,16 +369,86 @@ impl Task {
                 estimate: None,
                 goal: None,
                 origin: Origin::user(),
+                details: SourceDetails::default(),
                 created_at: now,
                 updated_at: now,
             },
         };
-        task.edit(changes, now);
+        task.edit(changes, now)?;
         Ok(task)
     }
 
-    pub fn edit(&mut self, changes: TaskChanges, now: Timestamp) {
+    fn import(source: &str, item: &ImportedTask, now: Timestamp) -> Self {
+        Self {
+            state: TaskState {
+                id: TaskId::new(),
+                title: item.title.clone(),
+                notes: None,
+                status: TaskStatus::Todo,
+                priority: Priority::NORMAL,
+                due: item.due,
+                estimate: None,
+                goal: None,
+                origin: Origin {
+                    source: source.to_string(),
+                    external_id: Some(item.external_id.clone()),
+                },
+                details: SourceDetails {
+                    description: item.description.clone(),
+                    link: item.link.clone(),
+                    submitted: item.submitted.unwrap_or_default(),
+                    gone: false,
+                },
+                created_at: now,
+                updated_at: now,
+            },
+        }
+    }
+
+    /// Takes over what its source says now. Returns whether anything changed.
+    fn follow(&mut self, item: &ImportedTask, now: Timestamp) -> bool {
         let state = &mut self.state;
+        let details = SourceDetails {
+            description: item.description.clone(),
+            link: item.link.clone(),
+            submitted: item.submitted.unwrap_or(state.details.submitted),
+            gone: false,
+        };
+        let same = state.title == item.title && state.due == item.due && state.details == details;
+        if !same {
+            state.title = item.title.clone();
+            state.due = item.due;
+            state.details = details;
+            state.updated_at = now;
+        }
+        !same
+    }
+
+    /// Its source doesn't have it any more. Returns whether that's news.
+    fn lose(&mut self, now: Timestamp) -> bool {
+        let news = !self.state.details.gone;
+        if news {
+            self.state.details.gone = true;
+            self.state.updated_at = now;
+        }
+        news
+    }
+
+    /// Changes what the changes say. An imported task's title and due date belong to its source:
+    /// the next import would undo a change made here.
+    pub fn edit(&mut self, changes: TaskChanges, now: Timestamp) -> Result<()> {
+        let state = &mut self.state;
+        if state.origin.is_imported() {
+            let mut due = state.due;
+            changes.due.clone().apply(&mut due);
+            if due != state.due || changes.title.as_ref().is_some_and(|title| *title != state.title) {
+                bail!(
+                    "this task comes from {0}, so its title and due date can only be changed there; its status, \
+                     priority, notes, estimate and goal can be changed here",
+                    state.origin.source
+                );
+            }
+        }
         if let Some(title) = changes.title {
             state.title = title;
         }
@@ -286,11 +459,15 @@ impl Task {
         changes.estimate.apply(&mut state.estimate);
         changes.goal.apply(&mut state.goal);
         state.updated_at = now;
+        Ok(())
     }
 }
 
 /// Changes one aggregate inside a transaction. See [`TaskRepository::update`].
 pub type Edit<'a, T> = &'a mut (dyn FnMut(&mut T) -> Result<()> + Send);
+
+/// Given what's here from one source, says what to save. See [`TaskRepository::import`].
+pub type Reconcile<'a, T> = &'a mut (dyn FnMut(Vec<T>) -> Vec<T> + Send);
 
 /// Where goals are kept. Implemented by `friday-infrastructure`.
 #[async_trait]
@@ -316,6 +493,9 @@ pub trait TaskRepository: Send + Sync {
     /// Loads, edits and saves in one transaction, so two clients editing different fields
     /// of the same task can't undo each other. `None` if there's no such task.
     async fn update(&self, id: TaskId, edit: Edit<'_, Task>) -> Result<Option<Task>>;
+    /// Hands every task from `source` to `reconcile` and saves those it returns, in one
+    /// transaction, so an edit made meanwhile isn't lost. Returns how many were saved.
+    async fn import(&self, source: &str, reconcile: Reconcile<'_, Task>) -> Result<usize>;
 }
 
 #[cfg(test)]
@@ -362,11 +542,116 @@ mod tests {
                 ..Default::default()
             },
             at(5),
-        );
+        )
+        .unwrap();
         assert_eq!(task.due, None);
         assert_eq!(task.notes.as_deref(), Some("chapter 3"));
         assert!(task.status.is_open());
         assert_eq!((task.created_at, task.updated_at), (at(0), at(5)));
+    }
+
+    const WINDOW: fn() -> ImportWindow = || ImportWindow {
+        from: parse_date("2027-01-01").unwrap(),
+        to: parse_date("2027-06-30").unwrap(),
+    };
+
+    fn essay(due: &str) -> ImportedTask {
+        ImportedTask {
+            external_id: "assign:7".into(),
+            title: Title::new("Essay").unwrap(),
+            due: Some(DueDate::parse(due).unwrap()),
+            description: Some("Two pages".into()),
+            link: None,
+            submitted: Some(false),
+        }
+    }
+
+    fn all(tasks: &[ImportedTask]) -> TaskImport {
+        TaskImport {
+            tasks: tasks.to_vec(),
+            complete: BTreeSet::from(["assign".into()]),
+        }
+    }
+
+    #[test]
+    fn importing_again_creates_nothing_and_keeps_what_the_user_changed() {
+        let first = reconcile_tasks("moodle", vec![], &all(&[essay("2027-02-01T23:59")]), WINDOW(), at(0));
+        let [mut task] = <[Task; 1]>::try_from(first).unwrap();
+        assert_eq!(task.origin.source, "moodle");
+        let again = all(&[essay("2027-02-01T23:59"), essay("2027-02-01T23:59")]);
+        assert_eq!(
+            reconcile_tasks("moodle", vec![task.clone()], &again, WINDOW(), at(1)),
+            []
+        );
+
+        let mine = TaskChanges {
+            status: Some(TaskStatus::Dropped),
+            priority: Some(Priority::HIGH),
+            notes: Change::Set("ask Ana".into()),
+            estimate: Change::Set(Estimate::from_minutes(90).unwrap()),
+            ..Default::default()
+        };
+        task.edit(mine, at(2)).unwrap();
+        // Moved past the window, and still followed.
+        let mut moved = essay("2027-09-01T12:00");
+        moved.submitted = None;
+        let updated = reconcile_tasks("moodle", vec![task.clone()], &all(&[moved]), WINDOW(), at(3));
+        let [updated] = <[Task; 1]>::try_from(updated).unwrap();
+        assert_eq!(updated.due.unwrap().to_string(), "2027-09-01T12:00");
+        assert_eq!(updated.id, task.id);
+        assert_eq!(
+            (updated.status, updated.priority, &updated.notes, updated.estimate),
+            (task.status, task.priority, &task.notes, task.estimate)
+        );
+    }
+
+    #[test]
+    fn a_task_removed_at_its_source_is_marked_and_kept() {
+        let task = reconcile_tasks("moodle", vec![], &all(&[essay("2027-02-01")]), WINDOW(), at(0)).remove(0);
+        // A list that isn't complete says nothing about what's missing from it.
+        let partial = TaskImport::default();
+        assert_eq!(
+            reconcile_tasks("moodle", vec![task.clone()], &partial, WINDOW(), at(1)),
+            []
+        );
+        let lost = reconcile_tasks("moodle", vec![task], &all(&[]), WINDOW(), at(1)).remove(0);
+        assert!(lost.details.gone && lost.status == TaskStatus::Todo);
+        assert_eq!(
+            reconcile_tasks("moodle", vec![lost.clone()], &all(&[]), WINDOW(), at(2)),
+            []
+        );
+        let back = reconcile_tasks("moodle", vec![lost], &all(&[essay("2027-02-01")]), WINDOW(), at(3)).remove(0);
+        assert!(!back.details.gone);
+    }
+
+    #[test]
+    fn only_items_in_the_window_become_tasks() {
+        let mut undated = essay("2027-02-01");
+        undated.due = None;
+        for outside in [essay("2026-12-31T23:59"), essay("2027-07-01"), undated] {
+            assert_eq!(reconcile_tasks("moodle", vec![], &all(&[outside]), WINDOW(), at(0)), []);
+        }
+    }
+
+    #[test]
+    fn what_belongs_to_the_source_is_changed_there() {
+        let mut task = reconcile_tasks("moodle", vec![], &all(&[essay("2027-02-01")]), WINDOW(), at(0)).remove(0);
+        let title = |text: &str| TaskChanges {
+            title: Some(Title::new(text).unwrap()),
+            status: Some(TaskStatus::Done),
+            ..Default::default()
+        };
+        let err = task.edit(title("My essay"), at(1)).unwrap_err().to_string();
+        assert!(err.contains("moodle") && err.contains("changed there"), "{err}");
+        assert_eq!(task.status, TaskStatus::Todo, "nothing else changed either");
+        let undated = TaskChanges {
+            due: Change::Clear,
+            ..Default::default()
+        };
+        assert!(task.edit(undated, at(1)).is_err());
+        // Saying the same again isn't a change.
+        task.edit(title("Essay"), at(1)).unwrap();
+        assert_eq!(task.status, TaskStatus::Done);
     }
 
     #[test]

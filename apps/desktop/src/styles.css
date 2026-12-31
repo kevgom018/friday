@@ -120,6 +120,11 @@ textarea {
   box-shadow: var(--glow);
 }
 
+.address {
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
 .mono {
   font-family: var(--mono);
   font-size: 12px;
@@ -1031,6 +1036,13 @@ input::-webkit-search-cancel-button {
   color: var(--text);
 }
 
+.unfinished {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
 details > summary {
   display: flex;
   align-items: center;
@@ -1462,6 +1474,32 @@ details pre {
   height: 34px;
 }
 
+.connections {
+  display: grid;
+  gap: 14px;
+}
+
+.connections:empty {
+  display: none;
+}
+
+.connections li {
+  display: grid;
+  gap: 8px;
+}
+
+.connections li + li {
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.connections :is(header, footer) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
 /* No daemon -------------------------------------------------------------------------- */
 
 .offline {
@@ -1502,4 +1540,35 @@ details pre {
     /* biome-ignore lint/complexity/noImportantStyles: must win over every rule above */
     transition: none !important;
   }
+}
+
+/* Signing in, and what comes from an account -------------------------------------------- */
+
+.steps {
+  display: grid;
+  gap: 16px;
+  margin: 0;
+  padding-left: 18px;
+}
+
+.steps li::marker {
+  color: var(--accent);
+}
+
+.steps p {
+  margin: 0 0 8px;
+}
+
+.from-source {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+}
+
+.description {
+  max-height: 180px;
+  margin: 0;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
 }

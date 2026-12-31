@@ -9,6 +9,16 @@ use crate::shared::{ClientSource, Timestamp, typed_id};
 
 typed_id!(ApprovalId);
 
+/// Whether a tool may run now. Each tool decides this from its input, before it runs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Permission {
+    Allowed,
+    /// Only if the user says yes. The reason is shown to them.
+    Ask(String),
+    /// Never, whatever the user says. The model gets the reason.
+    Refused(String),
+}
+
 /// The user's answer, and the client it came from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Decision {
@@ -23,17 +33,20 @@ pub struct Approval {
     pub conversation: ConversationId,
     pub tool: String,
     pub input: Value,
+    /// Why Friday has to ask.
+    pub reason: String,
     pub requested_at: Timestamp,
     decision: Option<Decision>,
 }
 
 impl Approval {
-    pub fn request(conversation: ConversationId, tool: &str, input: &Value, now: Timestamp) -> Self {
+    pub fn request(conversation: ConversationId, tool: &str, input: &Value, reason: &str, now: Timestamp) -> Self {
         Self {
             id: ApprovalId::new(),
             conversation,
             tool: tool.to_string(),
             input: input.clone(),
+            reason: reason.to_string(),
             requested_at: now,
             decision: None,
         }
@@ -59,7 +72,13 @@ mod tests {
     #[test]
     fn the_first_answer_wins() {
         let now = Timestamp::parse("2027-01-01T00:00:00Z").unwrap();
-        let mut approval = Approval::request(ConversationId::new(), "save_note", &Value::Null, now);
+        let mut approval = Approval::request(
+            ConversationId::new(),
+            "save_note",
+            &Value::Null,
+            "It writes a file.",
+            now,
+        );
         let answer = |approved, by: &str| Decision {
             approved,
             by: ClientSource::new(by),

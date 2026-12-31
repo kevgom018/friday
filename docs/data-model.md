@@ -21,6 +21,7 @@ erDiagram
         text source
         int archived
         int context_start
+        text private_sources
     }
     messages {
         text conversation_id FK
@@ -46,6 +47,10 @@ erDiagram
         text goal_id FK
         text source
         text external_id
+        text description
+        text link
+        int submitted
+        int gone
     }
     events {
         text id PK
@@ -56,6 +61,15 @@ erDiagram
         text status
         text source
         text external_id
+        text description
+        text link
+        int gone
+    }
+    integrations {
+        text name PK
+        int connected
+        text last_refresh
+        text problem
     }
     routines {
         text id PK
@@ -96,6 +110,9 @@ records which provider wrote an assistant message. Messages are append-only.
 past `history_messages`, it moves to the end, so the model starts fresh while the
 transcript keeps everything ([ADR 0007](decisions/0007-restart-context-instead-of-trimming.md)).
 
+`private_sources` lists the services whose private content is or was in the conversation, such
+as `gmail, moodle`. It only grows ([ADR 0023](decisions/0023-private-conversations.md)).
+
 The **transcript** (`transcript` in `friday-core/src/convert.rs`) is what people see: user text, assistant text,
 tool calls and results, with the runtime `<context>` block and opaque blocks left out.
 
@@ -111,16 +128,24 @@ tool calls and results, with the runtime `<context>` block and opaque blocks lef
 "Open" means `active`/`paused` goals and `todo`/`in_progress`/`paused` tasks. Lists put
 open items first, then by due or target date, then priority.
 
-Tasks have `source` (`user` now; `moodle` and others in Phase 4) and `external_id`, the
-item's id in its source system. `(source, external_id)` is unique, so an import can
-update the same row each time.
+Tasks have `source` (`user` or `moodle`) and `external_id`, the item's id in its source system,
+such as `assign:7`. `(source, external_id)` is unique, so an import updates the same row each
+time. Imported tasks also have `description`, `link`, `submitted` (the source says it's handed
+in) and `gone` (the source no longer has it). Those, `title` and `due` belong to the source; the
+rest is the user's ([ADR 0024](decisions/0024-who-owns-imported-items.md)).
 
 ### events and routines (the schedule)
 
 Events are things at a fixed time. `starts_at` and `ends_at` are UTC instants
 (`ends_at` after `starts_at`); all-day events start at local midnight. `status` is
-`confirmed` or `cancelled`. Like tasks, events have `source` (`user`, later `google`,
-`outlook`, `moodle`) and a unique `(source, external_id)`.
+`confirmed` or `cancelled`. Like tasks, events have `source` (`user`, `google` or `outlook`) and a unique
+`(source, external_id)`.
+
+Imported events also have `description`, `link` and `gone` (cancelled or removed in their
+calendar). Those, the title, times and `location` belong to the calendar; `notes` and `status` are
+the user's ([ADR 0024](decisions/0024-who-owns-imported-items.md)). Each occurrence of a repeating
+event is a row of its own. All-day events are read as dates at every import, so they keep their day
+when the computer's time zone changes.
 
 Routines are weekly commitments: `kind` (`sleep`, `class`, `work`, `exercise`, `meal`,
 `study`, `other`), `days` (comma-separated `mon`…`sun`), and local `start_time` /
@@ -131,7 +156,14 @@ from 23:00 to 07:00). `active = 0` turns a routine off.
 
 One row per tool call: when, in which conversation, which tool, its input (JSON),
 `outcome` (`ok`, `error`, `declined`, `unknown_tool`) and `detail` (the error message,
-or the first 500 characters of the output). Rows are never updated.
+or the first 500 characters of the output). For an integration's tool, `detail` only says how
+long the output was, because it may be personal. Rows are never updated.
+
+### integrations
+
+One row per integration the user has ever connected. `connected` stays 1 while it's failing:
+`problem` then says what's wrong, and `last_refresh` when it last answered. How to start one is
+in `friday.toml`, and any key it needs is in the keychain, never here.
 
 ## Conventions
 
@@ -166,12 +198,14 @@ in-process CLI can use the database at the same time.
 | --- | --- | --- |
 | 1 | `0001_initial.sql` | Conversations, messages, goals, tasks, events, routines, audit log. |
 | 2 | `0002_conversation_names.sql` | `conversations.named`. Existing titles that aren't the first question count as the user's own. |
+| 3 | `0003_integrations.sql` | `integrations`: which ones the user connected, when each last answered, and what's wrong. |
+| 4 | `0004_private_conversations.sql` | `conversations.private_sources`. |
+| 5 | `0005_imported_tasks.sql` | `tasks.description`, `link`, `submitted` and `gone`. |
+| 6 | `0006_imported_events.sql` | `events.description`, `link` and `gone`. |
 
 ## Planned
 
 - **Phase 3**: no schema change expected; the app reads through the daemon.
-- **Phase 4**: integration sync state (per-source cursors, last sync time); imported
-  tasks and events use `source` and `external_id`.
 - **Phase 5**: planned study blocks (linking tasks to calendar events) and plan
   proposals awaiting approval.
 - **Phase 7**: long-term memory (facts and embeddings with sqlite-vec); full-text search

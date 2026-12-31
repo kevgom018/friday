@@ -11,7 +11,11 @@ export type ActiveTurn = {
  */
 text: string, source: string, };
 
-export type Approval = { id: string, conversation: string, tool: string, input: JsonValue, requested_at: string, };
+export type Approval = { id: string, conversation: string, tool: string, input: JsonValue, 
+/**
+ * Why Friday has to ask.
+ */
+reason?: string, requested_at: string, };
 
 export type AssistantState = "loading" | "ready" | "needs_setup";
 
@@ -27,7 +31,11 @@ export type CalendarEvent = { id: string, title: string,
 /**
  * Local time with UTC offset, e.g. `2027-01-15T09:00-04:00`.
  */
-start: string, end: string, all_day: boolean, location: string | null, notes: string | null, status: EventStatus, source: string, external_id: string | null, };
+start: string, end: string, all_day: boolean, location: string | null, notes: string | null, status: EventStatus, source: string, external_id: string | null, 
+/**
+ * For an event from `source`, which owns its title, times, place and this.
+ */
+imported?: ImportedDetails, };
 
 export type ConversationSummary = { id: string, 
 /**
@@ -55,9 +63,47 @@ export type GoalChanges = { id?: string, title?: string, notes?: string, status?
 
 export type GoalStatus = "active" | "paused" | "done" | "dropped";
 
+export type ImportedDetails = { description: string | null, link: string | null, 
+/**
+ * Handed in there. `status` stays the user's. Never for events.
+ */
+submitted: boolean, 
+/**
+ * Not there any more.
+ */
+gone: boolean, };
+
+export type Integration = { name: string, 
+/**
+ * The user signs in to it before connecting. The sign-in goes to the keychain, never here.
+ */
+account: boolean, state: IntegrationState, 
+/**
+ * What's wrong and what to do about it, when `state` is `failing`.
+ */
+problem: string | null, 
+/**
+ * The last time it answered.
+ */
+last_refresh: string | null, 
+/**
+ * How many tools it offers Friday now.
+ */
+tools: number, };
+
+export type IntegrationState = "disconnected" | "connected" | "failing";
+
 export type KeySource = "keychain" | "environment" | "none";
 
 export type ProviderInfo = { name: string, model: string, };
+
+export type KeyUse = "model" | "search";
+
+export type KeyInfo = { 
+/**
+ * What it's saved as, such as `gemini` or `tavily`.
+ */
+name: string, used_for: KeyUse, };
 
 export type Routine = { id: string, title: string, kind: RoutineKind, 
 /**
@@ -79,9 +125,17 @@ location: string,
 /**
  * Without a file, these are the built-in defaults.
  */
-exists: boolean, default_provider: string, providers: Array<ProviderInfo>, assistant_name: string, user_name: string | null, persona: string | null, };
+exists: boolean, default_provider: string, 
+/**
+ * For conversations with private content in them. Missing means the default one.
+ */
+private_provider?: string, providers: Array<ProviderInfo>, 
+/**
+ * The keys Friday can use. Never the keys themselves, nor whether they're saved.
+ */
+keys: Array<KeyInfo>, assistant_name: string, user_name: string | null, persona: string | null, };
 
-export type SettingsChanges = { default_provider?: string, 
+export type SettingsChanges = { default_provider?: string, private_provider?: string, 
 /**
  * New models, by provider.
  */
@@ -91,7 +145,11 @@ export type Task = { id: string, title: string, notes: string | null, status: Ta
 /**
  * Local `YYYY-MM-DD` or `YYYY-MM-DDTHH:MM`.
  */
-due: string | null, estimate_minutes: number | null, goal_id: string | null, source: string, external_id: string | null, created_at: string, updated_at: string, };
+due: string | null, estimate_minutes: number | null, goal_id: string | null, source: string, external_id: string | null, 
+/**
+ * For a task from `source`, which owns its title, due date and this.
+ */
+imported?: ImportedDetails, created_at: string, updated_at: string, };
 
 export type TaskChanges = { id?: string, title?: string, notes?: string, status?: TaskStatus, priority?: number, due?: string, 
 /**
@@ -101,19 +159,28 @@ estimate_minutes?: number, goal_id?: string, };
 
 export type TaskStatus = "todo" | "in_progress" | "paused" | "done" | "dropped";
 
-export type TranscriptItem = { "kind": "user", seq: number, at: string, text: string, } | { "kind": "assistant", seq: number, at: string, text: string, } | { "kind": "tool_call", seq: number, at: string, id: string, tool: string, input: JsonValue, } | { "kind": "tool_result", seq: number, at: string, tool_use_id: string, output: string, is_error: boolean, };
+export type TranscriptItem = { "kind": "user", seq: number, at: string, text: string, } | { "kind": "assistant", seq: number, at: string, text: string, 
+/**
+ * The links in it that the user wrote or a search found. Any other may have been made
+ * up to carry data out, so a client shows where it goes before opening it.
+ */
+known_links?: Array<string>, } | { "kind": "tool_call", seq: number, at: string, id: string, tool: string, input: JsonValue, } | { "kind": "tool_result", seq: number, at: string, tool_use_id: string, output: string, is_error: boolean, };
 
 export type WorkItem = "goal" | "task";
 
-export type ClientMessage = { "type": "chat", conversation?: string, text: string, source: string, } | { "type": "cancel_turn", conversation: string, } | { "type": "list_conversations", limit?: number, search?: string, include_archived: boolean, } | { "type": "get_conversation", conversation: string, } | { "type": "rename_conversation", conversation: string, title: string, } | { "type": "archive_conversation", conversation: string, archived: boolean, } | { "type": "delete_conversation", conversation: string, } | { "type": "list_approvals" } | { "type": "answer_approval", approval: string, approve: boolean, source: string, } | { "type": "list_work", include_closed: boolean, } | { "type": "save_goal" } & GoalChanges | { "type": "save_task" } & TaskChanges | { "type": "list_schedule", from?: string, days?: number, include_cancelled: boolean, } | { "type": "list_audit", limit?: number, before?: number, conversation?: string, outcome?: AuditOutcome, } | { "type": "get_settings" } | { "type": "update_settings" } & SettingsChanges | { "type": "init_config" } | { "type": "reload_credentials" } | { "type": "subscribe" } | { "type": "status" };
+export type ClientMessage = { "type": "chat", conversation?: string, text: string, source: string, } | { "type": "cancel_turn", conversation: string, } | { "type": "list_conversations", limit?: number, search?: string, include_archived: boolean, } | { "type": "get_conversation", conversation: string, } | { "type": "rename_conversation", conversation: string, title: string, } | { "type": "archive_conversation", conversation: string, archived: boolean, } | { "type": "delete_conversation", conversation: string, } | { "type": "list_approvals" } | { "type": "answer_approval", approval: string, approve: boolean, source: string, } | { "type": "list_work", include_closed: boolean, } | { "type": "save_goal" } & GoalChanges | { "type": "save_task" } & TaskChanges | { "type": "list_schedule", from?: string, days?: number, include_cancelled: boolean, } | { "type": "list_audit", limit?: number, before?: number, conversation?: string, outcome?: AuditOutcome, } | { "type": "get_settings" } | { "type": "update_settings" } & SettingsChanges | { "type": "init_config" } | { "type": "reload_credentials" } | { "type": "list_integrations" } | { "type": "connect_integration", name: string, } | { "type": "disconnect_integration", name: string, } | { "type": "refresh_integration", name: string, } | { "type": "subscribe" } | { "type": "status" };
 
 export type Event = { "kind": "turn_started", conversation: string, text: string, source: string, } | { "kind": "text_delta", conversation: string, text: string, } | { "kind": "text", conversation: string, text: string, } | { "kind": "tool_started", conversation: string, name: string, input: JsonValue, } | { "kind": "tool_finished", conversation: string, name: string, ok: boolean, } | { "kind": "confirm_requested", approval: Approval, } | { "kind": "approval_resolved", approval: string, conversation: string, approved?: boolean, by?: string, } | { "kind": "turn_finished", conversation: string, ok: boolean, 
 /**
  * The user stopped it, so `ok` is false but nothing went wrong.
  */
-stopped: boolean, error?: string, } | { "kind": "conversation_updated", conversation: ConversationSummary, } | { "kind": "conversation_deleted", conversation: string, } | { "kind": "work_updated", item: WorkItem, id: string, title: string, status: string, } | { "kind": "schedule_updated" } | { "kind": "settings_updated" } | { "kind": "status_updated", state: AssistantState, } | { "kind": "lagged", missed: number, };
+stopped: boolean, error?: string, } | { "kind": "conversation_updated", conversation: ConversationSummary, } | { "kind": "conversation_deleted", conversation: string, } | { "kind": "work_updated", item: WorkItem, id: string, title: string, status: string, } | { "kind": "work_imported" } | { "kind": "schedule_updated" } | { "kind": "settings_updated" } | { "kind": "integration_updated", integration: Integration, } | { "kind": "status_updated", state: AssistantState, } | { "kind": "lagged", missed: number, };
 
-export type DaemonMessage = { "type": "turn_started", conversation: string, } | { "type": "text_delta", text: string, } | { "type": "text", text: string, } | { "type": "tool_started", name: string, input: JsonValue, } | { "type": "tool_finished", name: string, ok: boolean, } | { "type": "confirm_request", approval: string, tool: string, input: JsonValue, } | { "type": "approval_resolved", approval: string, approved?: boolean, by?: string, } | { "type": "done", text: string, } | { "type": "cancelled" } | { "type": "rejected", message: string, } | { "type": "error", message: string, } | { "type": "status", state: AssistantState, 
+export type DaemonMessage = { "type": "turn_started", conversation: string, } | { "type": "text_delta", text: string, } | { "type": "text", text: string, } | { "type": "tool_started", name: string, input: JsonValue, } | { "type": "tool_finished", name: string, ok: boolean, } | { "type": "confirm_request", approval: string, tool: string, input: JsonValue, 
+/**
+ * Why Friday has to ask.
+ */
+reason?: string, } | { "type": "approval_resolved", approval: string, approved?: boolean, by?: string, } | { "type": "done", text: string, } | { "type": "cancelled" } | { "type": "rejected", message: string, } | { "type": "error", message: string, } | { "type": "status", state: AssistantState, 
 /**
  * What's wrong, when `state` is `needs_setup`.
  */
@@ -121,16 +188,26 @@ problem?: string, provider: string, model: string,
 /**
  * Where the provider's key was found. Missing until the assistant has loaded.
  */
-key?: KeySource, version: string, protocol: number, } | { "type": "conversations", items: Array<ConversationSummary>, } | { "type": "conversation", summary: ConversationSummary, transcript: Array<TranscriptItem>, 
+key?: KeySource, 
+/**
+ * Where the key for searching the web was found, once the assistant has loaded.
+ */
+search_key?: KeySource, version: string, protocol: number, } | { "type": "conversations", items: Array<ConversationSummary>, } | { "type": "conversation", summary: ConversationSummary, transcript: Array<TranscriptItem>, 
+/**
+ * The question that a failed turn left without an answer. The transcript ends with what
+ * Friday found for it, and sending the same text again carries on from there.
+ */
+unfinished?: string, 
 /**
  * What Friday is answering right now. It isn't in the transcript until it's done.
  */
-active_turn?: ActiveTurn, } | { "type": "approvals", items: Array<Approval>, } | { "type": "work", goals: Array<Goal>, tasks: Array<Task>, } | { "type": "goal", goal: Goal, } | { "type": "task", task: Task, } | { "type": "schedule", events: Array<CalendarEvent>, routines: Array<Routine>, } | { "type": "audit", items: Array<AuditEntry>, } | { "type": "settings", settings: Settings, } | { "type": "event", event: Event, } | { "type": "ok" };
+active_turn?: ActiveTurn, } | { "type": "approvals", items: Array<Approval>, } | { "type": "work", goals: Array<Goal>, tasks: Array<Task>, } | { "type": "goal", goal: Goal, } | { "type": "task", task: Task, } | { "type": "schedule", events: Array<CalendarEvent>, routines: Array<Routine>, } | { "type": "audit", items: Array<AuditEntry>, } | { "type": "settings", settings: Settings, } | { "type": "integrations", items: Array<Integration>, } | { "type": "integration", integration: Integration, } | { "type": "event", event: Event, } | { "type": "ok" };
 
 /** Everything the user can do (docs/decisions/0017). `parity.test.tsx` needs an entry for each. */
 export const CAPABILITIES = {
   Chat: ["chat"],
   AskOnce: ["chat"],
+  RetryTurn: ["get_conversation", "list_conversations", "chat"],
   StopTurn: ["cancel_turn"],
   ListConversations: ["list_conversations"],
   ReadConversation: ["get_conversation"],
@@ -152,6 +229,11 @@ export const CAPABILITIES = {
   InitConfig: ["init_config"],
   SaveKey: ["reload_credentials"],
   RemoveKey: ["reload_credentials"],
+  ViewIntegrations: ["list_integrations"],
+  SignIn: ["connect_integration"],
+  ConnectIntegration: ["connect_integration"],
+  DisconnectIntegration: ["disconnect_integration"],
+  RefreshIntegration: ["refresh_integration"],
   Status: ["status"],
   StartDaemon: [],
   Watch: ["subscribe"],

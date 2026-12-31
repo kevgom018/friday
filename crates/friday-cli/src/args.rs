@@ -37,6 +37,11 @@ pub enum Command {
     },
     /// Stop what Friday is doing in a conversation. Nothing of that turn is saved.
     Stop { conversation: String },
+    /// Carry on with a question that Friday couldn't finish answering.
+    Retry {
+        /// A conversation id, or its first letters (default: the latest).
+        conversation: Option<String>,
+    },
 
     /// List saved conversations, newest first.
     History {
@@ -128,6 +133,11 @@ pub enum Command {
     /// Save or remove API keys in the OS keychain.
     #[command(subcommand)]
     Auth(AuthCommand),
+    /// Show your accounts and the integrations in friday.toml, or connect, disconnect or refresh one.
+    Integrations {
+        #[command(subcommand)]
+        command: Option<IntegrationCommand>,
+    },
     /// Find or create the config file.
     #[command(subcommand)]
     Config(ConfigCommand),
@@ -239,6 +249,10 @@ pub struct SettingsFields {
     /// Use this provider, one of those in `friday settings show`.
     #[arg(long)]
     pub provider: Option<String>,
+    /// Use this provider for conversations with private content, such as email. "" uses the
+    /// usual one.
+    #[arg(long)]
+    pub private_provider: Option<String>,
     /// The model of that provider, or of the current one.
     #[arg(long)]
     pub model: Option<String>,
@@ -255,10 +269,26 @@ pub struct SettingsFields {
 
 #[derive(Subcommand)]
 pub enum AuthCommand {
-    /// Save a key for a provider in friday.toml, such as `claude` or `vllm`.
-    Set { provider: String },
-    /// Remove a provider's saved key.
-    Remove { provider: String },
+    /// Save a key for a provider in friday.toml, such as `claude`, or `tavily` for web search.
+    Set { name: String },
+    /// Remove a saved key.
+    Remove { name: String },
+}
+
+#[derive(Subcommand)]
+pub enum IntegrationCommand {
+    /// Let Friday use an integration, until you disconnect it. For an account, such as `moodle`,
+    /// this helps you sign in first.
+    Connect {
+        name: String,
+        /// Use the sign-in that's already saved for this account.
+        #[arg(long)]
+        saved: bool,
+    },
+    /// Stop an integration. For an account, this also removes the saved sign-in.
+    Disconnect { name: String },
+    /// Start an integration again, and copy what's new in an account.
+    Refresh { name: String },
 }
 
 #[derive(Subcommand)]

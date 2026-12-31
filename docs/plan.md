@@ -19,7 +19,7 @@ the reasons behind major choices are in [decisions/](decisions/README.md).
 | 1 | Daemon, CLI, providers, agent loop | Done |
 | 2 | Database: saved conversations, work board, schedule, audit log, event stream | Done |
 | 3 | Desktop app v1 | Done |
-| 4 | Web access and read-only integrations: calendars, email, Moodle | Planned |
+| 4 | Web access and read-only integrations: calendars, email, Moodle | Built; left to check with the real accounts |
 | 5 | Planner and calendar writes | Planned |
 | 10 | Remote access and iPhone, with the Mac as the server; automatic backups | Planned |
 | 11 | Cloud storage on Supabase Postgres | Planned |
@@ -28,8 +28,16 @@ the reasons behind major choices are in [decisions/](decisions/README.md).
 | 8 | Coding sessions | Planned |
 | 9 | Several machines; Windows | Planned |
 
-The table is in build order. Phase numbers are names, not positions: decision records
-refer to them, so phases added later get new numbers (10 and 11) instead of renumbering.
+The table is in build order, so 10 and 11 come before 6 on purpose. They were added after the others
+had numbers, and decision records and requirements refer to phases by number, so a number is a name
+and not a position. They come where they do because:
+
+- The planner (5) comes first, so there's something worth opening on the phone.
+- Remote access (10) brings automatic backups, and cloud storage (11) keeps the data if the Mac is
+  lost. The sooner, the less there is to lose.
+- Long-term memory (7) can then be built once, on the database that stays, and several machines (9)
+  needs both the remote clients and the shared storage.
+- Voice (6) and coding sessions (8) don't hold anything else up.
 
 ## Phases
 
@@ -120,14 +128,40 @@ Each integration is an MCP server Friday connects to
   (ICS) and forwarding UPR mail to Gmail.
 - **Moodle** (`https://online.upr.edu`): the mobile web-service token (UPR signs in
   through Microsoft 365, so no password login;
-  [ADR 0013](decisions/0013-moodle-via-mobile-web-service-token.md)). Courses,
+  [ADR 0013](decisions/0013-moodle-via-mobile-web-service-token.md),
+  [ADR 0025](decisions/0025-moodle-sign-in.md)). Courses,
   assignments, due dates, grades. Imported as tasks (`source = moodle`).
 - Calendar events are imported into `events` with their `source` and `external_id`.
-- Decide before this phase: whether to keep the Gemini free tier once email and Moodle
-  data flow through it (Google may use free-tier content to improve its products;
-  [ADR 0004](decisions/0004-gemini-free-tier-default.md)).
 - **Done when** Friday can answer "what's due this week?" from Moodle and both calendars,
   and a question about today's news with links to where it read the answer.
+
+Agreed on 2026-12-30:
+
+- **Gemini's free tier stays, for personal data too** (Google may use it to improve its
+  products; [ADR 0004](decisions/0004-gemini-free-tier-default.md)). Emails that look like
+  sign-in codes, password resets or sign-in links are hidden before anything reaches a model,
+  and mail is read only when a request calls for it.
+- **Tavily** is the search service: free without a card.
+- Calendars and Moodle refresh on demand and every 30 minutes, from 30 days back to 180 ahead.
+  Mail and grades are read when needed and not stored.
+- The source owns an imported item's title, dates, place, description and link. You own its
+  status, priority, notes, estimate and goal.
+- **Later, Friday will read mail on a schedule.** Not in this phase, but reading mail is a use
+  case that doesn't depend on a chat, so a timer can call it without a redesign.
+
+Progress, by slice:
+
+| Slice | Delivers | Status |
+| --- | --- | --- |
+| a | MCP client; connect, refresh and disconnect integrations in both clients | Done |
+| b | Web access ([ADR 0022](decisions/0022-web-access-built-in.md)); private conversations ([ADR 0023](decisions/0023-private-conversations.md)) | Done |
+| c | Moodle, imported as tasks ([ADR 0024](decisions/0024-who-owns-imported-items.md), [ADR 0025](decisions/0025-moodle-sign-in.md)) | Done |
+| d | Google Calendar, imported as events, and Gmail ([ADR 0026](decisions/0026-google-sign-in.md), [ADR 0027](decisions/0027-mail-hides-sign-ins.md)) | Done |
+| e | UPR Outlook, through a published calendar link or Microsoft Graph ([ADR 0028](decisions/0028-outlook-two-ways.md)) | Done |
+| f | Links in answers show where they go ([ADR 0029](decisions/0029-links-show-where-they-go.md)); a failed turn keeps its progress ([ADR 0030](decisions/0030-failed-turns-keep-their-progress.md)); installer, docs, end-to-end run | Done |
+
+Left for the owner, since tests only use pretend services: connect Moodle, Google and Outlook, and
+ask "what's due this week?" and something about today's news.
 
 ### 5. Planner
 
@@ -228,12 +262,8 @@ Everything local ([ADR 0012](decisions/0012-local-speech.md)).
 
 ## Open questions
 
-- Phase 4: keep the Gemini free tier for personal data, pay for the paid tier, or
-  route private requests to a local model?
-- Phase 4: which search service (such as Brave Search or Tavily)? Compare current prices,
-  free allowances, terms and privacy. That it's a separate service is settled
-  ([ADR 0020](decisions/0020-separate-search-service.md)).
-- Phase 4: will UPR's Microsoft 365 allow a personal app to read mail and calendar?
+- Phase 4: will UPR's Microsoft 365 allow a personal app to read mail and calendar? If not, does it
+  let people publish their calendar and forward their mail? Both ways are built.
 - Phase 5: which calendar do plans get written to (Google, Outlook, or Friday's own)?
 - Phase 10: iPhone client as an installable web app (no Apple developer account; web
   push for approvals) or a native Tauri iOS app (shares the desktop UI; the $99/year
@@ -253,4 +283,5 @@ TypeScript for the app; local speech; Google and UPR Outlook both; Moodle at
 `online.upr.edu` via its mobile web-service token; keep this repository; use Friday from
 the iPhone through one always-on daemon (the Mac for now) over a private network; move
 storage to Supabase Postgres eventually so data survives losing a machine; web search
-through a separate search service, not the model provider's.
+through a separate search service (Tavily), not the model provider's; Gemini's free tier for
+personal data too.

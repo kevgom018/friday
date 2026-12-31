@@ -10,6 +10,7 @@ name = "friday"
 path = "src/main.rs"
 
 [dependencies]
+friday-application.workspace = true
 friday-core.workspace = true
 friday-domain.workspace = true
 friday-infrastructure.workspace = true

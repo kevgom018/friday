@@ -34,12 +34,22 @@ pub async fn show(place: &Place, conversation: String) -> Result<()> {
         DaemonMessage::Conversation {
             summary,
             transcript,
+            unfinished,
             active_turn,
         } => {
             render::print_transcript(&summary, &transcript, None);
             if let Some(turn) = active_turn {
-                println!("you> {}", turn.text);
+                // One that carries on has its question in the transcript already.
+                if unfinished.as_deref() != Some(turn.text.trim()) {
+                    println!("you> {}", turn.text);
+                }
                 println!("{}", render::dim("  … Friday is working on it"));
+            } else if unfinished.is_some() {
+                let id = render::short(&summary.id);
+                println!(
+                    "{}",
+                    render::dim(&format!("  … not finished; `friday retry {id}` carries on"))
+                );
             }
             Ok(())
         }

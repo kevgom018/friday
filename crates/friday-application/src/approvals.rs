@@ -60,8 +60,8 @@ impl ApprovalService {
         self.pending.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    pub fn request(&self, conversation: ConversationId, tool: &str, input: &Value) -> Waiting<'_> {
-        let approval = Approval::request(conversation, tool, input, self.clock.now());
+    pub fn request(&self, conversation: ConversationId, tool: &str, input: &Value, reason: &str) -> Waiting<'_> {
+        let approval = Approval::request(conversation, tool, input, reason, self.clock.now());
         let (sender, receiver) = oneshot::channel();
         self.lock().insert(
             approval.id,
@@ -119,7 +119,7 @@ mod tests {
     #[tokio::test]
     async fn one_answer_reaches_the_turn_and_a_second_is_refused() {
         let service = ApprovalService::new(Arc::new(SystemClock));
-        let mut waiting = service.request(ConversationId::new(), "save_note", &Value::Null);
+        let mut waiting = service.request(ConversationId::new(), "save_note", &Value::Null, "It writes a file.");
         let id = waiting.approval.id.to_string();
         assert_eq!(service.list().len(), 1);
         service.answer(&id[..8], true, ClientSource::new("app")).unwrap();
@@ -132,7 +132,7 @@ mod tests {
     #[test]
     fn a_stopped_turn_withdraws_its_request() {
         let service = ApprovalService::new(Arc::new(SystemClock));
-        let waiting = service.request(ConversationId::new(), "save_note", &Value::Null);
+        let waiting = service.request(ConversationId::new(), "save_note", &Value::Null, "It writes a file.");
         let id = waiting.approval.id.to_string();
         drop(waiting);
         assert!(service.list().is_empty());

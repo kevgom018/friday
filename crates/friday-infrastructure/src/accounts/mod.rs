@@ -1,0 +1,244 @@
+//! Friday's own servers for the user's accounts. Each runs in a process of its own (a hidden
+//! mode of `fridayd`), like any other integration, and can only read
+//! (docs/decisions/0009-integrations-as-mcp-servers.md).
+//!
+//! The keychain is read by the daemon alone. It hands a server what it needs to sign in as the
+//! first line of its input: never as an argument, a variable or a file, which other programs
+//! could see.
+
+mod api;
+pub mod google;
+mod items;
+pub mod moodle;
+pub mod oauth;
+pub mod outlook;
+mod serve;
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use anyhow::{Context, Result, bail};
+use friday_application::ports::SecretStore;
+use friday_domain::integrations::Account;
+use friday_domain::settings::{Settings, SettingsRepository};
+use serde_json::Value;
+use tokio::time::Instant;
+use url::{Host, Url};
+
+use crate::launch;
+use crate::secrets::find_key;
+use oauth::{OAuthClient, SavedSignIn, Service};
+
+pub use items::{Items, MailItem, MailSearch};
+pub use serve::{CREDENTIAL, FIND_MAIL, IMPORT, READ_MAIL, run};
+
+/// The hidden `fridayd` command that serves an account.
+pub const SERVE: &str = "serve-account";
+
+/// What a server needs to sign in.
+pub struct Credential {
+    pub value: Value,
+    /// When the server has to get a new one.
+    pub expires: Option<Instant>,
+    /// Whether it can read mail too.
+    pub has_mail: bool,
+}
+
+/// How to sign in to the user's accounts.
+pub struct Accounts {
+    secrets: Arc<dyn SecretStore>,
+    settings: Arc<dyn SettingsRepository>,
+    /// Where `fridayd` is, if not in the usual places.
+    program: Option<PathBuf>,
+}
+
+impl Accounts {
+    pub fn new(secrets: Arc<dyn SecretStore>, settings: Arc<dyn SettingsRepository>) -> Self {
+        Self {
+            secrets,
+            settings,
+            program: None,
+        }
+    }
+
+    #[cfg(test)]
+    pub fn served_by(mut self, program: PathBuf) -> Self {
+        self.program = Some(program);
+        self
+    }
+
+    pub fn program(&self) -> Result<PathBuf> {
+        match &self.program {
+            Some(program) => Ok(program.clone()),
+            None => launch::fridayd().context("could not find `fridayd`; install it with scripts/install.sh"),
+        }
+    }
+
+    /// What its server needs. Waits for as long as the user takes to let Friday read the
+    /// keychain.
+    pub async fn credential(&self, account: Account) -> Result<Credential> {
+        let settings = self.settings.load().await?;
+        let Some(saved) = self.saved(account, &settings).await? else {
+            bail!("Friday isn't signed in to it; {}", how_to_sign_in(account));
+        };
+        match account {
+            Account::Moodle => Ok(Credential {
+                value: moodle::credential(&settings.moodle, &saved)?,
+                expires: None,
+                has_mail: false,
+            }),
+            Account::Google => {
+                let saved = SavedSignIn::parse(&saved, account)?;
+                let access = self.access(&google::service(&settings.google)?, saved).await?;
+                Ok(Credential {
+                    value: google::credential(&settings.google, &access)?,
+                    expires: Some(access.expires),
+                    has_mail: true,
+                })
+            }
+            Account::Outlook => match outlook::Saved::parse(&saved)? {
+                outlook::Saved::Link { calendar_link } => Ok(Credential {
+                    value: outlook::link_credential(&settings.outlook, &calendar_link)?,
+                    expires: None,
+                    has_mail: false,
+                }),
+                outlook::Saved::SignIn(saved) => {
+                    let access = self.access(&outlook::service(&settings.outlook)?, saved).await?;
+                    Ok(Credential {
+                        value: outlook::credential(&settings.outlook, &access)?,
+                        expires: Some(access.expires),
+                        has_mail: true,
+                    })
+                }
+            },
+        }
+    }
+
+    /// What signing in left in the keychain, or in the variable that the settings name.
+    async fn saved(&self, account: Account, settings: &Settings) -> Result<Option<String>> {
+        let variable = variable(account, settings).map(str::to_string);
+        let secrets = self.secrets.clone();
+        let find = move || find_key(account.as_str(), variable.as_deref(), secrets.as_ref()).0;
+        Ok(tokio::task::spawn_blocking(find).await?)
+    }
+
+    /// Gets an access token, and keeps the refresh token if the service gave a new one.
+    async fn access(&self, service: &Service, mut saved: SavedSignIn) -> Result<oauth::Access> {
+        let access = oauth::access(service, &saved).await?;
+        if let Some(new) = &access.new_refresh_token
+            // Whoever set the variable keeps it, and it comes before the keychain.
+            && !self.is_from_environment(service.account).await?
+        {
+            saved.refresh_token = new.clone();
+            let (secrets, account) = (self.secrets.clone(), service.account);
+            let kept = tokio::task::spawn_blocking(move || saved.save(secrets.as_ref(), account)).await?;
+            // The old one usually works for a while longer.
+            if let Err(err) = kept {
+                tracing::warn!("couldn't keep the new sign-in of `{account}`: {err:#}");
+            }
+        }
+        Ok(access)
+    }
+
+    pub async fn sign_out(&self, account: Account) -> Result<()> {
+        self.revoke(account).await;
+        let secrets = self.secrets.clone();
+        let deleted = tokio::task::spawn_blocking(move || secrets.delete(account.as_str())).await?;
+        match deleted {
+            Ok(_) => Ok(()),
+            // Then the keychain may not even work here (a server without a desktop).
+            Err(err) if self.is_from_environment(account).await? => {
+                tracing::warn!("{err:#}");
+                Ok(())
+            }
+            Err(err) => Err(err),
+        }
+    }
+
+    /// Asks the service to forget Friday, if it can. Forgetting the sign-in here matters more, so
+    /// a failure is only logged.
+    async fn revoke(&self, account: Account) {
+        let revoked = async {
+            let settings = self.settings.load().await?;
+            let saved = self.saved(account, &settings).await?;
+            match (account, saved) {
+                (Account::Google, Some(saved)) => {
+                    let saved = SavedSignIn::parse(&saved, account)?;
+                    google::revoke(&settings.google, &saved.refresh_token).await
+                }
+                // The others have no way to do it for what Friday has.
+                (Account::Google | Account::Moodle | Account::Outlook, _) => Ok(()),
+            }
+        };
+        if let Err(err) = revoked.await {
+            tracing::warn!("`{account}`: {err:#}");
+        }
+    }
+
+    async fn is_from_environment(&self, account: Account) -> Result<bool> {
+        let settings = self.settings.load().await?;
+        Ok(variable(account, &settings).is_some_and(|name| std::env::var_os(name).is_some()))
+    }
+}
+
+fn variable(account: Account, settings: &Settings) -> Option<&str> {
+    match account {
+        Account::Moodle => settings.moodle.token_env.as_deref(),
+        Account::Google => settings.google.sign_in_env.as_deref(),
+        Account::Outlook => settings.outlook.sign_in_env.as_deref(),
+    }
+}
+
+/// For `test_server`. The user's sign-in is sent there, so a setting mustn't be able to point it
+/// anywhere else.
+fn on_this_computer(server: &str) -> Result<&str> {
+    let url = Url::parse(server).with_context(|| format!("`{server}` isn't an address"))?;
+    let is_local = match url.host() {
+        Some(Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(Host::Ipv6(ip)) => ip.is_loopback(),
+        _ => false,
+    };
+    if !is_local {
+        bail!("`test_server` is only for tests, and must be on this computer");
+    }
+    Ok(server.trim_end_matches('/'))
+}
+
+/// Both alphabets, with or without the signs at the end.
+fn from_base64(text: &str) -> Option<Vec<u8>> {
+    let mut bytes = Vec::new();
+    let (mut held, mut bits) = (0u32, 0);
+    for c in text.trim_end_matches('=').bytes() {
+        let value = match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'+' | b'-' => 62,
+            b'/' | b'_' => 63,
+            _ => return None,
+        };
+        held = held << 6 | u32::from(value);
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            bytes.push((held >> bits) as u8);
+            held &= (1 << bits) - 1;
+        }
+    }
+    Some(bytes)
+}
+
+/// Starts signing in to an account that does it in the browser. Moodle has a way of its own
+/// ([`moodle::SignIn`]).
+pub async fn begin_sign_in(account: Account, settings: &Settings, client: OAuthClient) -> Result<oauth::SignIn> {
+    match account {
+        Account::Google => google::sign_in(&settings.google, client).await,
+        Account::Outlook => outlook::sign_in(&settings.outlook, client).await,
+        Account::Moodle => bail!("{account} doesn't sign in this way"),
+    }
+}
+
+/// Ends a message about a sign-in that's missing or no longer good.
+fn how_to_sign_in(account: Account) -> String {
+    format!("sign in with `friday integrations connect {account}`, or in the app's Settings → Connections")
+}

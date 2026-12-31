@@ -64,6 +64,12 @@ capabilities! {
         cli: ["ask 'what is due'"],
         app: "⌘K, type the question",
     }
+    RetryTurn {
+        title: "Carry on with a question that Friday couldn't finish answering",
+        messages: ["get_conversation", "list_conversations", "chat"],
+        cli: ["retry", "retry ab12"],
+        app: "Chats → a conversation → Carry on",
+    }
     StopTurn {
         title: "Stop what Friday is doing",
         messages: ["cancel_turn"],
@@ -167,9 +173,9 @@ capabilities! {
         app: "Settings",
     }
     EditSettings {
-        title: "Change provider, model, names and persona",
+        title: "Change provider, provider for private content, model, names and persona",
         messages: ["update_settings"],
-        cli: ["settings set --provider claude --model claude-x --name Friday --user-name boss --persona ''"],
+        cli: ["settings set --provider claude --private-provider ollama --model claude-x --name Friday --user-name boss --persona ''"],
         app: "Settings",
     }
     InitConfig {
@@ -179,16 +185,50 @@ capabilities! {
         app: "Settings → Create friday.toml (when there is none)",
     }
     SaveKey {
-        title: "Save a provider's key in the OS keychain",
+        title: "Save a key in the OS keychain, for a model provider or web search",
         messages: ["reload_credentials"],
-        cli: ["auth set gemini"],
+        cli: ["auth set gemini", "auth set tavily"],
         app: "Settings → Keys → Save",
     }
     RemoveKey {
-        title: "Remove a provider's key",
+        title: "Remove a saved key",
         messages: ["reload_credentials"],
         cli: ["auth remove gemini"],
         app: "Settings → Keys → Remove",
+    }
+    ViewIntegrations {
+        title: "See the integrations, how each is doing and when it last answered",
+        messages: ["list_integrations"],
+        cli: ["integrations"],
+        app: "Settings → Connections",
+    }
+    SignIn {
+        title: "Sign in to an account (Moodle, Google or Outlook) and connect it",
+        messages: ["connect_integration"],
+        cli: [
+            "integrations connect moodle",
+            "integrations connect google",
+            "integrations connect outlook"
+        ],
+        app: "Settings → Connections → Connect, for an account",
+    }
+    ConnectIntegration {
+        title: "Connect an integration, so Friday can use it",
+        messages: ["connect_integration"],
+        cli: ["integrations connect weather", "integrations connect moodle --saved"],
+        app: "Settings → Connections → Connect",
+    }
+    DisconnectIntegration {
+        title: "Disconnect an integration",
+        messages: ["disconnect_integration"],
+        cli: ["integrations disconnect weather"],
+        app: "Settings → Connections → Disconnect",
+    }
+    RefreshIntegration {
+        title: "Refresh an integration now",
+        messages: ["refresh_integration"],
+        cli: ["integrations refresh weather"],
+        app: "Settings → Connections → Refresh",
     }
     Status {
         title: "See whether fridayd is running, and its model",
@@ -214,10 +254,10 @@ capabilities! {
 pub fn of(message: &ClientMessage) -> &'static [Capability] {
     use Capability::*;
     match message {
-        ClientMessage::Chat { .. } => &[Chat, AskOnce, ContinueConversation],
+        ClientMessage::Chat { .. } => &[Chat, AskOnce, RetryTurn, ContinueConversation],
         ClientMessage::CancelTurn { .. } => &[StopTurn],
-        ClientMessage::ListConversations { .. } => &[ListConversations, ContinueConversation],
-        ClientMessage::GetConversation { .. } => &[ReadConversation, ContinueConversation],
+        ClientMessage::ListConversations { .. } => &[ListConversations, RetryTurn, ContinueConversation],
+        ClientMessage::GetConversation { .. } => &[ReadConversation, RetryTurn, ContinueConversation],
         ClientMessage::RenameConversation { .. } => &[RenameConversation],
         ClientMessage::ArchiveConversation { .. } => &[ArchiveConversation],
         ClientMessage::DeleteConversation { .. } => &[DeleteConversation],
@@ -232,6 +272,10 @@ pub fn of(message: &ClientMessage) -> &'static [Capability] {
         ClientMessage::UpdateSettings(_) => &[EditSettings],
         ClientMessage::InitConfig => &[InitConfig],
         ClientMessage::ReloadCredentials => &[SaveKey, RemoveKey],
+        ClientMessage::ListIntegrations => &[ViewIntegrations],
+        ClientMessage::ConnectIntegration { .. } => &[SignIn, ConnectIntegration],
+        ClientMessage::DisconnectIntegration { .. } => &[DisconnectIntegration],
+        ClientMessage::RefreshIntegration { .. } => &[RefreshIntegration],
         ClientMessage::Subscribe => &[Watch],
         ClientMessage::Status => &[Status],
     }
@@ -282,6 +326,11 @@ pub const EXEMPTIONS: &[Exemption] = &[
         what: "Hiding the sidebar (⌘B)",
         reason: "A terminal has no sidebar.",
     },
+    Exemption {
+        only_in: Client::App,
+        what: "Asking before a link in an answer opens, if neither you nor a search gave it",
+        reason: "A terminal shows the whole address of every link, and the app only its words.",
+    },
 ];
 
 #[cfg(test)]
@@ -293,7 +342,7 @@ mod tests {
     /// One of each message, built from what the capabilities say exists.
     fn example(kind: &str) -> ClientMessage {
         let mut wire = json!({
-            "text": "x", "conversation": "x", "title": "x", "approval": "x", "approve": true, "type": kind,
+            "text": "x", "conversation": "x", "title": "x", "approval": "x", "approve": true, "name": "x", "type": kind,
         });
         if kind == "update_settings" {
             wire = json!({"type": kind}); // refuses fields it doesn't know

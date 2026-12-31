@@ -7,11 +7,13 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use anyhow::{Context, Result, bail};
 use friday_domain::ClientSource;
-use friday_domain::conversations::{ConversationId, ConversationRepository};
+use friday_domain::assistant::TurnedDown;
+use friday_domain::conversations::{ConversationId, ConversationRepository, PrivateSources, unfinished_question};
 use friday_domain::events::DomainEvent;
+use friday_domain::messages::Message;
 use tokio_util::sync::CancellationToken;
 
-use crate::agent::{Agent, Stopped, TurnObserver};
+use crate::agent::{Agent, Stopped, Task, TurnObserver};
 use crate::ports::{Clock, EventPublisher};
 
 /// What a conversation is working on right now.
@@ -113,8 +115,9 @@ impl TurnService {
     }
 
     /// Runs one turn and saves it. `started` is called when the turn's own work begins, after
-    /// any earlier turn in the conversation is done. If it fails or is stopped, the
-    /// conversation is left as it was.
+    /// any earlier turn in the conversation is done. If it's stopped, the conversation is left
+    /// as it was. If it fails, what its tools found is saved, and asking the same again carries
+    /// on from there (docs/decisions/0030-failed-turns-keep-their-progress.md).
     pub async fn run(
         &self,
         agent: &Agent,
@@ -159,40 +162,77 @@ impl TurnService {
     ) -> Result<String> {
         let missing = || format!("no conversation `{id}`");
         // Loaded fresh every turn: another process (an in-process `friday`) may have added to it.
-        let mut conversation = self.conversations.find(id).await?.with_context(missing)?;
-        if conversation.context_length() > agent.history_messages() {
+        let conversation = self.conversations.find(id).await?.with_context(missing)?;
+        let stored = self.conversations.messages(id, conversation.context_start).await?;
+        let mut context: Vec<_> = stored.into_iter().map(|stored| stored.message).collect();
+        let unfinished = unfinished_question(&context);
+        // An unfinished turn is finished first: restarting would throw away what it found.
+        if unfinished.is_none() && conversation.context_length() > agent.history_messages() {
             // Restart the model's context rather than cut the history: editing a
             // conversation the model has thought about can break the provider's checks.
             // The stored transcript keeps everything (docs/decisions/0007).
             tracing::info!("a conversation reached its context limit; restarting the model's context");
-            conversation = self
-                .conversations
-                .update(id, &mut |conversation| {
-                    conversation.restart_context();
-                    Ok(())
-                })
-                .await?
-                .with_context(missing)?;
+            self.restart_context(id).await?;
+            context.clear();
         }
-        let context = self
-            .conversations
-            .messages(id, conversation.context_start)
+        let task = match &unfinished {
+            Some(question) if question == user_text.trim() => Task::CarryOn,
+            _ => Task::Answer(user_text),
+        };
+        let private = conversation.private.clone();
+        let failed = match agent.run(id, context, private, task, observer, stop).await {
+            Ok(outcome) => {
+                self.record(agent, id, &outcome.turn.messages, &outcome.private).await?;
+                return Ok(outcome.turn.text);
+            }
+            Err(failed) => failed,
+        };
+        // The user needs to know why the turn failed, even if this fails too.
+        let kept = if !failed.progress.is_empty() {
+            self.record(agent, id, &failed.progress, &failed.private).await
+        } else if unfinished.is_some() && failed.error.is::<TurnedDown>() {
+            // What was saved can't be sent, so it would be in the way of every later message.
+            self.restart_context(id).await
+        } else {
+            Ok(())
+        };
+        if let Err(err) = kept {
+            tracing::warn!("could not save what a failed turn got done: {err:#}");
+        }
+        Err(failed.error)
+    }
+
+    async fn restart_context(&self, id: ConversationId) -> Result<()> {
+        self.conversations
+            .update(id, &mut |conversation| {
+                conversation.restart_context();
+                Ok(())
+            })
             .await?
-            .into_iter()
-            .map(|stored| stored.message)
-            .collect();
-        let finished = agent.run(id, context, user_text, observer, stop).await?;
+            .with_context(|| format!("no conversation `{id}`"))?;
+        Ok(())
+    }
+
+    async fn record(
+        &self,
+        agent: &Agent,
+        id: ConversationId,
+        messages: &[Message],
+        private: &PrivateSources,
+    ) -> Result<()> {
+        let provider = agent.models().for_content(private).name();
         let now = self.clock.now();
         let saved = self
             .conversations
             .update(id, &mut |conversation| {
-                conversation.record_turn(&finished.messages, agent.provider().name(), now);
+                conversation.record_turn(messages, provider, now);
+                conversation.mark_private(private);
                 Ok(())
             })
             .await?
-            .with_context(missing)?;
+            .with_context(|| format!("no conversation `{id}`"))?;
         self.events.publish(DomainEvent::TurnRecorded(saved));
-        Ok(finished.text)
+        Ok(())
     }
 }
 
@@ -217,6 +257,7 @@ impl Drop for Registered<'_> {
 
 #[cfg(test)]
 mod tests {
+    use friday_domain::assistant::StopReason;
     use friday_domain::audit::AuditOutcome;
     use friday_domain::conversations::Conversation;
     use friday_domain::messages::ContentBlock;
@@ -224,6 +265,24 @@ mod tests {
     use super::*;
     use crate::agent::AgentEvent;
     use crate::testing::{World, call_echo, say};
+
+    #[tokio::test]
+    async fn private_content_moves_the_conversation_to_its_own_model() {
+        let world = World::with_private_echo();
+        world.provider.script([call_echo("Looking."), say("Public title")]);
+        world
+            .private_provider
+            .script([say("It says HI."), say("Still here."), say("Private title")]);
+        world.turn("what's in my mail").await.unwrap();
+        // The usual model asked for the tool, but never saw the answer.
+        assert_eq!(world.provider.requests().len(), 1);
+        assert_eq!(world.conversation().await.private.to_string(), "mail");
+        // Nor does it see anything later, not even to name the conversation.
+        world.turn("and now?").await.unwrap();
+        world.name().await.unwrap();
+        assert_eq!(world.provider.requests().len(), 1);
+        assert_eq!(world.conversation().await.title.as_deref(), Some("Private title"));
+    }
 
     #[tokio::test]
     async fn runs_a_tool_and_answers() {
@@ -288,15 +347,111 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn failed_turns_are_not_stored() {
-        // The script runs out after the declined tool call, so the second request fails.
-        let world = World::new(true);
-        world.provider.script([call_echo("")]);
-        assert!(world.turn_answering("echo hi", false).await.is_err());
+    async fn a_turn_that_fails_before_doing_anything_leaves_no_trace() {
+        let world = World::new(false);
+        assert!(world.turn("echo hi").await.is_err()); // the script is empty
         assert!(world.messages().await.is_empty());
         assert_eq!(world.conversation().await.title, None);
-        // The declined call is still on record.
-        assert_eq!(world.audit()[0].outcome, AuditOutcome::Declined);
+    }
+
+    #[tokio::test]
+    async fn asking_again_carries_on_from_what_the_tools_found() {
+        // The script runs out after the tool call, so the second request fails, twice.
+        let world = World::new(false);
+        world.provider.script([call_echo("Looking.")]);
+        assert!(world.turn("echo hi").await.is_err());
+        assert_eq!(world.messages().await.len(), 3);
+        assert_eq!(world.conversation().await.title.as_deref(), Some("echo hi"));
+        assert!(world.turn("echo hi").await.is_err());
+        assert_eq!(world.messages().await.len(), 3);
+
+        world.provider.script([say("It says HI.")]);
+        assert_eq!(world.turn(" echo hi\n").await.unwrap(), "It says HI.");
+        // The tool ran once, and its result went along. The question isn't there twice.
+        assert_eq!(world.audit().len(), 1);
+        let asked = world.provider.requests().pop().unwrap();
+        assert!(asked[2].has_tool_results());
+        assert_eq!(
+            asked
+                .iter()
+                .filter(|message| message.text().contains("echo hi"))
+                .count(),
+            1
+        );
+        // Finished now, so the same words are a new question.
+        world.provider.script([say("HI again.")]);
+        world.turn("echo hi").await.unwrap();
+        assert!(
+            world
+                .provider
+                .requests()
+                .pop()
+                .unwrap()
+                .last()
+                .unwrap()
+                .text()
+                .contains("echo hi")
+        );
+    }
+
+    #[tokio::test]
+    async fn another_message_after_a_failure_still_sees_what_was_found() {
+        // With a limit of 2 messages the context would restart, but not over an unfinished turn.
+        let world = World::with_history(2);
+        world.provider.script([call_echo("")]);
+        assert!(world.turn("echo hi").await.is_err());
+        world.provider.script([say("It says HI.")]);
+        world.turn("go on").await.unwrap();
+        let asked = world.provider.requests().pop().unwrap();
+        assert_eq!(asked.len(), 4);
+        assert!(asked[2].has_tool_results() && asked[3].text().contains("go on"));
+    }
+
+    #[tokio::test]
+    async fn what_a_failed_turn_found_stays_private() {
+        let world = World::with_private_echo();
+        world.provider.script([call_echo("")]);
+        assert!(world.turn("what's in my mail").await.is_err());
+        assert_eq!(world.conversation().await.private.to_string(), "mail");
+        world.private_provider.script([say("It says HI.")]);
+        world.turn("what's in my mail").await.unwrap();
+        assert_eq!(world.provider.requests().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_request_that_is_turned_down_never_blocks_the_conversation() {
+        let refusal = || {
+            let mut refusal = say("");
+            refusal.stop_reason = StopReason::Refusal;
+            refusal
+        };
+        let world = World::new(false);
+        world.provider.script([call_echo(""), refusal()]);
+        assert!(world.turn("echo hi").await.is_err());
+        assert!(world.messages().await.is_empty());
+        // Turned down only when carried on: the model starts afresh, and the transcript stays.
+        world.provider.script([call_echo("")]);
+        assert!(world.turn("echo hi").await.is_err());
+        world.provider.script([refusal()]);
+        assert!(world.turn("echo hi").await.is_err());
+        assert_eq!(world.messages().await.len(), 3);
+        world.provider.script([say("Hello.")]);
+        world.turn("something else").await.unwrap();
+        assert_eq!(world.provider.requests().pop().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn stopping_a_turn_that_carries_on_keeps_what_was_there() {
+        let world = World::new(true);
+        world.provider.script([call_echo("")]);
+        assert!(world.turn_answering("echo hi", true).await.is_err());
+        world.provider.script([call_echo("")]);
+        let (result, ()) = tokio::join!(world.turn("echo hi"), async {
+            world.until_asked().await;
+            world.turns.stop(world.id).unwrap();
+        });
+        assert!(result.unwrap_err().is::<Stopped>());
+        assert_eq!(world.messages().await.len(), 3);
     }
 
     #[tokio::test]

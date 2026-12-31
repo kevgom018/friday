@@ -100,8 +100,10 @@ What goes where: [architecture.md](architecture.md#crates-and-layers).
    `friday-core/src/tools.rs` and calls a use case; one that reaches outside goes in
    `friday-infrastructure/src/tools/`.
 2. If it acts outside Friday's own records (sends, deletes, books, pays, writes
-   elsewhere), return `true` from `needs_confirmation()`
-   ([ADR 0006](decisions/0006-confirm-external-side-effects.md)).
+   elsewhere), return `Permission::Ask` from `permission()`, with a reason the user will read
+   ([ADR 0006](decisions/0006-confirm-external-side-effects.md),
+   [ADR 0021](decisions/0021-permission-per-call.md)). If its answer can hold personal data,
+   give `ToolOutput` a `summary`: the audit log keeps that instead of the answer.
 3. Keep the schema simple so every provider accepts it: `type`, `properties`,
    `required`, `description`, `enum`, `items`. Avoid union types (`["string", "null"]`)
    and `oneOf`.
@@ -110,6 +112,40 @@ What goes where: [architecture.md](architecture.md#crates-and-layers).
 
 The registry is sorted by name so the tool list is identical on every request, which
 keeps prompt caching effective.
+
+### Add an integration
+
+An MCP server needs no code: list it in `friday.toml`
+([configuration.md](configuration.md#integrationsname)) and connect it. The client is
+`friday-infrastructure/src/mcp/`; when they connect, refresh and fail is
+`friday-application/src/integrations.rs`.
+
+To test against one, `Scratch::integrate` lists `fake-mcp`
+(`friday-testkit/src/bin/fake-mcp.rs`), a server that can crash, hang, talk nonsense or
+answer too much.
+
+### Read another account
+
+`Account` in the domain lists them. A new one needs a `Reader` in
+`friday-infrastructure/src/accounts/` (its tools and its `import`), a sign-in, and an arm in
+`serve.rs`; the compiler points at the rest. Pass on no error text from the service, and allow
+only functions that read.
+
+One that signs in in the browser uses `accounts/oauth.rs`; one with mail, `Account::has_mail`, and
+returns `MailItem`s for `FIND_MAIL` and `READ_MAIL`.
+
+`friday-testkit` has a fake Google at `/google` (`Script::google(path, answer)`,
+`google_requests()`), used when `test_server` under `[google]` names it. That setting only accepts an
+address on this computer. Its fake Microsoft at `/outlook` works the same way (`Script::outlook`,
+`outlook_requests()`), and `Scratch::with_calendar_link` connects Outlook with a published calendar
+instead. It also has a fake Moodle at `/moodle`: `Script::moodle(function, answer)` says what a
+function answers, and `moodle_requests()` what was asked.
+
+### Test something that uses the web
+
+`friday-testkit` answers searches at `POST /search` with what the `Script` was given, and never
+goes to the internet. A page on this computer can't be opened, by design, so the page reader's
+own tests replace the address check; see `friday-infrastructure/src/web/reader.rs`.
 
 ### Add a provider
 

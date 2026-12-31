@@ -47,8 +47,9 @@ the owner's data by setting `FRIDAY_DATA_DIR` and `FRIDAY_CONFIG` to a scratch f
 - **Don't touch the owner's real data** (`~/Library/Application Support/friday/` on
   macOS) when testing; use `FRIDAY_DATA_DIR`.
 - **Side effects need confirmation.** A tool that acts outside Friday's own records
-  must return `true` from `needs_confirmation()`
-  ([ADR 0006](docs/decisions/0006-confirm-external-side-effects.md)).
+  must return `Permission::Ask` from `permission()`
+  ([ADR 0006](docs/decisions/0006-confirm-external-side-effects.md),
+  [ADR 0021](docs/decisions/0021-permission-per-call.md)).
 - **Schema changes are new migrations**, never edits to shipped ones
   ([docs/data-model.md](docs/data-model.md#migrations)).
 - **Protocol changes** update [docs/ipc-protocol.md](docs/ipc-protocol.md); incompatible

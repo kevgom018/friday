@@ -9,7 +9,7 @@ use friday_domain::conversations::{ConversationId, ConversationRepository, openi
 use friday_domain::events::DomainEvent;
 use friday_domain::messages::{ContentBlock, Message, text_of};
 
-use crate::ports::{ChatRequest, EventPublisher, Provider};
+use crate::ports::{ChatRequest, EventPublisher, Models};
 
 const INSTRUCTIONS: &str = "You name conversations. The user message holds the beginning of a \
 conversation between a user and an assistant. Reply with a title for it and nothing else: \
@@ -31,9 +31,10 @@ impl TitleService {
 
     /// Names the conversation, unless it already has a chosen title. When this fails nothing
     /// changes, so it can be tried again after the next turn.
-    pub async fn name(&self, provider: &dyn Provider, id: ConversationId) -> Result<()> {
+    pub async fn name(&self, models: &Models, id: ConversationId) -> Result<()> {
         let missing = || format!("no conversation `{id}`");
-        if self.conversations.find(id).await?.with_context(missing)?.named {
+        let conversation = self.conversations.find(id).await?.with_context(missing)?;
+        if conversation.named {
             return Ok(());
         }
         let messages: Vec<_> = self
@@ -44,7 +45,8 @@ impl TitleService {
             .map(|stored| stored.message)
             .collect();
         let opening = format!("<conversation>\n{}\n</conversation>", opening(&messages));
-        let reply = provider
+        let reply = models
+            .for_content(&conversation.private)
             .chat(ChatRequest {
                 system: INSTRUCTIONS,
                 messages: &[Message::user(vec![ContentBlock::Text { text: opening }])],

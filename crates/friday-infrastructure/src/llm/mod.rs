@@ -7,17 +7,23 @@ pub mod openai_compat;
 use std::sync::Arc;
 
 use anyhow::Result;
-use friday_application::ports::Provider;
+use friday_application::ports::{Provider, SecretStore};
 use friday_domain::settings::ProviderSettings;
 
 /// Reads the provider's key, so it can block while macOS asks the user to allow that.
-pub fn build_provider(name: &str, settings: &ProviderSettings) -> Result<Arc<dyn Provider>> {
+pub fn build_provider(name: &str, settings: &ProviderSettings, secrets: &dyn SecretStore) -> Result<Arc<dyn Provider>> {
     Ok(match settings {
         ProviderSettings::Anthropic {
             model,
             effort,
             fallbacks,
-        } => Arc::new(claude::ClaudeProvider::new(name, model, effort.clone(), *fallbacks)?),
+        } => Arc::new(claude::ClaudeProvider::new(
+            name,
+            model,
+            effort.clone(),
+            *fallbacks,
+            secrets,
+        )?),
         ProviderSettings::OpenaiCompatible {
             base_url,
             model,
@@ -29,6 +35,7 @@ pub fn build_provider(name: &str, settings: &ProviderSettings) -> Result<Arc<dyn
             model,
             api_key_env.as_deref(),
             reasoning_effort.clone(),
+            secrets,
         )?),
     })
 }

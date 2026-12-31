@@ -5,7 +5,8 @@ use serde_json::Value;
 
 use crate::records::{
     ActiveTurn, Approval, AssistantState, AuditEntry, AuditOutcome, CalendarEvent, ConversationSummary, Goal,
-    GoalChanges, KeySource, Routine, Settings, SettingsChanges, Task, TaskChanges, TranscriptItem, WorkItem,
+    GoalChanges, Integration, KeySource, Routine, Settings, SettingsChanges, Task, TaskChanges, TranscriptItem,
+    WorkItem,
 };
 
 /// Bumped when a message changes incompatibly. Clients check it when they connect.
@@ -113,6 +114,20 @@ pub enum ClientMessage {
     InitConfig,
     /// A key in the keychain changed: read it again. The key itself never travels here.
     ReloadCredentials,
+    /// Those in `friday.toml`, connected or not.
+    ListIntegrations,
+    /// Start one and let Friday use its tools. Replies when it has answered, or failed.
+    ConnectIntegration {
+        name: String,
+    },
+    /// Stop one. Friday can't use it until it's connected again.
+    DisconnectIntegration {
+        name: String,
+    },
+    /// Start one again and ask what it offers now.
+    RefreshIntegration {
+        name: String,
+    },
     /// Turn this connection into a stream of `event` messages about all activity.
     Subscribe,
     Status,
@@ -148,6 +163,10 @@ pub enum DaemonMessage {
         approval: String,
         tool: String,
         input: Value,
+        /// Why Friday has to ask.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        reason: Option<String>,
     },
     /// Someone answered, or (`approved` missing) the turn was stopped.
     ApprovalResolved {
@@ -185,6 +204,10 @@ pub enum DaemonMessage {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(test, ts(optional))]
         key: Option<KeySource>,
+        /// Where the key for searching the web was found, once the assistant has loaded.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        search_key: Option<KeySource>,
         version: String,
         protocol: u32,
     },
@@ -194,6 +217,11 @@ pub enum DaemonMessage {
     Conversation {
         summary: ConversationSummary,
         transcript: Vec<TranscriptItem>,
+        /// The question that a failed turn left without an answer. The transcript ends with what
+        /// Friday found for it, and sending the same text again carries on from there.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        unfinished: Option<String>,
         /// What Friday is answering right now. It isn't in the transcript until it's done.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(test, ts(optional))]
@@ -221,6 +249,12 @@ pub enum DaemonMessage {
     },
     Settings {
         settings: Settings,
+    },
+    Integrations {
+        items: Vec<Integration>,
+    },
+    Integration {
+        integration: Integration,
     },
     Event {
         event: Event,
@@ -295,9 +329,15 @@ pub enum Event {
         title: String,
         status: String,
     },
+    /// An account's tasks were copied, and some are new or different.
+    WorkImported,
     /// An event or routine was saved.
     ScheduleUpdated,
     SettingsUpdated,
+    /// Connected, disconnected, refreshed or failing.
+    IntegrationUpdated {
+        integration: Integration,
+    },
     /// What `status` reports changed, such as the assistant finishing loading.
     StatusUpdated {
         state: AssistantState,
@@ -319,6 +359,7 @@ mod tests {
             approval: "a1".into(),
             tool: "save_note".into(),
             input: json!({}),
+            reason: None,
         })
         .unwrap();
         assert_eq!(

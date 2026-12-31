@@ -3,10 +3,11 @@
 
 use std::sync::Arc;
 
-use friday_application::ports::{Clock, EventPublisher, SystemClock, ToolRegistry};
+use friday_application::ports::{Clock, EventPublisher, SystemClock, ToolContext, ToolRegistry};
 use friday_application::schedule::ScheduleService;
 use friday_application::work::WorkService;
 use friday_core::tools::register_record_tools;
+use friday_domain::conversations::ConversationId;
 use friday_domain::events::DomainEvent;
 use friday_infrastructure::sqlite::Database;
 use serde_json::{Value, json};
@@ -30,7 +31,9 @@ fn registry() -> ToolRegistry {
 
 async fn call(tools: &ToolRegistry, name: &str, input: Value) -> Result<String, String> {
     let tool = tools.get(name).unwrap();
-    tool.call(input).await.map_err(|err| format!("{err:#}"))
+    let context = ToolContext::new(ConversationId::new());
+    let output = tool.call(input, &context).await;
+    output.map(|output| output.text).map_err(|err| format!("{err:#}"))
 }
 
 /// Replaces the parts that differ on every run.

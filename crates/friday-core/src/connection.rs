@@ -6,6 +6,7 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use anyhow::Result;
 use friday_application::agent::{AgentEvent, Stopped, TurnObserver};
@@ -17,6 +18,9 @@ use tokio::sync::{broadcast, mpsc};
 use tokio::task::JoinHandle;
 
 use crate::{Friday, convert, requests};
+
+/// How long the first turn may wait for integrations that are still starting.
+const INTEGRATIONS_PATIENCE: Duration = Duration::from_secs(3);
 
 /// A turn this connection started.
 struct OwnTurn {
@@ -200,11 +204,13 @@ impl Connection {
 
 async fn name(friday: &Friday, id: ConversationId) -> Result<()> {
     let agent = friday.agent().await?;
-    friday.titles.name(agent.provider(), id).await
+    friday.titles.name(agent.models(), id).await
 }
 
 async fn run_turn(friday: &Friday, id: ConversationId, turn: ActiveTurn, relay: &Relay) -> Result<String> {
     let agent = friday.agent().await?;
+    // Right after starting, give the integrations a moment, but never wait for a slow one.
+    friday.integrations.ready(INTEGRATIONS_PATIENCE).await;
     let started = Event::TurnStarted {
         conversation: id.to_string(),
         text: turn.text.clone(),
@@ -266,6 +272,7 @@ impl TurnObserver for Relay {
                     approval: approval.id.to_string(),
                     tool: approval.tool.clone(),
                     input: approval.input.clone(),
+                    reason: Some(approval.reason.clone()),
                 },
                 Event::ConfirmRequested {
                     approval: convert::approval(&approval),

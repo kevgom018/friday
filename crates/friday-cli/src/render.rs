@@ -2,11 +2,30 @@
 
 use std::io::{IsTerminal, Write};
 
+use anyhow::Result;
 use friday_protocol::{ConversationSummary, TranscriptItem};
 
 pub fn prompt(text: &str) {
     print!("{text}");
     let _ = std::io::stdout().flush();
+}
+
+/// Asks for a line.
+pub fn visible(question: &str) -> Result<String> {
+    prompt(question);
+    let mut line = String::new();
+    std::io::stdin().read_line(&mut line)?;
+    Ok(line.trim().to_string())
+}
+
+/// Asks for something that mustn't appear on the screen, or reads a line that was piped in.
+pub fn secret(question: &str) -> Result<String> {
+    if std::io::stdin().is_terminal() {
+        return Ok(rpassword::prompt_password(question)?);
+    }
+    let mut line = String::new();
+    std::io::stdin().read_line(&mut line)?;
+    Ok(line)
 }
 
 /// Grey in a terminal, plain when piped to a file or another program.

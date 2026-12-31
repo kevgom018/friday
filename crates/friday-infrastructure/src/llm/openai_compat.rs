@@ -3,22 +3,28 @@
 
 use anyhow::{Context, Result, anyhow, bail};
 use async_trait::async_trait;
-use reqwest::Response;
-use reqwest::header::CONTENT_TYPE;
+use reqwest::header::{CONTENT_TYPE, RETRY_AFTER};
+use reqwest::{Response, StatusCode};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, SystemTime};
 
-use friday_application::ports::{ChatRequest, ChatResponse, KeySource, OnText, Provider, ToolSpec};
-use friday_domain::assistant::{StopReason, Usage};
+use friday_application::ports::{ChatRequest, ChatResponse, KeySource, OnText, Provider, SecretStore, ToolSpec};
+use friday_domain::assistant::{StopReason, TurnedDown, Usage};
 use friday_domain::messages::{ContentBlock, Message, Role, text_of};
 
-use crate::secrets;
+use crate::secrets::find_key;
 
 /// Type of the opaque block that carries a tool call's `extra_content` (Gemini puts its
 /// thought signature there) from one request to the next.
 pub(crate) const TOOL_CALL_EXTRA: &str = "openai_tool_call_extra";
+
+/// How long to wait before asking a busy server again, each time.
+const WAITS: [Duration; 3] = [Duration::from_secs(1), Duration::from_secs(2), Duration::from_secs(4)];
+/// A server that wants a longer pause than this has to be asked again by the user.
+const PATIENCE: Duration = Duration::from_secs(10);
 
 pub struct OpenAiCompatProvider {
     name: String,
@@ -41,17 +47,9 @@ impl OpenAiCompatProvider {
         model: &str,
         api_key_env: Option<&str>,
         reasoning_effort: Option<String>,
+        secrets: &dyn SecretStore,
     ) -> Result<Self> {
-        let from_environment = api_key_env
-            .and_then(|var| std::env::var(var).ok())
-            .filter(|key| !key.trim().is_empty());
-        let (api_key, key_source) = match from_environment {
-            Some(key) => (Some(key), KeySource::Environment),
-            None => match secrets::get_or_none(name) {
-                Some(key) => (Some(key), KeySource::Keychain),
-                None => (None, KeySource::None),
-            },
-        };
+        let (api_key, key_source) = find_key(name, api_key_env, secrets);
         Ok(Self {
             name: name.into(),
             model: model.into(),
@@ -60,9 +58,7 @@ impl OpenAiCompatProvider {
             key_source,
             reasoning_effort,
             cannot_stream: AtomicBool::new(false),
-            http: reqwest::Client::builder()
-                .timeout(std::time::Duration::from_secs(600))
-                .build()?,
+            http: reqwest::Client::builder().timeout(Duration::from_secs(600)).build()?,
         })
     }
 }
@@ -104,8 +100,9 @@ impl Provider for OpenAiCompatProvider {
                 parse_response(&response.text().await?)
             };
         }
-        if !matches!(response.status().as_u16(), 400 | 404 | 405 | 415 | 422 | 501) {
-            return Err(self.refused(response).await);
+        let status = response.status();
+        if !matches!(status.as_u16(), 400 | 404 | 405 | 415 | 422 | 501) {
+            return Err(self.refused(status, &response.text().await.unwrap_or_default()));
         }
         // Perhaps only the streaming was wrong. If something else was, this fails the same way.
         let reply = self.whole(&body).await?;
@@ -131,7 +128,27 @@ impl OpenAiCompatProvider {
         body
     }
 
+    /// Sends a request, and a few times more while the server is too busy to begin a reply. Once
+    /// one has begun it's never asked again, or the user would see the same words twice.
     async fn send(&self, body: &Value) -> Result<Response> {
+        let mut waits = WAITS.into_iter();
+        loop {
+            let response = self.send_once(body).await?;
+            let status = response.status();
+            if !is_busy(status) {
+                return Ok(response);
+            }
+            let asked_for = wait_in_header(&response);
+            let text = response.text().await.unwrap_or_default();
+            let Some(wait) = next_wait(waits.next(), asked_for.or_else(|| wait_in_body(&text))) else {
+                return Err(self.refused(status, &text));
+            };
+            tracing::info!("`{}` is busy ({status}); asking again in {wait:.1?}", self.name);
+            tokio::time::sleep(wait + jitter()).await;
+        }
+    }
+
+    async fn send_once(&self, body: &Value) -> Result<Response> {
         let mut request = self.http.post(&self.endpoint).json(body);
         if let Some(key) = &self.api_key {
             request = request.bearer_auth(key);
@@ -144,15 +161,14 @@ impl OpenAiCompatProvider {
 
     async fn whole(&self, body: &Value) -> Result<ChatResponse> {
         let response = self.send(body).await?;
-        if !response.status().is_success() {
-            return Err(self.refused(response).await);
+        let status = response.status();
+        if !status.is_success() {
+            return Err(self.refused(status, &response.text().await.unwrap_or_default()));
         }
         parse_response(&response.text().await?)
     }
 
-    async fn refused(&self, response: Response) -> anyhow::Error {
-        let status = response.status();
-        let text = response.text().await.unwrap_or_default();
+    fn refused(&self, status: StatusCode, text: &str) -> anyhow::Error {
         if self.api_key.is_none() && matches!(status.as_u16(), 400 | 401 | 403) {
             return anyhow!(
                 "{} returned {status} and no key is saved for `{}`: run `friday auth set {}`\n{text}",
@@ -161,8 +177,56 @@ impl OpenAiCompatProvider {
                 self.name
             );
         }
-        anyhow!("{} returned {status}: {text}", self.endpoint)
+        let message = format!("{} returned {status}: {text}", self.endpoint);
+        // About the request itself. The others, such as "too busy", are worth another try.
+        if matches!(status.as_u16(), 400 | 413 | 422) {
+            return TurnedDown(message).into();
+        }
+        anyhow!(message)
     }
+}
+
+/// Whether the same request may well work in a moment.
+fn is_busy(status: StatusCode) -> bool {
+    matches!(status.as_u16(), 408 | 429 | 500 | 502 | 503 | 504 | 529)
+}
+
+/// The next wait, or `None` to give up: no tries are left, or the server asks for more patience
+/// than anyone has, as when a free allowance is used up.
+fn next_wait(planned: Option<Duration>, asked_for: Option<Duration>) -> Option<Duration> {
+    let wait = planned?.max(asked_for.unwrap_or_default());
+    (wait <= PATIENCE).then_some(wait)
+}
+
+fn wait_in_header(response: &Response) -> Option<Duration> {
+    let seconds = response.headers().get(RETRY_AFTER)?.to_str().ok()?;
+    seconds.trim().parse().ok().map(Duration::from_secs)
+}
+
+/// Google puts it in the error's details, as `"retryDelay": "36s"`.
+fn wait_in_body(text: &str) -> Option<Duration> {
+    fn find(value: &Value) -> Option<&str> {
+        match value {
+            Value::Object(fields) => match fields.get("retryDelay") {
+                Some(delay) => delay.as_str(),
+                None => fields.values().find_map(find),
+            },
+            Value::Array(items) => items.iter().find_map(find),
+            _ => None,
+        }
+    }
+    let error: Value = serde_json::from_str(text).ok()?;
+    let seconds = find(&error)?.strip_suffix('s')?.parse().ok()?;
+    Duration::try_from_secs_f64(seconds).ok()
+}
+
+/// Up to a quarter of a second, so that programs that were refused together don't come back
+/// together. The clock is random enough for that.
+fn jitter() -> Duration {
+    let now = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .unwrap_or_default();
+    Duration::from_millis(u64::from(now.subsec_micros() % 250))
 }
 
 fn is_event_stream(response: &Response) -> bool {
@@ -630,6 +694,28 @@ mod tests {
         assert_eq!(call["id"], "function-call-1");
         assert_eq!(call["extra_content"], json!({"google": {"thought_signature": "c2ln"}}));
         assert_eq!(wire[2]["tool_calls"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_busy_server_is_asked_again_unless_the_wait_is_long() {
+        let seconds = Duration::from_secs;
+        assert_eq!(next_wait(Some(seconds(1)), None), Some(seconds(1)));
+        assert_eq!(next_wait(Some(seconds(1)), Some(seconds(5))), Some(seconds(5)));
+        assert_eq!(next_wait(Some(seconds(4)), Some(seconds(2))), Some(seconds(4)));
+        assert_eq!(next_wait(Some(seconds(1)), Some(seconds(36))), None);
+        assert_eq!(next_wait(None, None), None);
+        for (status, busy) in [(503, true), (429, true), (400, false), (401, false), (404, false)] {
+            assert_eq!(is_busy(StatusCode::from_u16(status).unwrap()), busy, "{status}");
+        }
+    }
+
+    #[test]
+    fn googles_wait_is_read_from_the_error() {
+        let error = r#"[{"error": {"code": 429, "details": [{"@type": "x"}, {"retryDelay": "36.5s"}]}}]"#;
+        assert_eq!(wait_in_body(error), Some(Duration::from_millis(36_500)));
+        for nothing in ["busy", "{}", r#"{"retryDelay": "soon"}"#, r#"{"retryDelay": "-1s"}"#] {
+            assert_eq!(wait_in_body(nothing), None, "{nothing}");
+        }
     }
 
     #[test]

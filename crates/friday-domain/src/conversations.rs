@@ -2,6 +2,9 @@
 //! added. A long conversation restarts what the model sees, but the transcript keeps
 //! everything (docs/decisions/0007-restart-context-instead-of-trimming.md).
 
+use std::collections::BTreeSet;
+use std::fmt;
+
 use anyhow::{Result, bail};
 use async_trait::async_trait;
 
@@ -10,6 +13,49 @@ use crate::shared::{ClientSource, Timestamp, typed_id};
 use crate::work::Edit;
 
 typed_id!(ConversationId);
+
+/// The services whose content is in a conversation, such as `gmail` or `moodle`. What comes
+/// from them is private, and may have been written by someone who wants to trick the model.
+/// So from then on, anything that could carry it elsewhere needs the user's yes
+/// (docs/decisions/0023-private-conversations.md).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PrivateSources(BTreeSet<String>);
+
+impl PrivateSources {
+    pub fn from(source: &str) -> Self {
+        Self(BTreeSet::from([source.to_string()]))
+    }
+
+    /// Reads what `Display` wrote.
+    pub fn parse(text: &str) -> Self {
+        Self(
+            text.split(", ")
+                .filter(|name| !name.is_empty())
+                .map(str::to_string)
+                .collect(),
+        )
+    }
+
+    pub fn add(&mut self, others: &Self) {
+        self.0.extend(others.0.iter().cloned());
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// These, without `source`: what would be news to it.
+    pub fn except(&self, source: &str) -> Self {
+        Self(self.0.iter().filter(|name| *name != source).cloned().collect())
+    }
+}
+
+impl fmt::Display for PrivateSources {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let names: Vec<_> = self.0.iter().map(String::as_str).collect();
+        f.write_str(&names.join(", "))
+    }
+}
 
 /// A message with its position and metadata.
 #[derive(Debug, Clone, PartialEq)]
@@ -44,6 +90,8 @@ pub struct ConversationState {
     pub message_count: u32,
     /// Messages before this one are no longer sent to the model.
     pub context_start: u32,
+    /// Whose content was ever in it. It only grows: a summary or an answer may still hold it.
+    pub private: PrivateSources,
 }
 
 impl std::ops::Deref for Conversation {
@@ -65,6 +113,7 @@ impl Conversation {
             archived: false,
             message_count: 0,
             context_start: 0,
+            private: PrivateSources::default(),
         })
     }
 
@@ -107,7 +156,7 @@ impl Conversation {
         self.state.archived = archived;
     }
 
-    /// Adds a finished turn. The first question serves as the title until there's a better one.
+    /// Adds a finished turn, or what a failed one got done. The first question serves as the title until there's a better one.
     pub fn record_turn(&mut self, messages: &[Message], provider: &str, now: Timestamp) {
         for message in messages {
             self.unsaved.push(StoredMessage {
@@ -122,6 +171,11 @@ impl Conversation {
             self.state.title = first_question(messages);
         }
         self.state.updated_at = now;
+    }
+
+    /// Remembers that content from these services is in it now.
+    pub fn mark_private(&mut self, sources: &PrivateSources) {
+        self.state.private.add(sources);
     }
 
     /// How many messages the model still sees.
@@ -158,6 +212,23 @@ fn said(messages: &[Message]) -> impl Iterator<Item = (Role, &str)> {
 fn first_question(messages: &[Message]) -> Option<String> {
     let (_, text) = said(messages).find(|(role, _)| *role == Role::User)?;
     Some(shorten(text, MAX_TITLE))
+}
+
+/// The question that Friday was still working on when its turn failed, if that's how these
+/// messages end. A finished turn ends with her words. One that ends with a tool's results has no
+/// answer, even if the model thought it was done.
+pub fn unfinished_question<'a>(
+    messages: impl IntoIterator<Item = &'a Message, IntoIter: DoubleEndedIterator>,
+) -> Option<String> {
+    let mut latest = messages.into_iter().rev();
+    if !latest.next()?.has_tool_results() {
+        return None;
+    }
+    let question = |message: &Message| {
+        let (role, text) = said(std::slice::from_ref(message)).next()?;
+        (role == Role::User).then(|| text.to_string())
+    };
+    latest.find_map(question)
 }
 
 /// How a conversation began: enough to see what it's about, however long it became.
@@ -311,6 +382,40 @@ mod tests {
             "{opening}"
         );
         assert_eq!(opening.lines().count(), 6);
+    }
+
+    #[test]
+    fn a_question_is_unfinished_while_only_tools_have_answered() {
+        let results = Message::user(vec![ContentBlock::ToolResult {
+            tool_use_id: "t1".into(),
+            content: "HI".into(),
+            is_error: false,
+        }]);
+        let mut messages = [turn("One?"), turn(" Two? ")].concat();
+        assert_eq!(unfinished_question(&messages), None);
+        messages.push(results.clone());
+        assert_eq!(unfinished_question(&messages).as_deref(), Some("Two?"));
+        // Carried on, and it failed again.
+        messages.push(Message::user(vec![text("<context>Local time: later</context>")]));
+        messages.push(results);
+        assert_eq!(unfinished_question(&messages).as_deref(), Some("Two?"));
+        messages.push(Message::assistant(vec![text("Done.")]));
+        assert_eq!(unfinished_question(&messages), None);
+        assert_eq!(unfinished_question(&[]), None);
+    }
+
+    #[test]
+    fn a_conversation_never_forgets_its_private_sources() {
+        let mut conversation = Conversation::start(ClientSource::new("cli"), now());
+        assert!(conversation.private.is_empty());
+        conversation.mark_private(&PrivateSources::from("moodle"));
+        conversation.mark_private(&PrivateSources::from("gmail"));
+        conversation.mark_private(&PrivateSources::default());
+        conversation.restart_context();
+        assert_eq!(conversation.private.to_string(), "gmail, moodle");
+        assert_eq!(PrivateSources::parse("gmail, moodle"), conversation.private);
+        assert_eq!(PrivateSources::parse(""), PrivateSources::default());
+        assert_eq!(conversation.private.except("moodle").to_string(), "gmail");
     }
 
     #[test]

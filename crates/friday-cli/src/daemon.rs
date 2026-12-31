@@ -2,8 +2,9 @@
 
 use anyhow::Result;
 use friday_infrastructure::launch::{self, Launch};
-use friday_protocol::{AssistantState, ClientMessage, DaemonMessage, Event, WorkItem};
+use friday_protocol::{AssistantState, ClientMessage, DaemonMessage, Event, KeySource, WorkItem};
 
+use crate::integrations;
 use crate::link::{Link, Place, expect_ok, unexpected};
 use crate::render::{dim, short};
 
@@ -20,6 +21,7 @@ pub async fn status(place: &Place) -> Result<()> {
             model,
             version,
             protocol,
+            search_key,
             ..
         } => {
             println!("fridayd {version} is running ({provider} / {model}, protocol {protocol})");
@@ -27,6 +29,9 @@ pub async fn status(place: &Place) -> Result<()> {
                 AssistantState::Ready => {}
                 AssistantState::Loading => println!("Loading the model provider…"),
                 AssistantState::NeedsSetup => println!("Friday can't answer yet: {}", problem.unwrap_or_default()),
+            }
+            if search_key == Some(KeySource::None) {
+                println!("Web search has no key: get a free one at app.tavily.com, then `friday auth set tavily`.");
             }
             Ok(())
         }
@@ -83,9 +88,14 @@ fn describe(event: &Event) -> Option<String> {
         Event::ConfirmRequested { approval } => said(
             &approval.conversation,
             format!(
-                "may I run `{}` with {}? friday approve {id} (or decline {id})",
+                "may I run `{}` with {}? {}friday approve {id} (or decline {id})",
                 approval.tool,
                 approval.input,
+                approval
+                    .reason
+                    .as_ref()
+                    .map(|why| format!("{why} "))
+                    .unwrap_or_default(),
                 id = short(&approval.id)
             ),
         ),
@@ -126,8 +136,10 @@ fn describe(event: &Event) -> Option<String> {
             said(id, format!("{item} saved: {title} ({})", status.replace('_', " ")))
         }
         Event::ConversationDeleted { conversation } => said(conversation, "deleted".into()),
+        Event::WorkImported => "Tasks from your accounts changed.".into(),
         Event::ScheduleUpdated => "The schedule changed.".into(),
         Event::SettingsUpdated => "The settings changed.".into(),
+        Event::IntegrationUpdated { integration } => integrations::line(integration),
         Event::StatusUpdated { state } => match state {
             AssistantState::Loading => "Loading the model provider…".into(),
             AssistantState::Ready => "Friday is ready.".into(),

@@ -26,11 +26,18 @@ of truth.
 | `serde`, `serde_json` | 1 | All JSON: messages, tools, IPC, stored content | The standard. |
 | `toml`, `toml_edit` | 0.8, 0.22 | Reading and editing `friday.toml` | `toml_edit` keeps the user's comments and layout. |
 | `tokio-util` | 0.7 | Stopping a turn (`CancellationToken`) | From the Tokio project. |
+| `url` | 2 | Web addresses | The standard parser, so what is checked is what is opened. |
+| `ipnet` | 2 | Ranges of IP addresses | Says which addresses are inside a network ([ADR 0022](decisions/0022-web-access-built-in.md)). |
+| `dom_smoothie` | 0.20 | Finding the text of a web page | Mozilla's Readability in Rust: leaves out menus and ads, and gives Markdown. |
+| `rmcp` | 3.17 (`client`, `server`, `transport-child-process`) | Talking to integrations (MCP servers), and being one for the user's accounts | The official Rust SDK of the Model Context Protocol ([ADR 0009](decisions/0009-integrations-as-mcp-servers.md)). Speaks the current version and the one before. |
 | `rusqlite` | 0.44 (`bundled`) | The database | Thin, synchronous SQLite bindings; `bundled` compiles SQLite into the binary, so there's no system dependency or version skew ([ADR 0008](decisions/0008-sqlite-local-storage.md)). |
 | `keyring` | 3.6 | OS keychain (macOS Keychain, Linux Secret Service, Windows Credential Manager) | One API for all three platforms ([ADR 0005](decisions/0005-secrets-in-os-keychain.md)). On Linux it needs `libdbus-1-dev` to build. |
 | `directories` | 5 | Per-OS config, data and runtime folders | Follows each platform's conventions (XDG on Linux). |
 | `clap` | 4 (derive) | Command-line parsing for both binaries | |
 | `chrono` | 0.4 | Dates, times and time zones | |
+| `md-5` | 0.11 | Checking that Moodle's sign-in link belongs to this sign-in | It's how Moodle signs it; used for nothing else. |
+| `rrule` | 0.14 | The dates of repeating events in a published calendar | Knows all of the standard's rules, and stops at those that never end ([ADR 0028](decisions/0028-outlook-two-ways.md)). |
+| `oauth2` | 5.1 | Signing in to Google and Microsoft | The usual crate for it: PKCE, `state` and token requests done right. Uses the `reqwest` we have. |
 | `uuid` | 1 (v4) | Record ids | Random ids keep short prefixes unique ([data-model.md](data-model.md)). |
 | `async-trait` | 0.1 | `async fn` in `dyn`-compatible traits (`Provider`, `Tool`, repositories) | Native async traits aren't object-safe yet. |
 | `anyhow` | 1 | Error handling with context | An application, not a library: one error type with a readable chain is enough. |
@@ -65,15 +72,16 @@ In `apps/desktop/package.json`, exact versions in `package-lock.json`
 | **Claude API** | Model provider | `claude-opus-5-5` at `medium` effort, with server-side refusal fallbacks. Billed to the Claude Console organization. |
 | **Ollama** | Local model provider | Runs models such as `qwen3:8b` on the user's machine; free and private. |
 | **vLLM** | Self-hosted model provider | For a GPU box on the network. |
+| **Tavily** | Web search | `https://api.tavily.com`; 1,000 basic searches a month free, without a card. It sees what is searched for ([ADR 0020](decisions/0020-separate-search-service.md)). |
+| **Moodle web services** | Courses, assignments, grades | The mobile app's service on `https://online.upr.edu`; read-only functions ([ADR 0025](decisions/0025-moodle-sign-in.md)). |
+| **Google Calendar and Gmail APIs** | Events and mail | Read-only permissions, through the user's own client; free ([ADR 0026](decisions/0026-google-sign-in.md)). |
+| **Microsoft Graph**, or a calendar published by Outlook | Events and mail, or only events | Read-only permissions, through the user's own client; the link needs none ([ADR 0028](decisions/0028-outlook-two-ways.md)). |
 | launchd / systemd | Runs `fridayd` at login | `packaging/`, installed by `scripts/install.sh`. |
 
 ## Planned
 
 | Phase | Technology | Purpose |
 | --- | --- | --- |
-| 4 | **MCP** (Model Context Protocol), Rust SDK `rmcp` | Integrations as separate servers ([ADR 0009](decisions/0009-integrations-as-mcp-servers.md)). |
-| 4 | A web search service with its own key (which one is chosen in Phase 4) | Web search with any model ([ADR 0020](decisions/0020-separate-search-service.md)). |
-| 4 | Google APIs (Gmail, Calendar), Microsoft Graph, Moodle web services | Integrations. |
 | 6 | **whisper.cpp** (via `whisper-rs`), **Piper**, a local wake-word model (openWakeWord or similar, via ONNX Runtime), `cpal` for audio | Local voice ([ADR 0012](decisions/0012-local-speech.md)). |
 | 7 | **sqlite-vec** | Long-term memory (vector search inside SQLite). |
 | 9 | QUIC or gRPC | Daemons on several machines. |

@@ -70,8 +70,8 @@ export function titleOf(summary: { title: string | null }, asked?: string): stri
   return summary.title ?? (asked || "(empty)");
 }
 
-/** `save_task` → "Save task". */
+/** `save_task` → "Save task", and an integration's `weather__get_forecast` → "Weather: get forecast". */
 export function words(name: string): string {
-  const spaced = name.replaceAll("_", " ");
+  const spaced = name.replace("__", ": ").replaceAll("_", " ");
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);
 }

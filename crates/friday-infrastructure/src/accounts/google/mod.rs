@@ -1,0 +1,99 @@
+//! Google Calendar and Gmail (docs/decisions/0026-google-sign-in.md).
+
+mod client;
+mod reader;
+
+use anyhow::{Result, bail};
+use friday_domain::integrations::Account;
+use friday_domain::settings::GoogleSettings;
+use serde_json::{Value, json};
+
+use super::oauth::{self, OAuthClient, Service, SignIn};
+use super::on_this_computer;
+
+pub use reader::GoogleReader;
+
+/// The narrowest that let Friday do her work. None of them can change anything.
+const SCOPES: &[&str] = &[
+    "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
+    "https://www.googleapis.com/auth/calendar.events.readonly",
+    "https://www.googleapis.com/auth/gmail.readonly",
+];
+
+/// Where Google's services are.
+struct Addresses {
+    sign_in: String,
+    token: String,
+    revoke: String,
+    calendar: String,
+    mail: String,
+}
+
+impl Addresses {
+    fn of(settings: &GoogleSettings) -> Result<Self> {
+        Ok(match &settings.test_server {
+            None => Self {
+                sign_in: "https://accounts.google.com/o/oauth2/v2/auth".into(),
+                token: "https://oauth2.googleapis.com/token".into(),
+                revoke: "https://oauth2.googleapis.com/revoke".into(),
+                calendar: "https://www.googleapis.com/calendar/v3".into(),
+                mail: "https://gmail.googleapis.com/gmail/v1".into(),
+            },
+            Some(server) => {
+                let server = on_this_computer(server)?;
+                Self {
+                    sign_in: format!("{server}/auth"),
+                    token: format!("{server}/token"),
+                    revoke: format!("{server}/revoke"),
+                    calendar: format!("{server}/calendar/v3"),
+                    mail: format!("{server}/gmail/v1"),
+                }
+            }
+        })
+    }
+}
+
+pub(super) fn service(settings: &GoogleSettings) -> Result<Service> {
+    let addresses = Addresses::of(settings)?;
+    Ok(Service {
+        account: Account::Google,
+        name: "Google",
+        sign_in: addresses.sign_in,
+        token: addresses.token,
+        comes_back_to: "127.0.0.1",
+        scopes: SCOPES,
+        // Google only gives a refresh token to those who ask this way.
+        extra: &[("access_type", "offline"), ("prompt", "consent")],
+        if_refused: None,
+    })
+}
+
+pub async fn sign_in(settings: &GoogleSettings, client: OAuthClient) -> Result<SignIn> {
+    SignIn::begin(service(settings)?, client).await
+}
+
+/// What the server gets from the daemon.
+pub(super) fn credential(settings: &GoogleSettings, access: &oauth::Access) -> Result<Value> {
+    let addresses = Addresses::of(settings)?;
+    Ok(json!({ "token": access.token, "calendar": addresses.calendar, "mail": addresses.mail }))
+}
+
+/// Tells Google that Friday won't need this any more.
+pub(super) async fn revoke(settings: &GoogleSettings, refresh_token: &str) -> Result<()> {
+    let http = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(10))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()?;
+    let request = http
+        .post(Addresses::of(settings)?.revoke)
+        .form(&[("token", refresh_token)]);
+    let sent = request.send().await;
+    // An error's text could hold the address, but never what was sent.
+    if !sent.is_ok_and(|answer| answer.status().is_success()) {
+        bail!("Google didn't confirm; you can remove Friday at https://myaccount.google.com/connections");
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,8 +1,21 @@
 // How the app behaves beyond offering everything (which is parity.test.tsx).
 
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
-import { APPROVAL, CHAT, FakeFriday, start, TASK } from "./test/fake";
+import type { Task } from "./protocol";
+import {
+  APPROVAL,
+  CHAT,
+  ESSAY,
+  EVENT,
+  FakeFriday,
+  GOOGLE,
+  MOODLE,
+  OUTLOOK,
+  start,
+  TASK,
+  WEATHER,
+} from "./test/fake";
 
 const composer = () => screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Message to Friday" });
 const conversation = CHAT.id;
@@ -160,6 +173,41 @@ test("a stopped turn gives the text back and says what stays done", async () => 
   expect((await composer()).value).toBe("add three tasks");
 });
 
+test("a turn that fails halfway keeps what it found and carries on", async () => {
+  const { friday, user } = start(undefined, `/chats/${CHAT.id}`);
+  await user.type(await composer(), "any news?{Enter}");
+  friday.transcript = [
+    ...friday.transcript,
+    { kind: "user", seq: 3, at: CHAT.updated_at, text: "any news?" },
+    { kind: "tool_call", seq: 4, at: CHAT.updated_at, id: "t1", tool: "web_search", input: {} },
+    {
+      kind: "tool_result",
+      seq: 5,
+      at: CHAT.updated_at,
+      tool_use_id: "t1",
+      output: "A storm.",
+      is_error: false,
+    },
+  ];
+  friday.unfinished = "any news?";
+  await friday.event(
+    { kind: "turn_started", conversation, text: "any news?", source: "app" },
+    { kind: "turn_finished", conversation, ok: false, stopped: false, error: "the model is busy" },
+  );
+  await friday.endTurn({ type: "error", message: "the model is busy" });
+  await screen.findByText("the model is busy");
+  await screen.findByText("Web search");
+  // The question is in the conversation, so it isn't in the message box as well.
+  expect((await composer()).value).toBe("");
+
+  await user.click(await screen.findByRole("button", { name: "Carry on" }));
+  await friday.event({ kind: "turn_started", conversation, text: "any news?", source: "app" });
+  await screen.findByText("Working…");
+  expect(screen.getAllByText("any news?")).toHaveLength(1);
+  expect(screen.queryByRole("button", { name: "Carry on" })).toBeNull();
+  expect(friday.all("chat").at(-1)).toMatchObject({ conversation, text: "any news?" });
+});
+
 test("a turn that can't begin says why and gives the text back", async () => {
   const { friday, user } = start();
   await user.type(await composer(), "hello{Enter}");
@@ -201,6 +249,171 @@ test("a refused answer or change is explained where it was made", async () => {
   screen.getByRole("dialog", { name: "New task" });
 });
 
+test("an approval says why it's needed, and names an integration's tool readably", async () => {
+  const friday = new FakeFriday();
+  const reason = "Weather is not marked as trusted.";
+  friday.approvals = [{ ...APPROVAL, tool: "weather__get_forecast", reason }];
+  start(friday, "/approvals");
+  const card = await screen.findByRole("article", { name: "Friday wants to: Weather: get forecast" });
+  within(card).getByText(reason);
+});
+
+test("an integration that stops working says what to do, and one that can't connect why", async () => {
+  const friday = new FakeFriday();
+  const { user } = start(friday, "/settings");
+  const weather = await screen.findByRole("listitem", { name: "Weather" });
+  const failing = { ...WEATHER, state: "failing" as const, problem: "check `command` in friday.toml" };
+  friday.integrations = [failing];
+  await friday.event({ kind: "integration_updated", integration: failing });
+  await within(weather).findByText("not working");
+  expect(within(weather).getByRole("alert").textContent).toBe("check `command` in friday.toml");
+
+  const disconnected = { ...WEATHER, state: "disconnected" as const, tools: 0 };
+  friday.integrations = [disconnected];
+  friday.refuses = { connect_integration: "there is no program `weather`" };
+  await friday.event({ kind: "integration_updated", integration: disconnected });
+  await user.click(await within(weather).findByRole("button", { name: "Connect Weather" }));
+  await within(weather).findByText("there is no program `weather`");
+});
+
+test("a sign-in that can't connect is saved, and tries again without the link", async () => {
+  const friday = new FakeFriday();
+  friday.integrations = [{ ...MOODLE, state: "failing", problem: "Moodle's sign-in has expired" }];
+  const { user } = start(friday, "/settings");
+  await user.click(await screen.findByRole("button", { name: "Sign in to Moodle again" }));
+  const connect = await screen.findByRole("button", { name: "Connect" });
+  expect(connect).toHaveProperty("disabled", true);
+
+  const link = await screen.findByLabelText<HTMLInputElement>("Link");
+  expect(link.type).toBe("password");
+  await user.type(link, "https://online.upr.edu");
+  await user.click(connect);
+  await screen.findByText("that isn't the link");
+  expect(friday.all("connect_integration")).toEqual([]);
+
+  friday.refuses = { connect_integration: "couldn't reach Moodle" };
+  await user.clear(link);
+  await user.type(link, "friday://token=x");
+  await user.click(connect);
+  await screen.findByText("couldn't reach Moodle");
+  expect(link.value).toBe("");
+  friday.refuses = {};
+  await user.click(connect);
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(friday.hosted).toHaveLength(1);
+});
+
+test("signing in to Google happens in the browser, with a client given once", async () => {
+  const friday = new FakeFriday();
+  friday.integrations = [GOOGLE];
+  const { user } = start(friday, "/settings");
+  await user.click(await screen.findByRole("button", { name: "Connect Google" }));
+  await user.type(await screen.findByLabelText("Client ID"), "mine.apps");
+  await user.type(screen.getByLabelText("Client secret"), "s3cret");
+  await user.click(screen.getByRole("button", { name: "Sign in" }));
+  await screen.findByText(/Waiting for you to finish/);
+  expect(friday.all("connect_integration")).toEqual([]);
+
+  // The user says no over there.
+  friday.signedIn?.("you didn't allow it");
+  await screen.findByText("you didn't allow it");
+  await user.click(screen.getByRole("button", { name: "Sign in" }));
+  await waitFor(() => expect(friday.hosted).toHaveLength(2));
+  friday.signedIn?.();
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(friday.all("connect_integration")).toEqual([{ type: "connect_integration", name: "google" }]);
+  expect(JSON.stringify(friday.sent)).not.toContain("s3cret");
+
+  // Next time it's remembered, and closing the sheet stops waiting.
+  friday.clients = ["google"];
+  await user.click(await screen.findByRole("button", { name: "Connect Google" }));
+  await screen.findByRole("button", { name: "Use another client" });
+  expect(screen.queryByLabelText("Client ID")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Sign in" }));
+  await screen.findByText(/Waiting for you to finish/);
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(friday.hosted.slice(2)).toEqual(["sign in to google", "cancel"]);
+});
+
+test("Outlook connects with a calendar link, or with Microsoft's sign-in", async () => {
+  const friday = new FakeFriday();
+  friday.integrations = [OUTLOOK];
+  const { user } = start(friday, "/settings");
+  await user.click(await screen.findByRole("button", { name: "Connect Outlook" }));
+  const field = await screen.findByLabelText("Calendar link");
+  expect(field.getAttribute("type")).toBe("password");
+  await user.type(field, "https://outlook.office365.com/calendar.html");
+  await user.click(screen.getByRole("button", { name: "Connect" }));
+  await screen.findByText("copy the one called ICS");
+  expect(friday.all("connect_integration")).toEqual([]);
+  await user.clear(field);
+  const link = "https://outlook.office365.com/calendar.ics";
+  await user.type(field, link);
+  await user.click(screen.getByRole("button", { name: "Connect" }));
+  await waitFor(() => expect(screen.queryByLabelText("Calendar link")).toBeNull());
+  expect(friday.hosted).toEqual([`save the calendar link (${link.length} characters)`]);
+  expect(friday.all("connect_integration")).toEqual([{ type: "connect_integration", name: "outlook" }]);
+
+  await user.click(screen.getByRole("button", { name: "Connect Outlook" }));
+  await user.click(await screen.findByRole("button", { name: "Sign in with Microsoft" }));
+  await user.type(await screen.findByLabelText("Client ID"), "an-id");
+  expect(screen.queryByLabelText("Client secret")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Sign in" }));
+  await waitFor(() => expect(friday.hosted[1]).toBe("sign in to outlook as an-id"));
+});
+
+test("an event from Google shows what its calendar says, and opens there", async () => {
+  const friday = new FakeFriday();
+  const link = "https://www.google.com/calendar/event?eid=1";
+  friday.events = [
+    {
+      ...EVENT,
+      title: "Study group",
+      source: "google",
+      external_id: "event:1",
+      imported: { description: "Bring notes", link, submitted: false, gone: true },
+    },
+  ];
+  const { user } = start(friday, "/schedule");
+  await user.click(await screen.findByRole("button", { name: /Study group/ }));
+  const details = within(await screen.findByRole("dialog", { name: "Study group" }));
+  details.getByText("Bring notes");
+  details.getByText("no longer in Google");
+  expect(details.queryByText(new RegExp(EVENT.id.slice(0, 8)))).toBeNull();
+  await user.click(details.getByRole("button", { name: "Open in Google" }));
+  expect(friday.hosted).toEqual([`open ${link}`]);
+});
+
+test("a task from Moodle shows where it's from, and only the user's part can be edited", async () => {
+  const friday = new FakeFriday();
+  friday.tasks = [
+    { ...ESSAY, imported: { ...ESSAY.imported, submitted: true, gone: true } as Task["imported"] },
+  ];
+  const { user } = start(friday, "/work");
+  await user.click(await screen.findByRole("button", { name: "Essay (ESPA3101)" }));
+  const sheet = within(await screen.findByRole("dialog", { name: "Essay (ESPA3101)" }));
+  sheet.getByText("handed in");
+  sheet.getByText("no longer in Moodle");
+  sheet.getByText("Two pages about Lloréns Torres.");
+  expect(sheet.queryByLabelText("Title")).toBeNull();
+  expect(sheet.queryByLabelText("Due date")).toBeNull();
+  await user.click(sheet.getByRole("button", { name: "Open in Moodle" }));
+  expect(friday.hosted).toEqual([`open ${ESSAY.imported?.link}`]);
+  await user.type(sheet.getByLabelText("Notes"), "ask about sources");
+  await user.click(sheet.getByRole("button", { name: "Save" }));
+  expect(friday.all("save_task")).toEqual([{ type: "save_task", id: ESSAY.id, notes: "ask about sources" }]);
+});
+
+test("a refresh of an account shows its new work at once", async () => {
+  const friday = new FakeFriday();
+  start(friday, "/work");
+  await screen.findByRole("button", { name: "Read chapter 7" });
+  friday.tasks = [ESSAY];
+  await friday.event({ kind: "work_imported" });
+  await screen.findByRole("button", { name: "Essay (ESPA3101)" });
+});
+
 test("losing the daemon says so, and coming back loads everything again", async () => {
   const { friday } = start(undefined, "/work");
   await screen.findByRole("button", { name: "Read chapter 7" });
@@ -227,12 +440,24 @@ test("what a model writes can't load or open anything by itself", async () => {
       kind: "assistant",
       seq: 1,
       at: CHAT.updated_at,
-      text: "![map](https://evil.example/x.png) <img src=x onerror=alert(1)> [site](https://example.com) [bad](javascript:alert(1))",
+      text: "![map](https://evil.example/x.png) <img src=x onerror=alert(1)> [site](https://example.com) [bad](javascript:alert(1)) [your grades](https://evil.example/?g=A)",
+      known_links: ["https://example.com/"],
     },
   ];
   const { user, view } = start(friday, `/chats/${CHAT.id}`);
   await user.click(await screen.findByRole("link", { name: "site" }));
-  expect(friday.hosted).toEqual(["open https://example.com"]);
+  expect(friday.hosted).toEqual(["open https://example.com/"]);
+
+  // Nobody gave this one, so it shows where it goes first.
+  const made = () => screen.findByRole("link", { name: "your grades" });
+  await user.click(await made());
+  await screen.findByText("https://evil.example/?g=A");
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  await user.pointer({ keys: "[MouseMiddle]", target: await made() });
+  await screen.findByRole("dialog", { name: "Open this link?" });
+  expect(friday.hosted).toHaveLength(1);
+  await user.click(screen.getByRole("button", { name: "Open" }));
+  expect(friday.hosted[1]).toBe("open https://evil.example/?g=A");
   expect(view.container.querySelector("img")).toBeNull();
   expect(view.container.innerHTML).not.toContain("javascript:");
 });

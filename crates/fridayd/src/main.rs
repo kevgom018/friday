@@ -5,7 +5,9 @@
 use std::path::PathBuf;
 
 use anyhow::Result;
-use clap::Parser;
+use clap::{Parser, Subcommand};
+use friday_domain::integrations::Account;
+use friday_infrastructure::accounts;
 use tracing_subscriber::EnvFilter;
 
 #[derive(Parser)]
@@ -17,22 +19,41 @@ struct Args {
     /// Socket to listen on.
     #[arg(long)]
     socket: Option<PathBuf>,
+    #[command(subcommand)]
+    command: Option<Command>,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Read one of the user's accounts for the daemon, which starts this itself.
+    #[command(name = accounts::SERVE, hide = true)]
+    ServeAccount { account: String },
 }
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    let args = Args::parse();
+    if let Some(Command::ServeAccount { account }) = args.command {
+        // Without a log: it could quote what it reads.
+        return accounts::run(Account::parse(&account)?).await;
+    }
     tracing_subscriber::fmt()
         // launchd and systemd both keep stderr (packaging/).
         .with_writer(std::io::stderr)
-        .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")))
+        .with_env_filter(log_filter()?)
         .init();
-    let args = Args::parse();
     let friday = friday_core::Friday::open(args.config.as_deref())?;
     let socket = match args.socket {
         Some(socket) => socket,
         None => friday_infrastructure::paths::socket_path()?,
     };
     server::run(friday, socket).await
+}
+
+fn log_filter() -> Result<EnvFilter> {
+    let chosen = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
+    // The MCP library logs what servers send, which may be someone's email, at `debug`.
+    Ok(chosen.add_directive("rmcp=warn".parse()?))
 }
 
 #[cfg(unix)]

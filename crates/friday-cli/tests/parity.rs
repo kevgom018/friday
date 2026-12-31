@@ -22,6 +22,7 @@ const NOT_RUN: &[Capability] = &[
     Capability::RemoveKey,
     Capability::InitConfig,
     Capability::StartDaemon,
+    Capability::SignIn,
 ];
 
 type Seen = Arc<Mutex<BTreeSet<String>>>;
@@ -44,7 +45,8 @@ async fn pretend_daemon(listener: UnixListener, seen: Seen) {
                     "status" if !greeted => json!({"type": "status", "state": "ready", "provider": "x",
                         "model": "x", "version": "x", "protocol": PROTOCOL_VERSION}),
                     "list_conversations" => json!({"type": "conversations", "items": [summary]}),
-                    "get_conversation" => json!({"type": "conversation", "summary": summary, "transcript": []}),
+                    "get_conversation" => json!({"type": "conversation", "summary": summary, "transcript": [],
+                        "unfinished": "hello?"}),
                     _ => json!({"type": "error", "message": "only pretending"}),
                 };
                 if greeted {

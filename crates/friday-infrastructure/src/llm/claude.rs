@@ -13,13 +13,12 @@ use async_trait::async_trait;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
-use friday_application::ports::{ChatRequest, ChatResponse, KeySource, OnText, Provider};
-use friday_domain::assistant::{StopReason, Usage};
+use friday_application::ports::{ChatRequest, ChatResponse, KeySource, OnText, Provider, SecretStore};
+use friday_domain::assistant::{StopReason, TurnedDown, Usage};
 use friday_domain::messages::{ContentBlock, Message};
 
 use super::ToolWire;
 use super::openai_compat::TOOL_CALL_EXTRA;
-use crate::secrets;
 
 const FALLBACK_BETA: &str = "server-side-fallback-2026-07-01";
 
@@ -36,8 +35,14 @@ impl ClaudeProvider {
     /// Credentials, first match wins: a key saved with `friday auth set <name>`, then
     /// whatever the SDK finds itself (`ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`,
     /// or an `ant auth login` sign-in).
-    pub fn new(name: &str, model: &str, effort: Option<String>, fallbacks: bool) -> Result<Self> {
-        let (client, key_source) = match secrets::get_or_none(name) {
+    pub fn new(
+        name: &str,
+        model: &str,
+        effort: Option<String>,
+        fallbacks: bool,
+        secrets: &dyn SecretStore,
+    ) -> Result<Self> {
+        let (client, key_source) = match secrets.get_or_none(name) {
             Some(key) => (
                 Client::new(key).context("could not set up the Claude client")?,
                 KeySource::Keychain,
@@ -127,7 +132,6 @@ impl Provider for ClaudeProvider {
 
     async fn chat_streaming(&self, request: ChatRequest<'_>, on_text: OnText<'_>) -> Result<ChatResponse> {
         let params = self.params(request)?;
-        let failed = "the Claude API request failed";
         let mut stream = self
             .client
             .beta()
@@ -135,13 +139,13 @@ impl Provider for ClaudeProvider {
             .create_stream(&params)
             .accumulate()
             .await
-            .context(failed)?;
-        while let Some(event) = stream.try_next().await.context(failed)? {
+            .map_err(failed)?;
+        while let Some(event) = stream.try_next().await.map_err(failed)? {
             if let Some(text) = event.text_delta() {
                 on_text(text);
             }
         }
-        let reply = stream.final_message().await.context(failed)?;
+        let reply = stream.final_message().await.map_err(failed)?;
 
         let content: Vec<ContentBlock> =
             serde_json::from_value(serde_json::to_value(&reply.content)?).context("could not read Claude's reply")?;
@@ -158,6 +162,17 @@ impl Provider for ClaudeProvider {
                 output_tokens: reply.usage.output_tokens as u64,
             },
         })
+    }
+}
+
+fn failed(err: impl Into<::anthropic::Error>) -> anyhow::Error {
+    let err = err.into();
+    let status = err.status().map(|status| status.as_u16());
+    let err = anyhow::Error::from(err).context("the Claude API request failed");
+    match status {
+        // About the request itself. The others, such as "overloaded", are worth another try.
+        Some(400 | 413 | 422) => TurnedDown(format!("{err:#}")).into(),
+        _ => err,
     }
 }
 

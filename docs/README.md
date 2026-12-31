@@ -105,6 +105,20 @@ The words Friday's code, docs and interfaces use, each with one meaning
 | **Event** | Something at a fixed time in the user's schedule. In code, `CalendarEvent`. |
 | **Routine** | A weekly commitment the planner must respect: sleep, classes, gym. |
 
+**Integrations**
+
+| Term | Meaning |
+| --- | --- |
+| **Integration** | An outside service that Friday can read, through a program of its own (an MCP server). Nothing starts until the user connects it. |
+| **Account** | An integration that Friday comes with a server for: Moodle, Google, Outlook. The user signs in to it. |
+| **Connect**, **disconnect** | Let Friday use an integration, and stop letting her. Disconnecting an account forgets its sign-in. |
+| **Refresh** | Ask an integration again, now. |
+| **Import** | Copying an account's tasks and events to Friday's records. Repeating it changes only what's different. |
+| **Imported** | Said of a task or event that comes from an account, its **source**. The source owns what it is and when; the user owns the rest. |
+| **Gone** | An imported item that its source no longer has. It's kept. |
+| **Mailbox** | The mail of an account. It's read when asked, not imported. |
+| **Private content** | What comes from an account or another integration. Once it's in a conversation, searches ask first. |
+
 **The system**
 
 | Term | Meaning |

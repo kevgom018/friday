@@ -17,9 +17,17 @@ use crate::Friday;
 enum State {
     #[default]
     NotLoaded,
-    Ready(Arc<Agent>),
+    Ready(Loaded),
     /// Why it can't run, for the user.
     Unavailable(String),
+}
+
+/// The assistant, and what loading it found out.
+#[derive(Clone)]
+pub struct Loaded {
+    pub agent: Arc<Agent>,
+    /// Where the key for searching the web was found.
+    pub search_key: KeySource,
 }
 
 #[derive(Default)]
@@ -43,6 +51,7 @@ pub struct Status {
     pub provider: String,
     pub model: String,
     pub key: Option<KeySource>,
+    pub search_key: Option<KeySource>,
 }
 
 impl Assistant {
@@ -62,7 +71,7 @@ impl Assistant {
 
     pub fn ready(&self) -> Option<Arc<Agent>> {
         match &self.read().state {
-            State::Ready(agent) => Some(agent.clone()),
+            State::Ready(loaded) => Some(loaded.agent.clone()),
             State::NotLoaded | State::Unavailable(_) => None,
         }
     }
@@ -73,13 +82,13 @@ impl Assistant {
 
     /// Keeps a load's result, unless the settings changed since `generation`. Returns
     /// whether it did.
-    pub fn set(&self, generation: u64, loaded: &Result<Arc<Agent>>) -> bool {
+    pub fn set(&self, generation: u64, loaded: &Result<Loaded>) -> bool {
         let mut current = self.write();
         if current.generation != generation {
             return false;
         }
         current.state = match loaded {
-            Ok(agent) => State::Ready(agent.clone()),
+            Ok(loaded) => State::Ready(loaded.clone()),
             Err(err) => State::Unavailable(format!("{err:#}")),
         };
         true
@@ -95,10 +104,10 @@ impl Assistant {
 impl Friday {
     /// Answers at once, whatever the assistant is doing.
     pub(crate) async fn status(&self) -> Status {
-        let (state, problem, agent) = match self.assistant.read().state.clone() {
+        let (state, problem, loaded) = match self.assistant.read().state.clone() {
             State::NotLoaded => (AssistantState::Loading, None, None),
             State::Unavailable(problem) => (AssistantState::NeedsSetup, Some(problem), None),
-            State::Ready(agent) => (AssistantState::Ready, None, Some(agent)),
+            State::Ready(loaded) => (AssistantState::Ready, None, Some(loaded)),
         };
         let mut status = Status {
             state,
@@ -106,10 +115,11 @@ impl Friday {
             provider: String::new(),
             model: String::new(),
             key: None,
+            search_key: loaded.as_ref().map(|loaded| loaded.search_key),
         };
         let settings = self.settings.load().await;
-        if let Some(agent) = &agent {
-            let provider = agent.provider();
+        if let Some(loaded) = &loaded {
+            let provider = &loaded.agent.models().usual;
             status.provider = provider.name().into();
             status.model = provider.model().into();
             status.key = Some(provider.key_source());

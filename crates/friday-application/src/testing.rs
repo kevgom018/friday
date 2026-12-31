@@ -5,23 +5,27 @@ use std::sync::{Arc, Mutex};
 
 use anyhow::{Result, bail};
 use async_trait::async_trait;
-use friday_domain::ClientSource;
+use friday_domain::approvals::Permission;
 use friday_domain::assistant::{StopReason, Usage};
 use friday_domain::audit::{AuditEntry, AuditLog, AuditQuery, ToolRecord};
 use friday_domain::conversations::{
-    Conversation, ConversationId, ConversationQuery, ConversationRepository, StoredMessage,
+    Conversation, ConversationId, ConversationQuery, ConversationRepository, PrivateSources, StoredMessage,
 };
 use friday_domain::events::DomainEvent;
 use friday_domain::messages::{ContentBlock, Message};
+use friday_domain::schedule::{CalendarEvent, EventId, EventRepository, TimeSpan};
 use friday_domain::settings::AssistantSettings;
-use friday_domain::work::Edit;
+use friday_domain::work::{Edit, Reconcile};
+use friday_domain::{ClientSource, Timestamp};
 use serde_json::{Value, json};
 use tokio::sync::Notify;
 
 use crate::agent::{Agent, AgentEvent, TurnObserver};
 use crate::approvals::ApprovalService;
+use crate::integrations::Toolbox;
 use crate::ports::{
-    ChatRequest, ChatResponse, Clock, EventPublisher, Provider, SystemClock, Tool, ToolRegistry, ToolSpec,
+    ChatRequest, ChatResponse, Clock, EventPublisher, Models, Provider, SystemClock, Tool, ToolContext, ToolOutput,
+    ToolRegistry, ToolSpec,
 };
 use crate::titles::TitleService;
 use crate::turns::{ActiveTurn, TurnService};
@@ -79,7 +83,32 @@ impl AuditLog for MemoryAudit {
     }
 }
 
-struct NoEvents;
+/// A calendar that nothing is ever written in.
+pub struct NoCalendar;
+
+#[async_trait]
+impl EventRepository for NoCalendar {
+    async fn add(&self, _event: &CalendarEvent, _now: Timestamp) -> Result<()> {
+        Ok(())
+    }
+    async fn find(&self, _id: EventId) -> Result<Option<CalendarEvent>> {
+        Ok(None)
+    }
+    async fn ids_starting_with(&self, _prefix: &str) -> Result<Vec<EventId>> {
+        Ok(Vec::new())
+    }
+    async fn list(&self, _window: TimeSpan, _include_cancelled: bool) -> Result<Vec<CalendarEvent>> {
+        Ok(Vec::new())
+    }
+    async fn update(&self, _: EventId, _: Timestamp, _: Edit<'_, CalendarEvent>) -> Result<Option<CalendarEvent>> {
+        Ok(None)
+    }
+    async fn import(&self, _source: &str, _now: Timestamp, reconcile: Reconcile<'_, CalendarEvent>) -> Result<usize> {
+        Ok(reconcile(Vec::new()).len())
+    }
+}
+
+pub struct NoEvents;
 
 impl EventPublisher for NoEvents {
     fn publish(&self, _event: DomainEvent) {}
@@ -141,8 +170,10 @@ pub fn call_echo(text: &str) -> ChatResponse {
     }
 }
 
-struct Echo {
-    confirm: bool,
+/// Its answers count as private when they come from a service.
+pub struct Echo {
+    pub confirm: bool,
+    pub private: PrivateSources,
 }
 
 #[async_trait]
@@ -154,11 +185,17 @@ impl Tool for Echo {
             input_schema: json!({"type": "object"}),
         }
     }
-    fn needs_confirmation(&self) -> bool {
-        self.confirm
+    fn permission(&self, input: &Value, _context: &ToolContext) -> Permission {
+        match self.confirm {
+            true => Permission::Ask(format!("It says {}.", input["text"])),
+            false => Permission::Allowed,
+        }
     }
-    async fn call(&self, input: Value) -> Result<String> {
-        Ok(input["text"].as_str().unwrap_or_default().to_uppercase())
+    async fn call(&self, input: Value, _context: &ToolContext) -> Result<ToolOutput> {
+        Ok(ToolOutput {
+            private: self.private.clone(),
+            ..input["text"].as_str().unwrap_or_default().to_uppercase().into()
+        })
     }
 }
 
@@ -181,6 +218,8 @@ impl TurnObserver for Recorder {
 pub struct World {
     pub id: ConversationId,
     pub provider: Arc<ScriptedProvider>,
+    /// The model for private conversations, in a world that has one.
+    pub private_provider: Arc<ScriptedProvider>,
     pub turns: TurnService,
     pub approvals: Arc<ApprovalService>,
     agent: Agent,
@@ -191,24 +230,49 @@ pub struct World {
 
 impl World {
     pub fn new(confirm: bool) -> Self {
-        Self::build(confirm, 200)
+        let private = PrivateSources::default();
+        Self::build(Echo { confirm, private }, 200)
     }
 
     pub fn with_history(history_messages: usize) -> Self {
-        Self::build(false, history_messages)
+        let private = PrivateSources::default();
+        Self::build(
+            Echo {
+                confirm: false,
+                private,
+            },
+            history_messages,
+        )
     }
 
-    fn build(confirm: bool, history_messages: usize) -> Self {
+    /// One where `echo` returns private content, and private conversations have their own model.
+    pub fn with_private_echo() -> Self {
+        let private = PrivateSources::from("mail");
+        Self::build(
+            Echo {
+                confirm: false,
+                private,
+            },
+            200,
+        )
+    }
+
+    fn build(echo: Echo, history_messages: usize) -> Self {
         let clock: Arc<dyn Clock> = Arc::new(SystemClock);
         let conversations = Arc::new(MemoryConversations::default());
         let conversation = Conversation::start(ClientSource::new("cli"), clock.now());
         let id = conversation.id;
         conversations.0.lock().unwrap().insert(id, (conversation, vec![]));
         let provider = Arc::new(ScriptedProvider::default());
+        let private_provider = Arc::new(ScriptedProvider::default());
+        let models = Models {
+            usual: provider.clone(),
+            private: Some(private_provider.clone()),
+        };
         let approvals = Arc::new(ApprovalService::new(clock.clone()));
         let audit = Arc::new(MemoryAudit::default());
         let mut tools = ToolRegistry::new();
-        tools.register(Echo { confirm });
+        tools.register(echo);
         let settings = AssistantSettings {
             history_messages,
             ..Default::default()
@@ -216,8 +280,9 @@ impl World {
         Self {
             id,
             agent: Agent::new(
-                provider.clone(),
+                models,
                 tools,
+                Arc::new(Toolbox::default()),
                 settings,
                 approvals.clone(),
                 audit.clone(),
@@ -225,6 +290,7 @@ impl World {
             ),
             turns: TurnService::new(conversations.clone(), Arc::new(NoEvents), clock),
             provider,
+            private_provider,
             approvals,
             conversations,
             audit,
@@ -242,7 +308,7 @@ impl World {
 
     pub async fn name(&self) -> Result<()> {
         TitleService::new(self.conversations.clone(), Arc::new(NoEvents))
-            .name(self.provider.as_ref(), self.id)
+            .name(self.agent.models(), self.id)
             .await
     }
 

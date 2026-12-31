@@ -1,8 +1,9 @@
 import { useState } from "react";
-import type { ProviderInfo, Settings as SettingsRecord } from "../protocol";
+import type { KeyInfo, KeyUse, Settings as SettingsRecord } from "../protocol";
 import { APPEARANCES, type Appearance } from "../state/appearance";
 import { useChange, useFriday, useRead } from "../state/friday";
 import { Action, Badge, Choice, Field, Problem, ScreenHeader } from "../ui/parts";
+import { Connections } from "./Connections";
 
 type Props = { appearance: Appearance; onAppearance: (appearance: Appearance) => void };
 
@@ -20,7 +21,8 @@ export function Settings({ appearance, onAppearance }: Props) {
             <Location settings={settings} />
             {/* A new key makes a new form when the file changes elsewhere. */}
             <Assistant key={JSON.stringify(settings)} settings={settings} />
-            {host && <Keys providers={settings.providers} />}
+            <Connections />
+            {host && <Keys keys={settings.keys} />}
           </>
         )}
         <section className="panel" aria-labelledby="appearance">
@@ -61,6 +63,7 @@ function Assistant({ settings }: { settings: SettingsRecord }) {
     settings.providers.find((provider) => provider.name === name)?.model ?? "";
   const [provider, setProvider] = useState(settings.default_provider);
   const [model, setModel] = useState(modelOf(settings.default_provider));
+  const [privately, setPrivately] = useState(settings.private_provider ?? "");
   const [name, setName] = useState(settings.assistant_name);
   const [user, setUser] = useState(settings.user_name ?? "");
   const [persona, setPersona] = useState(settings.persona ?? "");
@@ -68,6 +71,7 @@ function Assistant({ settings }: { settings: SettingsRecord }) {
   const ifChanged = (value: string, before: string | null) => (value === (before ?? "") ? undefined : value);
   const changes = {
     default_provider: ifChanged(provider, settings.default_provider),
+    private_provider: ifChanged(privately, settings.private_provider ?? null),
     models: model === modelOf(provider) ? {} : { [provider]: model },
     assistant_name: ifChanged(name, settings.assistant_name),
     user_name: ifChanged(user, settings.user_name),
@@ -97,6 +101,19 @@ function Assistant({ settings }: { settings: SettingsRecord }) {
           />
           <Field label="Model" mono value={model} onChange={setModel} />
         </div>
+        <Choice
+          label="For private content"
+          value={privately}
+          options={[
+            { id: "", label: "The same provider" },
+            ...settings.providers.map(({ name }) => ({ id: name, label: name })),
+          ]}
+          onChange={setPrivately}
+        />
+        <p className="hint">
+          Used once a conversation has email, grades, calendars or another service’s content in it. One that
+          runs on this computer keeps them here.
+        </p>
         <div className="field-row">
           <Field label="Assistant’s name" value={name} onChange={setName} />
           <Field label="What it calls you" value={user} onChange={setUser} />
@@ -119,7 +136,9 @@ function Assistant({ settings }: { settings: SettingsRecord }) {
   );
 }
 
-function Keys({ providers }: { providers: ProviderInfo[] }) {
+const USES: Record<KeyUse, string> = { model: "model", search: "web search" };
+
+function Keys({ keys }: { keys: KeyInfo[] }) {
   return (
     <section className="panel" aria-labelledby="keys">
       <h2 id="keys">Keys</h2>
@@ -128,8 +147,8 @@ function Keys({ providers }: { providers: ProviderInfo[] }) {
         here.
       </p>
       <ul className="keys">
-        {providers.map(({ name }) => (
-          <KeyRow key={name} provider={name} />
+        {keys.map((key) => (
+          <KeyRow key={key.name} name={key.name} use={key.used_for} />
         ))}
       </ul>
     </section>
@@ -138,43 +157,44 @@ function Keys({ providers }: { providers: ProviderInfo[] }) {
 
 const SOURCES = { keychain: "in the keychain", environment: "from the environment", none: "no key" } as const;
 
-function KeyRow({ provider }: { provider: string }) {
+function KeyRow({ name, use }: { name: string; use: KeyUse }) {
   const { host } = useFriday();
   const status = useRead({ type: "status" }, "status").data;
   const [key, setKey] = useState("");
   const [result, setResult] = useState<string>();
   const { busy, error, run } = useChange();
   if (!host) return null;
-  const source = status?.provider === provider ? status.key : undefined;
+  const source = use === "search" ? status?.search_key : status?.provider === name ? status.key : undefined;
   return (
     <li>
       <form
         onSubmit={async (event) => {
           event.preventDefault();
           setResult(undefined);
-          const saved = await run(() => host.saveKey(provider, key));
+          const saved = await run(() => host.saveKey(name, key));
           setKey("");
           if (saved) setResult("Saved in the keychain.");
         }}
       >
-        <Field label={`Key for ${provider}`} type="password" mono value={key} onChange={setKey} />
+        <Field label={`Key for ${name}`} type="password" mono value={key} onChange={setKey} />
         <Action type="submit" isDisabled={busy || !key.trim()}>
           Save
         </Action>
         <Action
           tone="danger"
           isDisabled={busy}
-          aria-label={`Remove the key for ${provider}`}
+          aria-label={`Remove the key for ${name}`}
           onPress={() =>
             run(async () => {
               setResult(undefined);
-              setResult((await host.removeKey(provider)) ? "Removed." : "No key was saved.");
+              setResult((await host.removeKey(name)) ? "Removed." : "No key was saved.");
             })
           }
         >
           Remove
         </Action>
       </form>
+      <span className="hint">{USES[use]}</span>
       {source && <Badge tone={source === "none" ? "idle" : "ok"}>{SOURCES[source]}</Badge>}
       {result && (
         <p role="status" className="hint">

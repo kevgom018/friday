@@ -6,7 +6,7 @@ use friday_domain::events::DomainEvent;
 use friday_protocol::{Event, WorkItem};
 use tokio::sync::broadcast;
 
-use crate::convert::summary;
+use crate::convert::{self, summary};
 
 /// Sends events to every subscriber.
 pub struct Broadcast(pub broadcast::Sender<Event>);
@@ -36,8 +36,14 @@ impl EventPublisher for Broadcast {
                 title: task.title.to_string(),
                 status: task.status.to_string(),
             },
-            DomainEvent::EventSaved(_) | DomainEvent::RoutineSaved(_) => Event::ScheduleUpdated,
+            DomainEvent::TasksImported => Event::WorkImported,
+            DomainEvent::EventsImported | DomainEvent::EventSaved(_) | DomainEvent::RoutineSaved(_) => {
+                Event::ScheduleUpdated
+            }
             DomainEvent::SettingsChanged => Event::SettingsUpdated,
+            DomainEvent::IntegrationChanged { integration, tools } => Event::IntegrationUpdated {
+                integration: convert::integration(&integration, tools),
+            },
         };
         // An error only means nobody is subscribed.
         let _ = self.0.send(event);

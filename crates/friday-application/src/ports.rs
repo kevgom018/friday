@@ -7,10 +7,19 @@ use std::sync::Arc;
 use anyhow::Result;
 use async_trait::async_trait;
 use friday_domain::Timestamp;
+use friday_domain::approvals::Permission;
 use friday_domain::assistant::{StopReason, Usage};
+use friday_domain::conversations::{ConversationId, PrivateSources};
 use friday_domain::events::DomainEvent;
+use friday_domain::integrations::{Account, IntegrationName};
 use friday_domain::messages::{ContentBlock, Message};
+use friday_domain::schedule::EventImport;
+use friday_domain::settings::IntegrationSettings;
+use friday_domain::web::{Page, SearchQuery, SearchResult, WebAddress};
+use friday_domain::work::{ImportWindow, TaskImport};
 use serde_json::Value;
+
+pub use crate::mail::Mailbox;
 
 /// A tool as the model sees it.
 #[derive(Debug, Clone, PartialEq)]
@@ -64,6 +73,24 @@ pub trait Provider: Send + Sync {
     }
 }
 
+/// The models Friday uses.
+#[derive(Clone)]
+pub struct Models {
+    pub usual: Arc<dyn Provider>,
+    /// For conversations with private content, when the user chose another one for those.
+    pub private: Option<Arc<dyn Provider>>,
+}
+
+impl Models {
+    /// The one that may see a conversation with content from these services.
+    pub fn for_content(&self, private: &PrivateSources) -> &dyn Provider {
+        match &self.private {
+            Some(provider) if !private.is_empty() => provider.as_ref(),
+            _ => self.usual.as_ref(),
+        }
+    }
+}
+
 /// Called with each piece of text as it arrives.
 pub type OnText<'a> = &'a (dyn Fn(&str) + Send + Sync);
 
@@ -73,14 +100,67 @@ pub type OnText<'a> = &'a (dyn Fn(&str) + Send + Sync);
 pub trait Tool: Send + Sync {
     fn spec(&self) -> ToolSpec;
 
-    /// Whether Friday must ask the user before running it. Say yes for anything
-    /// that sends, deletes, books, pays or writes outside Friday's own records.
-    fn needs_confirmation(&self) -> bool {
-        false
+    /// Whether it may run with this input, or Friday must ask the user first. Ask for
+    /// anything that sends, deletes, books, pays or writes outside Friday's own records, and
+    /// for anything that could carry private content to someone who doesn't have it.
+    fn permission(&self, _input: &Value, _context: &ToolContext) -> Permission {
+        Permission::Allowed
     }
 
-    /// Runs the tool. The returned text goes back to the model.
-    async fn call(&self, input: Value) -> Result<String>;
+    /// Runs the tool. What it returns goes back to the model.
+    async fn call(&self, input: Value, context: &ToolContext) -> Result<ToolOutput>;
+}
+
+/// Where a tool is being called.
+#[derive(Debug, Clone)]
+pub struct ToolContext {
+    pub conversation: ConversationId,
+    /// Whose private content the conversation has in it, so far.
+    pub private: PrivateSources,
+    /// What the user said in it, in their own words.
+    pub user_wrote: Vec<String>,
+}
+
+impl ToolContext {
+    pub fn new(conversation: ConversationId) -> Self {
+        Self {
+            conversation,
+            private: PrivateSources::default(),
+            user_wrote: Vec::new(),
+        }
+    }
+}
+
+/// What a tool answered.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToolOutput {
+    /// For the model.
+    pub text: String,
+    /// It ran, but reports that it couldn't do what was asked.
+    pub is_error: bool,
+    /// What the audit log keeps instead of the start of `text`. For content that shouldn't
+    /// be copied there, such as an email.
+    pub summary: Option<String>,
+    /// Whose private content is in `text`. Anyone's but the user's own words and the public
+    /// web's: email, grades, calendars, what an integration says.
+    pub private: PrivateSources,
+}
+
+impl From<String> for ToolOutput {
+    fn from(text: String) -> Self {
+        Self {
+            text,
+            is_error: false,
+            summary: None,
+            private: PrivateSources::default(),
+        }
+    }
+}
+
+impl From<&str> for ToolOutput {
+    fn from(text: &str) -> Self {
+        text.to_string().into()
+    }
 }
 
 /// The tools the agent offers the model. Kept sorted by name, so the tool list
@@ -100,12 +180,95 @@ impl ToolRegistry {
         self.tools.insert(tool.spec().name, tool);
     }
 
+    /// Adds a tool unless its name is taken, so one from outside can't replace Friday's own.
+    pub fn add(&mut self, tool: Arc<dyn Tool>) {
+        self.tools.entry(tool.spec().name).or_insert(tool);
+    }
+
     pub fn get(&self, name: &str) -> Option<Arc<dyn Tool>> {
         self.tools.get(name).cloned()
     }
 
     pub fn specs(&self) -> Vec<ToolSpec> {
         self.tools.values().map(|tool| tool.spec()).collect()
+    }
+}
+
+/// What an integration is.
+#[derive(Debug, Clone, PartialEq)]
+pub enum IntegrationKind {
+    /// Someone's MCP server, from the settings.
+    Program(IntegrationSettings),
+    /// An account of the user's, read by one of Friday's own servers.
+    Account(Account),
+}
+
+/// An integration that's running.
+pub struct Opened {
+    pub tools: Vec<Arc<dyn Tool>>,
+    /// For accounts, what to copy into Friday's records.
+    pub items: Option<Arc<dyn AccountItems>>,
+    /// For accounts that have mail.
+    pub mailbox: Option<Arc<dyn Mailbox>>,
+}
+
+/// Runs integrations, each in a process of its own.
+#[async_trait]
+pub trait IntegrationHost: Send + Sync {
+    /// Starts one, or starts it again if it's running, and returns what it offers. Always
+    /// answers within a set time, whatever the server does. If it fails, the tools from the last
+    /// time still work, or say what's wrong.
+    async fn open(&self, name: &IntegrationName, kind: &IntegrationKind) -> Result<Opened>;
+    /// Stops one, if it's running.
+    async fn close(&self, name: &IntegrationName);
+    /// Forgets how to sign in to an account.
+    async fn sign_out(&self, account: Account) -> Result<()>;
+}
+
+/// What an account has now.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct FoundItems {
+    pub tasks: TaskImport,
+    pub events: EventImport,
+}
+
+/// Reads an account's items.
+#[async_trait]
+pub trait AccountItems: Send + Sync {
+    /// Everything it has. `window` says which days matter: there may be more tasks, but calendars
+    /// are only read within it.
+    async fn fetch(&self, window: ImportWindow) -> Result<FoundItems>;
+}
+
+/// A service that searches the web.
+#[async_trait]
+pub trait WebSearch: Send + Sync {
+    /// What the user knows it as, such as "Tavily".
+    fn name(&self) -> &str;
+    async fn search(&self, query: &SearchQuery) -> Result<Vec<SearchResult>>;
+}
+
+/// Fetches a page as text. It must never reach this computer or a private network, whatever
+/// the address, its name or a redirect says.
+#[async_trait]
+pub trait PageReader: Send + Sync {
+    async fn read(&self, address: &WebAddress) -> Result<Page>;
+}
+
+/// Keys and tokens, by account name, such as `gemini`.
+pub trait SecretStore: Send + Sync {
+    fn get(&self, account: &str) -> Result<Option<String>>;
+    fn set(&self, account: &str, secret: &str) -> Result<()>;
+    /// Returns whether there was one.
+    fn delete(&self, account: &str) -> Result<bool>;
+
+    /// Like [`get`](Self::get), but a store that can't be reached (common on headless Linux)
+    /// counts as "no secret" instead of an error.
+    fn get_or_none(&self, account: &str) -> Option<String> {
+        self.get(account).unwrap_or_else(|err| {
+            tracing::warn!("{err:#}");
+            None
+        })
     }
 }
 

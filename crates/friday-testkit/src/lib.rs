@@ -2,7 +2,7 @@
 //! OpenAI-compatible server, so tests never touch real data, keys or models.
 #![cfg(unix)]
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -23,11 +23,27 @@ pub struct Script {
     titles: Arc<Mutex<VecDeque<Value>>>,
     /// Answer requests for a stream with "400 Bad Request", as some servers do.
     refuse_streams: Arc<AtomicBool>,
+    offered: Arc<Mutex<Vec<String>>>,
+    /// Which model each request was for, in order.
+    asked: Arc<Mutex<Vec<String>>>,
+    /// What the search service finds, whatever the search.
+    results: Arc<Mutex<Value>>,
+    searches: Arc<Mutex<Vec<Value>>>,
+    moodle: Arc<Mutex<BTreeMap<String, Value>>>,
+    moodle_requests: Arc<Mutex<Vec<String>>>,
+    /// Google's answers and Microsoft's, by address.
+    services: Arc<Mutex<BTreeMap<String, Value>>>,
+    service_requests: Arc<Mutex<Vec<String>>>,
 }
 
 /// A reply in pieces, a moment apart. The others arrive whole even if a stream was asked for.
 pub fn stream(pieces: &[&str]) -> Value {
     json!({ "stream": pieces })
+}
+
+/// Not a reply: the server is too busy, and asks to come back in so many seconds.
+pub fn busy(seconds: u32) -> Value {
+    json!({ "busy": seconds })
 }
 
 pub fn text(text: &str) -> Value {
@@ -53,13 +69,105 @@ impl Script {
         self.refuse_streams.store(true, Ordering::Relaxed);
     }
 
+    /// The names of the tools the model could use the last time it was asked.
+    pub fn offered(&self) -> Vec<String> {
+        self.offered.lock().unwrap().clone()
+    }
+
+    pub fn asked(&self) -> Vec<String> {
+        self.asked.lock().unwrap().clone()
+    }
+
+    /// Each has a `title`, `url` and `content`, as Tavily sends them.
+    pub fn find(&self, results: Value) {
+        *self.results.lock().unwrap() = results;
+    }
+
+    /// The bodies of the searches the service got.
+    pub fn searches(&self) -> Vec<Value> {
+        self.searches.lock().unwrap().clone()
+    }
+
+    /// What the Moodle site answers when this function is called. Any other isn't allowed there.
+    pub fn moodle(&self, function: &str, answer: Value) {
+        self.moodle.lock().unwrap().insert(function.into(), answer);
+    }
+
+    /// The first line and the body of every request Moodle got.
+    pub fn moodle_requests(&self) -> Vec<String> {
+        self.moodle_requests.lock().unwrap().clone()
+    }
+
+    fn answer_as_moodle(&self, head: &str, body: &str) -> Value {
+        self.moodle_requests.lock().unwrap().push(format!("{head}\n{body}"));
+        let fields: BTreeMap<_, _> = body.split('&').filter_map(|field| field.split_once('=')).collect();
+        let function = fields.get("wsfunction").copied().unwrap_or_default();
+        let answers = self.moodle.lock().unwrap();
+        // One submission's status depends on which.
+        let which = fields.get("assignid").map(|id| format!("{function}:{id}"));
+        which
+            .and_then(|which| answers.get(&which))
+            .or_else(|| answers.get(function))
+            .cloned()
+            .unwrap_or_else(|| json!({"exception": "x", "errorcode": "accessexception", "message": "no"}))
+    }
+
+    /// What Google answers for addresses that begin with `path`, such as `/gmail/v1/users/me`. The
+    /// longest one given counts. An `error` with a `code` is sent with that status.
+    pub fn google(&self, path: &str, answer: Value) {
+        self.serve(format!("/google{path}"), answer);
+    }
+
+    /// The first line and the body of every request Google got.
+    pub fn google_requests(&self) -> Vec<String> {
+        self.requests_to(" /google/")
+    }
+
+    /// The same for Microsoft, such as `/v1.0/me/messages`. Text is sent as it is, for calendars.
+    pub fn outlook(&self, path: &str, answer: Value) {
+        self.serve(format!("/outlook{path}"), answer);
+    }
+
+    pub fn outlook_requests(&self) -> Vec<String> {
+        self.requests_to(" /outlook/")
+    }
+
+    fn serve(&self, path: String, answer: Value) {
+        self.services.lock().unwrap().insert(path, answer);
+    }
+
+    fn requests_to(&self, service: &str) -> Vec<String> {
+        let all = self.service_requests.lock().unwrap();
+        all.iter()
+            .filter(|request| request.contains(service))
+            .cloned()
+            .collect()
+    }
+
+    fn answer_as_service(&self, head: &str, body: &str) -> (String, String) {
+        self.service_requests.lock().unwrap().push(format!("{head}\n{body}"));
+        let path = head.split(' ').nth(1).unwrap();
+        let answers = self.services.lock().unwrap();
+        let found = answers.iter().rev().find(|(known, _)| path.starts_with(known.as_str()));
+        let missing = json!({"error": {"code": 404}});
+        let answer = found.map_or(missing, |(_, answer)| answer.clone());
+        let status = match &answer["error"] {
+            Value::Null => "200 OK".into(),
+            error => format!("{} Refused", error["code"].as_u64().unwrap_or(400)),
+        };
+        let body = answer.as_str().map_or_else(|| answer.to_string(), str::to_string);
+        (status, body)
+    }
+
     /// How many replies are left.
     pub fn left(&self) -> usize {
         self.replies.lock().unwrap().len()
     }
 }
 
-async fn fake_model(script: Script) -> u16 {
+/// A model at `/v1`, a search service at `/search`, a Moodle site at `/moodle`, Google at `/google`
+/// and Microsoft at `/outlook`. Returns the port they're on.
+pub async fn fake_services(script: Script) -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     tokio::spawn(async move {
@@ -70,6 +178,8 @@ async fn fake_model(script: Script) -> u16 {
                 let mut stream = BufReader::new(stream);
                 loop {
                     let mut length = 0;
+                    let mut is_search = false;
+                    let mut head = String::new();
                     loop {
                         let mut line = String::new();
                         if stream.read_line(&mut line).await.unwrap_or(0) == 0 {
@@ -78,42 +188,78 @@ async fn fake_model(script: Script) -> u16 {
                         if let Some(value) = line.to_lowercase().strip_prefix("content-length:") {
                             length = value.trim().parse().unwrap();
                         }
+                        is_search |= line.starts_with("POST /search ");
+                        if head.is_empty() {
+                            head = line.trim().to_string();
+                        }
                         if line.trim().is_empty() {
                             break;
                         }
                     }
                     let mut body = vec![0; length];
                     stream.read_exact(&mut body).await.unwrap();
+                    if head.contains(" /moodle/") {
+                        let answer = script.answer_as_moodle(&head, &String::from_utf8(body).unwrap());
+                        send(&mut stream, "200 OK", &answer.to_string()).await;
+                        continue;
+                    }
+                    if head.contains(" /google/") || head.contains(" /outlook/") {
+                        let (status, answer) = script.answer_as_service(&head, &String::from_utf8(body).unwrap());
+                        send(&mut stream, &status, &answer).await;
+                        continue;
+                    }
                     let request: Value = serde_json::from_slice(&body).unwrap();
-                    let (status, reply) = if request["stream"] == true && script.refuse_streams.load(Ordering::Relaxed)
-                    {
+                    if !is_search {
+                        let model = request["model"].as_str().unwrap_or_default();
+                        script.asked.lock().unwrap().push(model.to_string());
+                    }
+                    let (status, reply) = if is_search {
+                        script.searches.lock().unwrap().push(request);
+                        let results = script.results.lock().unwrap().clone();
+                        ("200 OK", json!({ "results": results }).to_string())
+                    } else if request["stream"] == true && script.refuse_streams.load(Ordering::Relaxed) {
                         ("400 Bad Request", "streaming is not supported".to_string())
                     } else {
                         // Friday's own turns always offer tools; naming a conversation never does.
-                        let replies = match request.get("tools") {
-                            Some(_) => &script.replies,
+                        let replies = match request["tools"].as_array() {
+                            Some(tools) => {
+                                let name = |tool: &Value| tool["function"]["name"].as_str().unwrap().to_string();
+                                *script.offered.lock().unwrap() = tools.iter().map(name).collect();
+                                &script.replies
+                            }
                             None => &script.titles,
                         };
                         match replies.lock().unwrap().pop_front() {
                             Some(reply) if reply.get("stream").is_some() => ("stream", reply["stream"].to_string()),
+                            Some(reply) if reply.get("busy").is_some() => {
+                                let details = json!([{ "retryDelay": format!("{}s", reply["busy"]) }]);
+                                let error = json!({ "error": { "code": 503, "details": details } });
+                                ("503 Service Unavailable", error.to_string())
+                            }
                             Some(reply) => ("200 OK", reply.to_string()),
-                            None => ("500 Error", "the script ran out".to_string()),
+                            // Not a status that Friday tries again after.
+                            None => ("403 Forbidden", "the script ran out".to_string()),
                         }
                     };
                     if status == "stream" {
                         let pieces: Vec<String> = serde_json::from_str(&reply).unwrap();
                         return send_stream(stream, &pieces).await;
                     }
-                    let response = format!(
-                        "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\r\n{reply}",
-                        reply.len()
-                    );
-                    stream.write_all(response.as_bytes()).await.unwrap();
+                    send(&mut stream, status, &reply).await;
                 }
             });
         }
     });
     port
+}
+
+async fn send(stream: &mut BufReader<TcpStream>, status: &str, body: &str) {
+    let response = format!(
+        "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\r\n{body}",
+        body.len()
+    );
+    // The client may have left.
+    let _ = stream.write_all(response.as_bytes()).await;
 }
 
 /// Splits a command line the way a shell would, knowing only spaces and single quotes.
@@ -152,7 +298,17 @@ async fn send_stream(mut stream: BufReader<TcpStream>, pieces: &[String]) {
 ///
 /// `--workspace` because `--package` would pick slightly different dependency features than
 /// `cargo test --workspace` did, and recompile half the tree.
+///
+/// Built once per test process: Cargo replaces the file every time, and it would be missing
+/// for a moment while another test is starting it.
 pub fn program(name: &str) -> PathBuf {
+    static BUILT: Mutex<BTreeMap<String, PathBuf>> = Mutex::new(BTreeMap::new());
+    // Held while building. A failed build poisons it, and then every test should fail.
+    let mut built = BUILT.lock().unwrap();
+    built.entry(name.to_string()).or_insert_with(|| build(name)).clone()
+}
+
+fn build(name: &str) -> PathBuf {
     // This test runs from somewhere under <target>/debug.
     let test = std::env::current_exe().unwrap();
     let debug = test
@@ -160,10 +316,12 @@ pub fn program(name: &str) -> PathBuf {
         .find(|dir| dir.file_name().is_some_and(|name| name == "debug"))
         .expect("tests run from a debug build");
     let mut build = Command::new(env!("CARGO"));
-    // `cargo test` describes this crate in CARGO_* variables. Some build scripts run again when
-    // those change, which would recompile the TLS stack on every test run.
+    // `cargo test` describes this crate in CARGO_* variables, and Tauri adds the oldest macOS the
+    // app runs on. Some build scripts run again when those change, which would recompile the TLS
+    // stack on every test run, for minutes.
     for (name, _) in std::env::vars_os() {
-        if name.to_string_lossy().starts_with("CARGO_") && name != "CARGO_HOME" {
+        let from_cargo = name.to_string_lossy().starts_with("CARGO_") && name != "CARGO_HOME";
+        if from_cargo || name == "MACOSX_DEPLOYMENT_TARGET" {
             build.env_remove(name);
         }
     }
@@ -176,27 +334,60 @@ pub fn program(name: &str) -> PathBuf {
     debug.join(name)
 }
 
+/// What the keychain would hold for an account that signs in in the browser.
+const SIGN_IN: &str =
+    r#"{"client": {"id": "test-client", "secret": "not-a-real-secret"}, "refresh_token": "not-a-real-token"}"#;
+
 /// A data folder and config of its own, pointed at a fake model.
 pub struct Scratch {
     pub dir: tempfile::TempDir,
     pub script: Script,
+    /// How Outlook is signed in to, if not as the others.
+    pub outlook: Option<String>,
 }
 
 impl Scratch {
     pub async fn new() -> Self {
         let script = Script::default();
-        let port = fake_model(script.clone()).await;
+        let port = fake_services(script.clone()).await;
         let config = format!(
-            "# my notes\ndefault_provider = \"fake\"\n\n[providers.fake]\nkind = \"openai_compatible\"\nbase_url = \"http://127.0.0.1:{port}/v1\"\nmodel = \"fake-1\" # the model\napi_key_env = \"FRIDAY_TEST_KEY\"\n"
+            "# my notes\ndefault_provider = \"fake\"\n\n[providers.fake]\nkind = \"openai_compatible\"\nbase_url = \"http://127.0.0.1:{port}/v1\"\nmodel = \"fake-1\" # the model\napi_key_env = \"FRIDAY_TEST_KEY\"\n\n[providers.private]\nkind = \"openai_compatible\"\nbase_url = \"http://127.0.0.1:{port}/v1\"\nmodel = \"private-1\"\napi_key_env = \"FRIDAY_TEST_KEY\"\n\n[search]\nbase_url = \"http://127.0.0.1:{port}\"\napi_key_env = \"FRIDAY_TEST_KEY\"\n\n[moodle]\nurl = \"http://127.0.0.1:{port}/moodle\"\ntoken_env = \"FRIDAY_TEST_KEY\"\n\n[google]\ntest_server = \"http://127.0.0.1:{port}/google\"\nsign_in_env = \"FRIDAY_TEST_SIGN_IN\"\n\n[outlook]\ntest_server = \"http://127.0.0.1:{port}/outlook\"\nsign_in_env = \"FRIDAY_TEST_OUTLOOK\"\n"
         );
         Self::with_config(script, &config)
+    }
+
+    /// Outlook is read from a published calendar, at `/outlook/calendar.ics`.
+    pub async fn with_calendar_link() -> Self {
+        let mut scratch = Self::new().await;
+        let config = std::fs::read_to_string(scratch.dir.path().join("friday.toml")).unwrap();
+        let server = config.split('"').find(|part| part.ends_with("/outlook")).unwrap();
+        scratch.outlook = Some(json!({ "calendar_link": format!("{server}/calendar.ics") }).to_string());
+        scratch
     }
 
     pub fn with_config(script: Script, config: &str) -> Self {
         // Unix socket paths are limited to about 100 characters; macOS's default temp dir is long.
         let dir = tempfile::Builder::new().prefix("friday").tempdir_in("/tmp").unwrap();
         std::fs::write(dir.path().join("friday.toml"), config).unwrap();
-        Self { dir, script }
+        Self {
+            dir,
+            script,
+            outlook: None,
+        }
+    }
+
+    /// Lists the pretend MCP server in `friday.toml`, behaving this way (`fake-mcp.rs`).
+    pub fn integrate(&self, name: &str, behavior: &str, trusted: bool) {
+        self.integrate_program(name, &program("fake-mcp"), behavior, trusted);
+    }
+
+    pub fn integrate_program(&self, name: &str, program: &Path, behavior: &str, trusted: bool) {
+        let file = self.dir.path().join("friday.toml");
+        let mut config = std::fs::read_to_string(&file).unwrap();
+        config.push_str(&format!(
+            "\n[integrations.{name}]\ncommand = {program:?}\nargs = [{behavior:?}]\ntrusted = {trusted}\n"
+        ));
+        std::fs::write(file, config).unwrap();
     }
 
     /// A program that sees only this scratch folder.
@@ -206,7 +397,9 @@ impl Scratch {
             .env("FRIDAY_DATA_DIR", self.dir.path())
             .env("FRIDAY_CONFIG", self.dir.path().join("friday.toml"))
             // Set, so the keychain is never consulted.
-            .env("FRIDAY_TEST_KEY", "not-a-real-key");
+            .env("FRIDAY_TEST_KEY", "not-a-real-key")
+            .env("FRIDAY_TEST_SIGN_IN", SIGN_IN)
+            .env("FRIDAY_TEST_OUTLOOK", self.outlook.as_deref().unwrap_or(SIGN_IN));
         command
     }
 }
@@ -236,16 +429,40 @@ impl Daemon {
     }
 
     pub async fn start_in(scratch: Scratch) -> Self {
-        let process = scratch
-            .command(&program("fridayd"))
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap();
+        let process = Self::spawn(&scratch);
         let daemon = Self { process, scratch };
+        daemon.until_it_answers().await;
+        daemon
+    }
+
+    /// Stops it without a goodbye and starts it again, with the same data.
+    pub async fn restart(&mut self) {
+        self.process.kill().unwrap();
+        self.process.wait().unwrap();
+        self.process = Self::spawn(&self.scratch);
+        self.until_it_answers().await;
+    }
+
+    fn spawn(scratch: &Scratch) -> Child {
+        scratch
+            .command(&program("fridayd"))
+            // Everything it could log, so a test can check what never is.
+            .env("RUST_LOG", "trace")
+            .stdout(Stdio::null())
+            .stderr(std::fs::File::create(scratch.dir.path().join("log")).unwrap())
+            .spawn()
+            .unwrap()
+    }
+
+    /// What it logged since it started.
+    pub fn log(&self) -> String {
+        std::fs::read_to_string(self.dir.path().join("log")).unwrap()
+    }
+
+    async fn until_it_answers(&self) {
         for _ in 0..200 {
-            if UnixStream::connect(daemon.socket()).await.is_ok() {
-                return daemon;
+            if UnixStream::connect(self.socket()).await.is_ok() {
+                return;
             }
             tokio::time::sleep(Duration::from_millis(25)).await;
         }

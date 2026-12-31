@@ -1,0 +1,140 @@
+//! Reading the user's mail. A use case of its own rather than part of a chat, so that a timer can
+//! also call it one day. Mail is read when it's asked for, and never stored.
+//!
+//! What signs in to accounts is hidden by [`Email`] itself (`friday_domain::mail`).
+
+use std::sync::Arc;
+
+use anyhow::{Context, Result, anyhow, bail};
+use async_trait::async_trait;
+use friday_domain::integrations::Account;
+use friday_domain::mail::{Email, MailQuery};
+
+use crate::integrations::Toolbox;
+
+/// One account's mail. It can only be read.
+#[async_trait]
+pub trait Mailbox: Send + Sync {
+    /// The newest that match, with their first words.
+    async fn find(&self, query: &MailQuery) -> Result<Vec<Email>>;
+    /// One email with all its text.
+    async fn read(&self, id: &str) -> Result<Email>;
+}
+
+#[derive(Debug, Default)]
+pub struct FoundMail {
+    /// Newest first.
+    pub mail: Vec<(Account, Email)>,
+    /// The accounts that couldn't be searched, and why.
+    pub problems: Vec<(Account, String)>,
+}
+
+pub struct MailService {
+    toolbox: Arc<Toolbox>,
+}
+
+impl MailService {
+    pub fn new(toolbox: Arc<Toolbox>) -> Self {
+        Self { toolbox }
+    }
+
+    /// Looks in one account, or in all that are connected. One that fails doesn't hide what the
+    /// others found.
+    pub async fn find(&self, account: Option<Account>, query: &MailQuery) -> Result<FoundMail> {
+        let mut found = FoundMail::default();
+        for (account, mailbox) in self.mailboxes(account)? {
+            match mailbox.find(query).await {
+                Ok(mail) => found.mail.extend(mail.into_iter().map(|email| (account, email))),
+                Err(err) => found.problems.push((account, format!("{err:#}"))),
+            }
+        }
+        found.mail.sort_by_key(|(_, email)| std::cmp::Reverse(email.at));
+        found.mail.truncate(query.most());
+        match (found.mail.is_empty(), found.problems.first()) {
+            (true, Some((account, problem))) => bail!("couldn't search {account}: {problem}"),
+            _ => Ok(found),
+        }
+    }
+
+    pub async fn read(&self, account: Account, id: &str) -> Result<Email> {
+        let (_, mailbox) = self.mailboxes(Some(account))?.remove(0);
+        let email = mailbox.read(id).await;
+        email.with_context(|| format!("couldn't read that email from {account}"))
+    }
+
+    /// At least one.
+    fn mailboxes(&self, wanted: Option<Account>) -> Result<Vec<(Account, Arc<dyn Mailbox>)>> {
+        let mut open = self.toolbox.mailboxes();
+        open.retain(|(account, _)| wanted.is_none_or(|wanted| wanted == *account));
+        if open.is_empty() {
+            let which = match wanted {
+                Some(account) => account.to_string(),
+                None => "google".into(),
+            };
+            return Err(anyhow!(
+                "no mail is connected; the user can connect it in Settings → Connections, or with \
+                 `friday integrations connect {which}`"
+            ));
+        }
+        Ok(open)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use friday_domain::Timestamp;
+    use friday_domain::mail::ReceivedEmail;
+
+    struct Pretend(Result<&'static str, &'static str>);
+
+    #[async_trait]
+    impl Mailbox for Pretend {
+        async fn find(&self, _query: &MailQuery) -> Result<Vec<Email>> {
+            let subject = self.0.map_err(|err| anyhow!(err))?;
+            let email = |day: u32| {
+                Email::new(ReceivedEmail {
+                    id: day.to_string(),
+                    from: "someone".into(),
+                    to: "me".into(),
+                    subject: format!("{subject} {day}"),
+                    at: Timestamp::parse(&format!("2027-01-0{day}T00:00:00Z")).unwrap(),
+                    unread: false,
+                    text: String::new(),
+                    link: None,
+                })
+            };
+            Ok(vec![email(1), email(3)])
+        }
+        async fn read(&self, _id: &str) -> Result<Email> {
+            bail!("no such email")
+        }
+    }
+
+    fn query(most: usize) -> MailQuery {
+        MailQuery::new("", None, Some(most)).unwrap()
+    }
+
+    #[tokio::test]
+    async fn finds_the_newest_first_and_says_what_is_missing() {
+        let toolbox = Arc::new(Toolbox::default());
+        let service = MailService::new(toolbox.clone());
+        let nothing = service.find(None, &query(5)).await.unwrap_err().to_string();
+        assert!(nothing.contains("friday integrations connect google"), "{nothing}");
+
+        toolbox.set_mailbox(Account::Google, Arc::new(Pretend(Ok("hello"))));
+        let found = service.find(None, &query(5)).await.unwrap();
+        let ids: Vec<_> = found.mail.iter().map(|(_, email)| email.id.as_str()).collect();
+        assert_eq!(ids, ["3", "1"]);
+        assert_eq!(service.find(None, &query(1)).await.unwrap().mail.len(), 1);
+        let err = service.read(Account::Google, "9").await.unwrap_err();
+        assert!(format!("{err:#}").contains("no such email"));
+
+        toolbox.set_mailbox(Account::Google, Arc::new(Pretend(Err("signed out"))));
+        let failed = service.find(None, &query(5)).await.unwrap_err().to_string();
+        assert!(failed.contains("signed out"), "{failed}");
+
+        toolbox.remove(&Account::Google.integration());
+        assert!(service.find(None, &query(5)).await.is_err());
+    }
+}

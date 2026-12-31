@@ -20,6 +20,7 @@ sudo apt install build-essential pkg-config libdbus-1-dev \
 git clone <this repository> friday && cd friday
 scripts/install.sh
 friday auth set gemini        # paste a key from https://aistudio.google.com/apikey
+friday auth set tavily        # optional, for web search: https://app.tavily.com
 friday                        # chat
 ```
 
@@ -91,6 +92,54 @@ SELECT title, status, priority, due FROM tasks WHERE status NOT IN ('done', 'dro
 SELECT id, title, updated_at FROM conversations ORDER BY updated_at DESC LIMIT 10;
 ```
 
+## Connect Google
+
+Once, about five minutes ([why a client of your own](decisions/0026-google-sign-in.md)):
+
+1. Open Google Cloud's [Personal mode](https://console.cloud.google.com/auth/overview/personal) with
+   the Google account Friday should read. Let it create a new project: this mode can't be changed
+   later, and Friday's client shouldn't share one.
+2. Choose **Desktop app** as the application type, accept the terms and press **Continue**.
+3. Copy the **Client ID** and the **Client secret**. Google shows the secret only this once.
+4. In the [API library](https://console.cloud.google.com/apis/library), with that project selected,
+   find and enable the **Gmail API** and the **Google Calendar API**.
+5. Run `friday integrations connect google`, or Settings → Connections → Connect. Give the ID and
+   the secret, and allow everything on the page that opens.
+
+If you lose the secret, add another in the [client's page](https://console.cloud.google.com/auth/clients)
+and give Friday that one (**Use another client**, or `friday auth remove google-client` first).
+Google deletes clients that aren't used for six months.
+
+## Connect Outlook
+
+There are two ways ([why](decisions/0028-outlook-two-ways.md)). Start with the first.
+
+**A calendar link** (the calendar only):
+
+1. In [Outlook on the web](https://outlook.office.com/calendar), signed in with your university
+   account, open Settings → Calendar → Shared calendars.
+2. Under "Publish a calendar", choose your calendar and the option that shows all the details, and
+   press **Publish**. If that section isn't there, the university has turned it off.
+3. Copy the **ICS** link, not the HTML one. Whoever has it can read your calendar: don't share it.
+4. Run `friday integrations connect outlook`, or Settings → Connections → Connect, and paste it.
+
+To take it back, press **Unpublish** in the same place. For the mail, set up forwarding to your Gmail
+under Settings → Mail → Forwarding, if the university allows it; Friday then finds it there.
+
+**Microsoft's sign-in** (the calendar and the mail). First find out whether the university allows it:
+in [Graph Explorer](https://developer.microsoft.com/graph/graph-explorer), sign in with your
+university account and try to consent to `Calendars.Read` and `Mail.Read`. If it says "Need admin
+approval", this way is closed. Otherwise:
+
+1. In [App registrations](https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade),
+   with an Azure account that has a subscription (a free one works), create a registration for
+   **Multiple Entra ID tenants**.
+2. Under Authentication → Add Redirect URI → **Mobile and desktop applications**, add the custom
+   address `http://localhost`. It needs no secret.
+3. Copy the **Application (client) ID** from its overview.
+4. Run `friday integrations connect outlook` and press Enter instead of pasting a link, or choose
+   **Sign in with Microsoft** in the app. Give the ID, and sign in with your university account.
+
 ## A test instance
 
 To try something without touching your real data or the running service:
@@ -100,6 +149,11 @@ export FRIDAY_DATA_DIR=/tmp/friday-test FRIDAY_CONFIG=/tmp/friday-test/friday.to
 fridayd &          # its own database and socket in /tmp/friday-test
 friday status
 ```
+
+It has keys of its own too: with `FRIDAY_DATA_DIR` set, the keychain service is
+`friday test instance <that folder>`, so `friday auth set` and `friday auth remove` can't touch
+your real ones. Write the folder the same way every time. (Variables such as
+`GEMINI_API_KEY` still work.)
 
 The app uses the same variables, and may run next to your usual one:
 `~/Applications/Friday.app/Contents/MacOS/friday-desktop` (or `npm run app` in
@@ -119,5 +173,22 @@ The app uses the same variables, and may run next to your usual one:
 | The installer says the app was left out | It says what's missing. Install that and run it again. |
 | "fridayd is already running" | Another daemon owns the socket. `friday status` shows it; stop it before starting another. |
 | "the database is from a newer Friday" | You ran an older build against data from a newer one. Update (`git pull && scripts/install.sh`). |
+| An integration is "not working" | `friday integrations` (or Settings → Connections) says why. Fix that, then refresh it. The rest of Friday doesn't wait for it. |
+| "it isn't answering as an MCP server" | The program started but doesn't speak MCP. Run its `command` in a terminal to see what it says: Friday doesn't log it, because it may quote private data. |
+| "there is no program ..." for an integration that works in a terminal | launchd and systemd have a shorter `PATH` than your shell. Use the full path in `command` (`which <program>`). |
+| Moodle "doesn't accept Friday's sign-in any more" | The sign-in ended; Moodle does that after some weeks. Run `friday integrations connect moodle`, or Settings → Connections → Sign in again. Your tasks and notes stay. |
+| Google "doesn't accept Friday's sign-in any more" | You removed Friday from your account, changed something in the client, or the sign-in ended. Connect again; the client is remembered. |
+| "your Google Cloud project doesn't have the Gmail API and the Google Calendar API turned on" | Step 4 of [Connect Google](#connect-google). It can take a few minutes to work. |
+| Google's page says `client_user_mismatch` | Personal mode only works with the Google account that created the project. Choose that one in the browser. |
+| A Google calendar is missing | Tick it in Google Calendar, then refresh. Those that only show "busy" aren't read. |
+| Microsoft says "Need admin approval" | Your university has to approve Friday, and usually won't for a personal program. Use [a calendar link](#connect-outlook). |
+| "your calendar isn't published at that link any more" | Someone unpublished it, or the university turned publishing off. Publish it again and give Friday the new link. |
+| Outlook's events only say "Busy" | The calendar was published without its details. Publish it again with all of them. |
+| Friday says an email is hidden, and it isn't about signing in | It has words that sign-in emails use. Open it in Gmail: she shows the link. |
+| Moodle's sign-in page doesn't end with a link | Sign in to Moodle in that browser first, then start again. If it says the service isn't available, UPR has turned off access for the mobile app. |
+| An assignment is on Moodle but not on the board | Refresh Moodle. Only work with a due date, from 30 days back to 180 ahead, is copied. |
+| Friday says web search has no key | Get a free one at [app.tavily.com](https://app.tavily.com), then `friday auth set tavily` or Settings → Keys. |
+| Web search says this month's searches are used up | Tavily's free allowance starts again on the 1st. Friday can still read pages whose address you give her. |
+| Friday can't read a page that opens in your browser | Some sites refuse programs, and some build their text in the browser. PDFs aren't read either. |
 | qwen3 on Ollama takes minutes to answer | It's thinking silently. Set `reasoning_effort = "none"` for that provider. |
 | A key in the shell profile isn't picked up by the service | launchd and systemd don't read your shell profile. Use `friday auth set` instead. |

@@ -20,7 +20,7 @@ pub struct TomlSettings {
 
 pub fn parse(text: &str) -> Result<Settings> {
     let settings: Settings = toml::from_str(text)?;
-    settings.provider(&settings.default_provider)?;
+    settings.check()?;
     Ok(settings)
 }
 
@@ -121,6 +121,7 @@ impl SettingsRepository for TomlSettings {
         if let Some(name) = &changes.default_provider {
             set(root, "default_provider", name);
         }
+        change(root, "private_provider", &changes.private_provider);
         for (provider, model) in &changes.models {
             // A provider that only exists in the built-in defaults has no table to edit.
             let providers = table(root, "providers")?;
@@ -195,6 +196,9 @@ mod tests {
     #[test]
     fn unknown_default_provider_is_an_error() {
         assert!(parse("default_provider = \"nope\"").is_err());
+        assert!(parse("private_provider = \"nope\"").is_err());
+        let taken = parse("[integrations.moodle]\ncommand = \"x\"").unwrap_err();
+        assert!(taken.to_string().contains("another name"), "{taken}");
     }
 
     #[tokio::test]
@@ -208,6 +212,7 @@ mod tests {
         let changes = SettingsChanges {
             default_provider: Some("ollama".into()),
             models: BTreeMap::from([("ollama".into(), "qwen3:14b".into())]),
+            private_provider: Change::Set("ollama".into()),
             user_name: Change::Clear,
             persona: Change::Set("Be brief.".into()),
             ..Default::default()
@@ -215,6 +220,7 @@ mod tests {
         let saved = settings.edit(&changes).await.unwrap();
         assert_eq!(saved.default_provider, "ollama");
         assert_eq!(saved.provider("ollama").unwrap().model(), "qwen3:14b");
+        assert_eq!(saved.private_provider.as_deref(), Some("ollama"));
         assert_eq!(saved.assistant.user_name, None);
         let text = std::fs::read_to_string(&settings.path).unwrap();
         assert!(text.contains("# Which entry under [providers] Friday talks to."));

@@ -40,6 +40,17 @@ export interface Host {
   saveKey(provider: string, key: string): Promise<void>;
   /** Returns whether there was a key. */
   removeKey(provider: string): Promise<boolean>;
+  /** Opens Moodle's own sign-in page in the browser. */
+  beginSignIn(): Promise<void>;
+  /** Saves what that page ended with in the keychain. Connecting comes after. */
+  finishSignIn(pasted: string): Promise<void>;
+  /** Saves the link to a calendar published in Outlook in the keychain. Connecting comes after. */
+  saveCalendarLink(link: string): Promise<void>;
+  /** Whether the keychain has the client the user created for this account. */
+  hasClient(account: string): Promise<boolean>;
+  /** Signs in to an account in the browser, and waits until the user has. */
+  signIn(account: string, client: { id: string; secret: string | null } | null): Promise<void>;
+  cancelSignIn(): Promise<void>;
   startDaemon(): Promise<void>;
   openLink(url: string): Promise<void>;
 }

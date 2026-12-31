@@ -4,8 +4,8 @@
 //! zone, so they need no conversion (`friday_domain::work::DueDate`).
 
 use anyhow::{Result, bail};
-use chrono::{DateTime, Local, NaiveTime, TimeZone, Utc};
-use friday_domain::work::{parse_date, parse_naive_datetime};
+use chrono::{DateTime, Local, NaiveDate, NaiveTime, TimeDelta, TimeZone, Utc};
+use friday_domain::work::{DueDate, parse_date, parse_naive_datetime};
 
 /// Accepts RFC 3339 (`2027-01-15T09:00:00-04:00`), a local date-time
 /// (`2027-01-15T09:00`, `2027-01-15 09:00`, with or without seconds), or a bare date
@@ -19,8 +19,10 @@ pub fn parse_local_datetime(text: &str) -> Result<DateTime<Utc>> {
     if let Ok(instant) = DateTime::parse_from_str(text, "%Y-%m-%dT%H:%M%:z") {
         return Ok(instant.with_timezone(&Utc));
     }
-    let naive = parse_naive_datetime(text).or_else(|| parse_date(text).ok().map(|date| date.and_time(NaiveTime::MIN)));
-    let Some(naive) = naive else {
+    if let Ok(date) = parse_date(text) {
+        return Ok(start_of(date));
+    }
+    let Some(naive) = parse_naive_datetime(text) else {
         bail!("`{text}` is not a date-time; use YYYY-MM-DDTHH:MM (local time) or RFC 3339");
     };
     match Local.from_local_datetime(&naive).earliest() {
@@ -34,13 +36,25 @@ pub fn to_local(instant: DateTime<Utc>) -> String {
     instant.with_timezone(&Local).format("%Y-%m-%dT%H:%M%:z").to_string()
 }
 
+/// An instant as a due date in the user's calendar.
+pub fn to_due(instant: DateTime<Utc>) -> DueDate {
+    DueDate::Time(instant.with_timezone(&Local).naive_local())
+}
+
+/// When a day begins here. That's midnight, except where the clocks skip it.
+pub fn start_of(day: NaiveDate) -> DateTime<Utc> {
+    let midnight = day.and_time(NaiveTime::MIN);
+    let begins = (0..4).find_map(|hour| {
+        Local
+            .from_local_datetime(&(midnight + TimeDelta::hours(hour)))
+            .earliest()
+    });
+    begins.map_or_else(|| midnight.and_utc(), |local| local.with_timezone(&Utc))
+}
+
 /// The start of the local day `now` falls on.
 pub fn local_midnight(now: DateTime<Utc>) -> DateTime<Utc> {
-    let midnight = now.with_timezone(&Local).date_naive().and_time(NaiveTime::MIN);
-    match Local.from_local_datetime(&midnight).earliest() {
-        Some(local) => local.with_timezone(&Utc),
-        None => now,
-    }
+    start_of(now.with_timezone(&Local).date_naive())
 }
 
 #[cfg(test)]

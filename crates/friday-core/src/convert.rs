@@ -2,21 +2,24 @@
 //! value objects here, so a bad date or priority is refused before any use case runs.
 
 use anyhow::Result;
+use friday_application::integrations::IntegrationView;
 use friday_application::ports;
 use friday_application::schedule::ScheduleService;
 use friday_application::time::{parse_local_datetime, to_local};
 use friday_application::work::WorkService;
 use friday_domain::audit as domain_audit;
 use friday_domain::conversations::{Conversation, StoredMessage};
+use friday_domain::integrations::{self as domain_integrations, Integration as DomainIntegration};
 use friday_domain::messages::{ContentBlock, Role, is_runtime_context};
 use friday_domain::schedule::{self as domain_schedule, ClockTime, Weekdays};
 use friday_domain::settings as domain_settings;
+use friday_domain::web::WebAddress;
 use friday_domain::work::{self as domain_work, DueDate, Estimate, Priority, TargetDate};
 use friday_domain::{Change, Title};
 use friday_protocol::{
     Approval, AuditEntry, AuditOutcome, CalendarEvent, CalendarEventChanges, ConversationSummary, EventStatus, Goal,
-    GoalChanges, GoalStatus, KeySource, ProviderInfo, Routine, RoutineChanges, RoutineKind, Settings, SettingsChanges,
-    Task, TaskChanges, TaskStatus, TranscriptItem,
+    GoalChanges, GoalStatus, ImportedDetails, Integration, IntegrationState, KeyInfo, KeySource, KeyUse, ProviderInfo,
+    Routine, RoutineChanges, RoutineKind, Settings, SettingsChanges, Task, TaskChanges, TaskStatus, TranscriptItem,
 };
 
 /// Converts between a wire enum and the domain enum with the same variants. Each `match`
@@ -71,6 +74,26 @@ same_enum!(
     [Ok, Error, Declined, UnknownTool]
 );
 
+pub fn integration(integration: &DomainIntegration, tools: usize) -> Integration {
+    use domain_integrations::IntegrationState as Domain;
+    Integration {
+        name: integration.name.to_string(),
+        account: domain_integrations::Account::of(&integration.name).is_some(),
+        state: match integration.state() {
+            Domain::Disconnected => IntegrationState::Disconnected,
+            Domain::Connected => IntegrationState::Connected,
+            Domain::Failing => IntegrationState::Failing,
+        },
+        problem: integration.problem.clone(),
+        last_refresh: integration.last_refresh.map(|at| at.to_string()),
+        tools: tools as u32,
+    }
+}
+
+pub fn integration_view(view: &IntegrationView) -> Integration {
+    integration(&view.integration, view.tools)
+}
+
 pub fn key_source(source: ports::KeySource) -> KeySource {
     match source {
         ports::KeySource::Keychain => KeySource::Keychain,
@@ -85,6 +108,7 @@ pub fn approval(approval: &friday_domain::approvals::Approval) -> Approval {
         conversation: approval.conversation.to_string(),
         tool: approval.tool.clone(),
         input: approval.input.clone(),
+        reason: Some(approval.reason.clone()),
         requested_at: approval.requested_at.to_string(),
     }
 }
@@ -109,12 +133,24 @@ pub fn settings(settings: &domain_settings::Settings, location: String, exists: 
         location,
         exists,
         default_provider: settings.default_provider.clone(),
+        private_provider: settings.private_provider.clone(),
         providers: settings
             .providers
             .iter()
             .map(|(name, provider)| ProviderInfo {
                 name: name.clone(),
                 model: provider.model().to_string(),
+            })
+            .collect(),
+        keys: settings
+            .keys()
+            .into_iter()
+            .map(|(name, used_for)| KeyInfo {
+                name,
+                used_for: match used_for {
+                    domain_settings::KeyUse::Model => KeyUse::Model,
+                    domain_settings::KeyUse::Search => KeyUse::Search,
+                },
             })
             .collect(),
         assistant_name: assistant.name.clone(),
@@ -126,6 +162,7 @@ pub fn settings(settings: &domain_settings::Settings, location: String, exists: 
 pub fn settings_changes(wire: SettingsChanges) -> domain_settings::SettingsChanges {
     domain_settings::SettingsChanges {
         default_provider: wire.default_provider,
+        private_provider: text_change(wire.private_provider),
         models: wire.models,
         assistant_name: wire.assistant_name,
         user_name: text_change(wire.user_name),
@@ -146,7 +183,8 @@ pub fn summary(conversation: &Conversation) -> ConversationSummary {
 }
 
 /// Flattens stored messages into what a chat view shows.
-pub fn transcript(messages: &[StoredMessage]) -> Vec<TranscriptItem> {
+/// `known_links` says which links in an answer can open without asking.
+pub fn transcript(messages: &[StoredMessage], known_links: impl Fn(&str) -> Vec<WebAddress>) -> Vec<TranscriptItem> {
     let mut items = Vec::new();
     for stored in messages {
         let (seq, at) = (stored.seq, stored.created_at.to_string());
@@ -162,6 +200,7 @@ pub fn transcript(messages: &[StoredMessage]) -> Vec<TranscriptItem> {
                     seq,
                     at: at.clone(),
                     text: text.clone(),
+                    known_links: known_links(text).iter().map(ToString::to_string).collect(),
                 },
                 (ContentBlock::ToolUse { id, name, input }, _) => TranscriptItem::ToolCall {
                     seq,
@@ -216,6 +255,12 @@ pub fn task(task: &domain_work::Task) -> Task {
         goal_id: task.goal.map(|id| id.to_string()),
         source: task.origin.source.clone(),
         external_id: task.origin.external_id.clone(),
+        imported: task.origin.is_imported().then(|| ImportedDetails {
+            description: task.details.description.clone(),
+            link: task.details.link.clone(),
+            submitted: task.details.submitted,
+            gone: task.details.gone,
+        }),
         created_at: task.created_at.to_string(),
         updated_at: task.updated_at.to_string(),
     }
@@ -233,6 +278,12 @@ pub fn event(event: &domain_schedule::CalendarEvent) -> CalendarEvent {
         status: event_status(event.status),
         source: event.origin.source.clone(),
         external_id: event.origin.external_id.clone(),
+        imported: event.origin.is_imported().then(|| ImportedDetails {
+            description: event.details.description.clone(),
+            link: event.details.link.clone(),
+            submitted: false,
+            gone: event.details.gone,
+        }),
     }
 }
 
@@ -402,7 +453,7 @@ mod tests {
             ),
             stored(3, Message::assistant(vec![text("It's 10.")])),
         ];
-        let items = transcript(&messages);
+        let items = transcript(&messages, |_| vec![]);
         assert_eq!(items.len(), 4);
         assert!(matches!(&items[0], TranscriptItem::User { text, .. } if text == "Time?"));
         assert!(matches!(&items[1], TranscriptItem::ToolCall { tool, .. } if tool == "get_current_time"));

@@ -9,6 +9,7 @@ mod args;
 mod chat;
 mod conversations;
 mod daemon;
+mod integrations;
 mod link;
 #[cfg(all(test, unix))]
 mod parity;
@@ -56,6 +57,7 @@ async fn run(cli: Cli) -> Result<()> {
         Command::Chat(args) => chat::chat(place, args).await,
         Command::Ask { question, local } => chat::ask(place, &question.join(" "), local).await,
         Command::Stop { conversation } => conversations::stop(place, conversation).await,
+        Command::Retry { conversation } => chat::retry(place, conversation).await,
         Command::History { search, limit, all } => conversations::history(place, search, limit, all).await,
         Command::Show { conversation } => conversations::show(place, conversation).await,
         Command::Rename { conversation, title } => conversations::rename(place, conversation, title.join(" ")).await,
@@ -85,6 +87,7 @@ async fn run(cli: Cli) -> Result<()> {
         }
         Command::Settings(command) => settings::settings(place, command).await,
         Command::Auth(command) => settings::auth(place, command).await,
+        Command::Integrations { command } => integrations::integrations(place, command).await,
         Command::Config(command) => settings::config(place, command).await,
         Command::Status => daemon::status(place).await,
         Command::Daemon(DaemonCommand::Start) => daemon::start(place).await,

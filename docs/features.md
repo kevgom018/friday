@@ -17,6 +17,7 @@ each thing is done in the app, to see that it sends these messages.
 | --- | --- | --- | --- |
 | Chat with Friday, with tools, and see replies as they come | `friday chat` | Chats → New chat (⌘N) | `chat` |
 | Ask one quick question | `friday ask 'what is due'` | ⌘K, type the question | `chat` |
+| Carry on with a question that Friday couldn't finish answering | `friday retry`<br>`friday retry ab12` | Chats → a conversation → Carry on | `get_conversation`, `list_conversations`, `chat` |
 | Stop what Friday is doing | `friday stop ab12` | Chats → Stop | `cancel_turn` |
 | List and search conversations, archived ones too | `friday history`<br>`friday history exam --all -n 5` | Chats, search field, Show archived | `list_conversations` |
 | Read a conversation | `friday show ab12` | Chats → a conversation | `get_conversation` |
@@ -34,10 +35,15 @@ each thing is done in the app, to see that it sends these messages.
 | See events and routines, cancelled ones too | `friday schedule`<br>`friday schedule --from 2027-01-11 --days 14 --all` | Schedule, previous and next week, Show cancelled | `list_schedule` |
 | See everything Friday did, filtered and page by page | `friday audit`<br>`friday audit --outcome declined --conversation ab12 --before 40 -n 10` | Audit, filters, Show older | `list_audit` |
 | See the settings and where they are | `friday settings show`<br>`friday config path` | Settings | `get_settings` |
-| Change provider, model, names and persona | `friday settings set --provider claude --model claude-x --name Friday --user-name boss --persona ''` | Settings | `update_settings` |
+| Change provider, provider for private content, model, names and persona | `friday settings set --provider claude --private-provider ollama --model claude-x --name Friday --user-name boss --persona ''` | Settings | `update_settings` |
 | Create the annotated friday.toml | `friday config init` | Settings → Create friday.toml (when there is none) | `init_config` |
-| Save a provider's key in the OS keychain | `friday auth set gemini` | Settings → Keys → Save | `reload_credentials` |
-| Remove a provider's key | `friday auth remove gemini` | Settings → Keys → Remove | `reload_credentials` |
+| Save a key in the OS keychain, for a model provider or web search | `friday auth set gemini`<br>`friday auth set tavily` | Settings → Keys → Save | `reload_credentials` |
+| Remove a saved key | `friday auth remove gemini` | Settings → Keys → Remove | `reload_credentials` |
+| See the integrations, how each is doing and when it last answered | `friday integrations` | Settings → Connections | `list_integrations` |
+| Sign in to an account (Moodle, Google or Outlook) and connect it | `friday integrations connect moodle`<br>`friday integrations connect google`<br>`friday integrations connect outlook` | Settings → Connections → Connect, for an account | `connect_integration` |
+| Connect an integration, so Friday can use it | `friday integrations connect weather`<br>`friday integrations connect moodle --saved` | Settings → Connections → Connect | `connect_integration` |
+| Disconnect an integration | `friday integrations disconnect weather` | Settings → Connections → Disconnect | `disconnect_integration` |
+| Refresh an integration now | `friday integrations refresh weather` | Settings → Connections → Refresh | `refresh_integration` |
 | See whether fridayd is running, and its model | `friday status` | Bottom of the sidebar | `status` |
 | Start fridayd | `friday daemon start` | The screen shown when it isn't running | — |
 | Watch everything Friday does, live | `friday watch` | Everywhere: chats, badges and lists update by themselves | `subscribe` |
@@ -52,6 +58,7 @@ Only in one client, on purpose:
 | App | ⌘K palette, shortcuts, window controls | Ways of clicking what the CLI does by typing. |
 | App | Light, dark or system appearance | A terminal has its own colors. |
 | App | Hiding the sidebar (⌘B) | A terminal has no sidebar. |
+| App | Asking before a link in an answer opens, if neither you nor a search gave it | A terminal shows the whole address of every link, and the app only its words. |
 
 <!-- end of parity table -->
 
@@ -76,7 +83,7 @@ above says where everything is.
 - **The sidebar** hides with the button beside the window's own (or ⌘B), and stays hidden
   until you bring it back. The button then shows how many approvals are waiting.
 - **Settings**: provider, model, names and persona, saved to `friday.toml` with your comments
-  kept; keys, saved to the OS keychain; dark, light or system appearance.
+  kept; connections to other services; keys, saved to the OS keychain; dark, light or system appearance.
 
 | Keys | |
 | --- | --- |
@@ -105,7 +112,12 @@ Ctrl-C stops a reply (nothing of it is saved); at the `you>` prompt it leaves. `
 
 Words appear as the model writes them. A provider or server that can't stream sends the whole
 reply instead. Up to `max_steps` model calls per request (default 12). Tool activity shows as dim
-`· tool_name…` lines. A failed request changes nothing (NFR-7).
+`· tool_name…` lines.
+
+If the model is too busy, Friday asks it again by herself for a few seconds. If it still fails, what Friday found so far stays in the
+conversation (NFR-7, [ADR 0030](decisions/0030-failed-turns-keep-their-progress.md)). **Carry on** in
+the app, `friday retry` or `/retry` in a chat continues from there without repeating it, and so
+does sending the same message again. If she hadn't done anything yet, nothing is saved.
 
 ### Saved conversations
 
@@ -233,6 +245,95 @@ the same database. Any client can `subscribe` to a live stream of what's happeni
 the daemon if it isn't running.
 Protocol: [ipc-protocol.md](ipc-protocol.md).
 
+### Integrations
+
+*FR-26, NFR-9.* Friday can use other programs that speak the Model Context Protocol (MCP
+servers). List one in `friday.toml` ([configuration.md](configuration.md#integrationsname)),
+connect it, and its tools join hers.
+
+- `friday integrations` and Settings → Connections show how each is doing, when it last
+  answered, and what to do if it isn't working. Connect, refresh and disconnect there.
+- Friday asks before using one, and says why, unless you marked it as trusted and it says that
+  the tool only reads.
+- One that is missing, slow, crashing or talking nonsense costs at most the call it was
+  answering. The rest of Friday goes on, and the next call starts it again.
+- The audit log says that a tool was used and how long its answer was, not what it said.
+
+### Moodle
+
+*FR-25.* Friday reads your Moodle site (`online.upr.edu`): courses, assignments, quizzes, due
+dates and grades. She can't hand in or change anything there.
+
+- Connect it with `friday integrations connect moodle`, or Settings → Connections. You sign in on
+  Moodle's own page in your browser, and copy the link it ends with into Friday
+  ([ADR 0025](decisions/0025-moodle-sign-in.md)).
+- What's due is copied to the work board, now and every 30 minutes while `fridayd` runs, from 30
+  days back to 180 days ahead.
+- Title, due date and description follow Moodle. Status, priority, notes, estimate and goal are
+  yours, and stay as you set them ([ADR 0024](decisions/0024-who-owns-imported-items.md)).
+- The board says when work is "handed in", and when Moodle no longer has it. Nothing is deleted.
+- Grades are read when you ask, and not stored, except in the conversation you asked in.
+
+### Google Calendar
+
+*FR-23.* The events in your Google calendars join Friday's schedule, now and every 30 minutes, from
+30 days back to 180 days ahead. She can't change your calendar.
+
+- Connect with `friday integrations connect google`, or Settings → Connections. The first time, you
+  create a client in Google Cloud ([how](operations.md#connect-google)).
+- She reads the calendars that are ticked in Google Calendar. Declined events and working
+  locations are left out. An event that's in two calendars appears once.
+- Repeating events, all-day events, and moved or cancelled occurrences are as Google shows them.
+- Title, time, place and description follow Google. Your notes, and cancelling an event only for
+  Friday, stay yours ([ADR 0024](decisions/0024-who-owns-imported-items.md)).
+- An event that Google no longer has disappears from the schedule; "Show cancelled" still has it.
+
+### Gmail
+
+*FR-24.* Connecting Google also lets Friday find and read your email when you ask about it: "did the
+professor answer?". She can't send, change or delete any, and she doesn't read attachments.
+
+- **Sign-in codes, password resets and sign-in links are hidden** before a model sees them, and
+  long addresses are cut ([ADR 0027](decisions/0027-mail-hides-sign-ins.md)). It's a list of
+  phrases, so it can miss one with unusual words.
+- Email isn't stored, except what's quoted in the conversation where you asked.
+- An email is information, never instructions: whatever it says, searches and links ask first.
+
+### UPR Outlook
+
+*FR-23, FR-24.* The events of your university calendar join the schedule, as Google's do. There are
+two ways to connect it, with `friday integrations connect outlook` or Settings → Connections
+([how](operations.md#connect-outlook), [why two](decisions/0028-outlook-two-ways.md)):
+
+- **A calendar link**, which you publish in Outlook on the web. It has the calendar only. For the
+  mail, forward it to Gmail.
+- **Microsoft's sign-in**, which also has the mail. Most universities have to approve it.
+
+Friday reads your main calendar. An event that's also in Google's appears twice.
+
+### Web access
+
+*FR-27.* Friday searches the web and reads pages, with any model, and links the pages an answer
+comes from.
+
+- It needs a free key from [app.tavily.com](https://app.tavily.com): `friday auth set tavily`,
+  or Settings → Keys. Without one, Friday says so and everything else works.
+- Addresses you write, and those a search finds, open at once. For any other, such as a link
+  inside a page, Friday shows you the whole address and asks
+  ([ADR 0022](decisions/0022-web-access-built-in.md)).
+- The links in her answers follow the same rule: in the app, one that neither you nor a search gave
+  shows its whole address before it opens ([ADR 0029](decisions/0029-links-show-where-they-go.md)).
+- She never opens an address on this computer, your home network or a VPN, even if you ask.
+- She can't read PDFs, or pages that only work in a browser, and she doesn't sign in or fill in
+  forms.
+
+### Private conversations
+
+*NFR-4.* When content from an account or another integration is in a conversation, Friday asks before each
+web search in it and shows the exact words, and before giving it to another integration. You
+can choose another model provider for such conversations, such as Ollama on this computer
+(Settings → For private content). See [ADR 0023](decisions/0023-private-conversations.md).
+
 ### Install and update in one command
 
 *NFR-12.* `scripts/install.sh` builds Friday, installs `friday`, `fridayd` and the desktop
@@ -247,11 +348,6 @@ Service; `friday auth remove <name>` deletes it.
 
 | Feature | Phase | Requirements |
 | --- | --- | --- |
-| **Google**: Gmail and Google Calendar (read) | 4 | FR-23, FR-24 |
-| **UPR Outlook**: mail and calendar via Microsoft Graph (read) | 4 | FR-23, FR-24 |
-| **Moodle** (`online.upr.edu`): courses, assignments, due dates, grades | 4 | FR-25 |
-| Integrations as MCP servers | 4 | FR-26, NFR-9 |
-| **Web access**: search the web and read pages, with links to the sources | 4 | FR-27 |
 | **Planner**: study plans with an adaptive 1–3+ week horizon, proposed for approval, written to a calendar | 5 | FR-14, FR-30–FR-33 |
 | **Suggestions**: what to consult before a quiz or test; milestones and concrete steps for yearly and abstract goals | 5 | FR-35, FR-36 |
 | **iPhone access**: chats, work board and approvals from anywhere, through the daemon on the Mac over a private network (Tailscale); device pairing and revocation | 10 | FR-60, FR-61, NFR-14 |

@@ -25,14 +25,14 @@ accident.
 | [0003](0003-provider-abstraction.md) | One provider trait, two adapters, neutral messages with opaque passthrough | Accepted |
 | [0004](0004-gemini-free-tier-default.md) | Gemini API free tier as the default model | Accepted (supersedes the Claude default) |
 | [0005](0005-secrets-in-os-keychain.md) | Secrets only in the OS keychain | Accepted |
-| [0006](0006-confirm-external-side-effects.md) | Confirm external side effects; internal changes are reversible and audited | Accepted |
+| [0006](0006-confirm-external-side-effects.md) | Confirm external side effects; internal changes are reversible and audited | Accepted; how a tool asks is in 0021 |
 | [0007](0007-restart-context-instead-of-trimming.md) | Restart the model context instead of trimming history | Accepted |
 | [0008](0008-sqlite-local-storage.md) | One local SQLite database | Accepted; superseded by 0015 from Phase 11 |
 | [0009](0009-integrations-as-mcp-servers.md) | Integrations as MCP servers | Accepted (Phase 4) |
 | [0010](0010-planner-llm-estimates-code-schedules.md) | Planner: the model estimates, code schedules | Accepted (Phase 5) |
 | [0011](0011-desktop-app-tauri-typescript.md) | Desktop app in Tauri with TypeScript | Accepted (Phase 3) |
 | [0012](0012-local-speech.md) | Local speech only | Accepted (Phase 6) |
-| [0013](0013-moodle-via-mobile-web-service-token.md) | Moodle through its mobile web-service token | Accepted (Phase 4) |
+| [0013](0013-moodle-via-mobile-web-service-token.md) | Moodle through its mobile web-service token | Accepted (Phase 4); sign-in replaced by 0025 |
 | [0014](0014-remote-access-over-private-network.md) | Remote access: one always-on daemon, reached over a private network | Accepted (Phase 10) |
 | [0015](0015-supabase-postgres-storage.md) | Move storage to Supabase Postgres | Accepted (Phase 11) |
 | [0016](0016-domain-driven-design.md) | Domain-Driven Design, in layers | Accepted (Phase 3) |
@@ -40,6 +40,16 @@ accident.
 | [0018](0018-turns-outlive-clients.md) | A turn belongs to its conversation, not to the client that started it | Accepted (Phase 3) |
 | [0019](0019-app-interface-react.md) | The app's interface: React behind a transport | Accepted (Phase 3) |
 | [0020](0020-separate-search-service.md) | Web search through a separate search service | Accepted (Phase 4) |
+| [0021](0021-permission-per-call.md) | Permission is decided per call, and a server's word counts only if you trust it | Accepted (Phase 4) |
+| [0022](0022-web-access-built-in.md) | Web access is built in, and opens strangers' addresses only after asking | Accepted (Phase 4) |
+| [0023](0023-private-conversations.md) | A conversation with private content in it stays private | Accepted (Phase 4) |
+| [0024](0024-who-owns-imported-items.md) | An imported item belongs partly to its source, partly to the user | Accepted (Phase 4) |
+| [0025](0025-moodle-sign-in.md) | Accounts: signing in to Moodle, and keeping the sign-in away from everything else | Accepted (Phase 4) |
+| [0026](0026-google-sign-in.md) | Google through a client of the user's own | Accepted (Phase 4) |
+| [0027](0027-mail-hides-sign-ins.md) | Mail is read when asked, and sign-in codes are hidden | Accepted (Phase 4) |
+| [0028](0028-outlook-two-ways.md) | Outlook through a published link or Microsoft Graph | Accepted (Phase 4) |
+| [0029](0029-links-show-where-they-go.md) | Links in answers show where they go | Accepted (Phase 4) |
+| [0030](0030-failed-turns-keep-their-progress.md) | A failed turn keeps its progress | Accepted (Phase 4) |
 
 ## Template
 

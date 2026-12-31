@@ -2,8 +2,8 @@
 
 A personal AI assistant that runs on your own computers. Friday keeps your goals, tasks
 and schedule, and turns them into concrete next steps: what is due, what to do today,
-how to prepare for an exam. Web access, email, calendars and Moodle, a planner and voice are
-on the way.
+how to prepare for an exam. She searches the web, and reads your Moodle, calendars and email.
+A planner and voice are on the way.
 
 ## Where it comes from
 
@@ -12,10 +12,10 @@ Friday's goals:
 
 | Blue Drop's goal | In Friday |
 | --- | --- |
-| Gather what's due from Moodle, Outlook, Gmail and their calendars into one to-do list | The work board and schedule are here; the sources come in Phase 4 |
+| Gather what's due from Moodle, Outlook, Gmail and their calendars into one to-do list | Here: Moodle, Google and Outlook fill the work board and the schedule. Email is read when you ask |
 | Judge how hard and how long each task is, and plan its preparation, work and review before the deadline | Phase 5, the planner |
 | A to-do list that develops itself over the coming day, week and month | Phase 5 |
-| Recommend what to consult, for theory and practice, before a quiz or test | Phase 5, using web access from Phase 4 |
+| Recommend what to consult, for theory and practice, before a quiz or test | Phase 5, using the web access that's here |
 | Yearly goals with milestones, and concrete steps toward abstract ones such as "be healthy" | Goals are here; suggested milestones and steps come in Phase 5 |
 
 Friday expands on that idea: from a student's organizer to a personal assistant you talk to,
@@ -26,10 +26,10 @@ The code is new, in Rust. The original Python code is kept at the `blue-drop-arc
 
 ## Status
 
-Phases 0–3 are done: a background daemon, and a CLI and a desktop app that can
-both do everything: chat with tools on Gemini (default), Claude, Ollama or vLLM, saved
-conversations, a work board, a schedule, approvals and an audit log. Next is Phase 4: web
-access, calendars, email and Moodle. See [docs/plan.md](docs/plan.md).
+Phases 0–4 are built: a background daemon, and a CLI and a desktop app that can both do
+everything: chat with tools on Gemini (default), Claude, Ollama or vLLM, saved conversations, a
+work board, a schedule, approvals and an audit log; web access; and Moodle, Google and Outlook,
+read-only. Next is Phase 5, the planner. See [docs/plan.md](docs/plan.md).
 
 ## Quick start
 
@@ -42,6 +42,16 @@ friday auth set gemini        # a free key from https://aistudio.google.com/apik
 open -a Friday                # the app, or from the applications menu on Linux
 friday                        # or chat in the terminal
 ```
+
+Then, for each one you want ([how](docs/operations.md)):
+
+```sh
+friday auth set tavily                 # web search, with a free key from https://app.tavily.com
+friday integrations connect moodle
+friday integrations connect google     # or outlook
+```
+
+Some other commands:
 
 ```sh
 friday history                # saved conversations

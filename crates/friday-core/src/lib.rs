@@ -17,20 +17,29 @@ use friday_application::agent::Agent;
 use friday_application::approvals::ApprovalService;
 use friday_application::audit::AuditService;
 use friday_application::conversations::ConversationService;
-use friday_application::ports::{Clock, EventPublisher, SystemClock, ToolRegistry};
+use friday_application::imports::ImportService;
+use friday_application::integrations::{IntegrationService, Toolbox};
+use friday_application::mail::MailService;
+use friday_application::ports::{Clock, EventPublisher, Models, SecretStore, SystemClock, ToolRegistry};
 use friday_application::schedule::ScheduleService;
 use friday_application::settings::SettingsService;
 use friday_application::titles::TitleService;
 use friday_application::turns::TurnService;
+use friday_application::web::{KnownAddresses, WebService};
 use friday_application::work::WorkService;
 use friday_domain::audit::AuditLog;
+use friday_domain::settings::{SearchKind, Settings};
+use friday_infrastructure::accounts::Accounts;
+use friday_infrastructure::mcp::{Limits, McpHost};
+use friday_infrastructure::secrets::Keychain;
 use friday_infrastructure::settings::TomlSettings;
 use friday_infrastructure::sqlite::Database;
+use friday_infrastructure::web::{HttpPageReader, Tavily};
 use friday_infrastructure::{llm, paths, tools as system_tools};
 use friday_protocol::{AssistantState, Event};
 use tokio::sync::broadcast;
 
-use status::Assistant;
+use status::{Assistant, Loaded};
 
 pub use connection::Connection;
 
@@ -46,6 +55,10 @@ pub struct Friday {
     turns: TurnService,
     titles: TitleService,
     settings: SettingsService,
+    integrations: Arc<IntegrationService>,
+    toolbox: Arc<Toolbox>,
+    secrets: Arc<dyn SecretStore>,
+    known_addresses: Arc<KnownAddresses>,
     audit_log: Arc<dyn AuditLog>,
     clock: Arc<dyn Clock>,
     assistant: Assistant,
@@ -56,14 +69,20 @@ impl Friday {
     /// Opens the user's database and settings. `config` overrides where `friday.toml` is.
     pub fn open(config: Option<&Path>) -> Result<Arc<Self>> {
         let database = Database::open(&paths::database_file()?)?;
-        Ok(Self::new(database, TomlSettings::locate(config)?))
+        Ok(Self::new(
+            database,
+            TomlSettings::locate(config)?,
+            Arc::new(Keychain::open()),
+        ))
     }
 
-    pub fn new(database: Database, settings: TomlSettings) -> Arc<Self> {
+    pub fn new(database: Database, settings: TomlSettings, secrets: Arc<dyn SecretStore>) -> Arc<Self> {
         let database = Arc::new(database);
         let clock: Arc<dyn Clock> = Arc::new(SystemClock);
         let (sender, _) = broadcast::channel(EVENT_BUFFER);
         let events: Arc<dyn EventPublisher> = Arc::new(events::Broadcast(sender.clone()));
+        let settings = Arc::new(settings);
+        let toolbox = Arc::new(Toolbox::default());
         Arc::new(Self {
             conversations: ConversationService::new(database.clone(), events.clone(), clock.clone()),
             work: Arc::new(WorkService::new(
@@ -82,7 +101,22 @@ impl Friday {
             approvals: Arc::new(ApprovalService::new(clock.clone())),
             turns: TurnService::new(database.clone(), events.clone(), clock.clone()),
             titles: TitleService::new(database.clone(), events.clone()),
-            settings: SettingsService::new(Arc::new(settings), events),
+            integrations: Arc::new(IntegrationService::new(
+                database.clone(),
+                settings.clone(),
+                Arc::new(McpHost::new(
+                    Accounts::new(secrets.clone(), settings.clone()),
+                    Limits::default(),
+                )),
+                toolbox.clone(),
+                ImportService::new(database.clone(), database.clone(), events.clone(), clock.clone()),
+                events.clone(),
+                clock.clone(),
+            )),
+            toolbox,
+            secrets,
+            known_addresses: Arc::default(),
+            settings: SettingsService::new(settings, events),
             audit_log: database,
             clock,
             assistant: Assistant::default(),
@@ -102,12 +136,12 @@ impl Friday {
             self.publish(Event::StatusUpdated {
                 state: AssistantState::Loading,
             });
-            let loaded = self.build_agent().await.map(Arc::new);
+            let loaded = self.build_agent().await;
             if self.assistant.set(generation, &loaded) {
                 self.publish(Event::StatusUpdated {
                     state: self.status().await.state,
                 });
-                return loaded;
+                return loaded.map(|loaded| loaded.agent);
             }
         }
     }
@@ -115,11 +149,16 @@ impl Friday {
     /// Loads the assistant without making anyone wait. macOS may take as long as the user
     /// does to answer "allow access to this key?".
     pub fn load_in_background(self: &Arc<Self>) {
+        self.integrations.start();
         let friday = self.clone();
         tokio::spawn(async move {
             tracing::info!("loading the model provider (macOS may ask to allow reading its key: choose Always Allow)");
             match friday.agent().await {
-                Ok(agent) => tracing::info!("provider: {} ({})", agent.provider().name(), agent.provider().model()),
+                Ok(agent) => tracing::info!(
+                    "provider: {} ({})",
+                    agent.models().usual.name(),
+                    agent.models().usual.model()
+                ),
                 Err(err) => tracing::warn!("Friday can't answer yet: {err:#}"),
             }
         });
@@ -136,22 +175,50 @@ impl Friday {
         let _ = self.events.send(event);
     }
 
-    async fn build_agent(&self) -> Result<Agent> {
+    async fn build_agent(&self) -> Result<Loaded> {
         let settings = self.settings.load().await?;
-        let name = settings.default_provider.clone();
-        let provider = settings.provider(&name)?.clone();
-        // Reading a key can block while macOS asks the user, so it gets its own thread.
-        let provider = tokio::task::spawn_blocking(move || llm::build_provider(&name, &provider)).await??;
+        let (models, search) = {
+            // Reading a key can block while macOS asks the user, so it gets its own thread.
+            let (settings, secrets) = (settings.clone(), self.secrets.clone());
+            tokio::task::spawn_blocking(move || adapters(&settings, secrets.as_ref())).await??
+        };
+        let search_key = search.key_source();
+        let web = WebService::new(
+            Arc::new(search),
+            Arc::new(HttpPageReader::new()?),
+            self.known_addresses.clone(),
+        );
         let mut registry = ToolRegistry::new();
         system_tools::register_builtins(&mut registry, paths::data_dir()?);
         tools::register_record_tools(&mut registry, self.work.clone(), self.schedule.clone());
-        Ok(Agent::new(
-            provider,
+        tools::register_web_tools(&mut registry, Arc::new(web));
+        tools::register_mail_tools(&mut registry, Arc::new(MailService::new(self.toolbox.clone())));
+        let agent = Agent::new(
+            models,
             registry,
+            self.toolbox.clone(),
             settings.assistant,
             self.approvals.clone(),
             self.audit_log.clone(),
             self.clock.clone(),
-        ))
+        );
+        Ok(Loaded {
+            agent: Arc::new(agent),
+            search_key,
+        })
     }
+}
+
+/// The adapters that need keys.
+fn adapters(settings: &Settings, secrets: &dyn SecretStore) -> Result<(Models, Tavily)> {
+    let provider = |name: &str| llm::build_provider(name, settings.provider(name)?, secrets);
+    let private = settings.private_provider.as_ref();
+    let models = Models {
+        usual: provider(&settings.default_provider)?,
+        private: private.map(|name| provider(name)).transpose()?,
+    };
+    let search = match settings.search.kind {
+        SearchKind::Tavily => Tavily::new(&settings.search, secrets)?,
+    };
+    Ok((models, search))
 }

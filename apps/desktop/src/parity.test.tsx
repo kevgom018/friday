@@ -6,7 +6,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { CAPABILITIES } from "./protocol";
-import { APPROVAL, CHAT, FakeFriday, GOAL, start, TASK } from "./test/fake";
+import { APPROVAL, CHAT, FakeFriday, GOAL, MOODLE, start, TASK, WEATHER } from "./test/fake";
 
 type App = ReturnType<typeof start>;
 type Way = {
@@ -44,6 +44,17 @@ const WAYS: Record<keyof typeof CAPABILITIES, Way> = {
       await user.keyboard("what is due?");
       await user.click(await screen.findByRole("menuitem", { name: "Ask Friday: what is due?" }));
       expect(friday.all("chat")[0]?.text).toBe("what is due?");
+    },
+  },
+  RetryTurn: {
+    at: "/chats",
+    given: (friday) => {
+      friday.unfinished = "When is the exam?";
+    },
+    do: async ({ user, friday }) => {
+      await user.click(await screen.findByRole("link", { name: /Exam prep/ }));
+      await user.click(await button("Carry on"));
+      expect(friday.all("chat")).toMatchObject([{ conversation: CHAT.id, text: "When is the exam?" }]);
     },
   },
   StopTurn: {
@@ -272,6 +283,7 @@ const WAYS: Record<keyof typeof CAPABILITIES, Way> = {
       const model = await field("Model");
       await app.user.clear(model);
       await app.user.type(model, "llama");
+      await pick(app, /For private content/, "ollama");
       await app.user.type(await field("What it calls you"), "boss");
       await app.user.type(await field("Persona"), "Dry humor");
       await app.user.type(await field(/Assistant.s name/), "!");
@@ -281,6 +293,7 @@ const WAYS: Record<keyof typeof CAPABILITIES, Way> = {
         {
           type: "update_settings",
           default_provider: "ollama",
+          private_provider: "ollama",
           models: { ollama: "llama" },
           assistant_name: "Friday!",
           user_name: "boss",
@@ -305,6 +318,8 @@ const WAYS: Record<keyof typeof CAPABILITIES, Way> = {
       await screen.findByText("Saved in the keychain.");
       expect(friday.hosted).toEqual(["save gemini (9 characters)"]);
       expect(key.value).toBe("");
+      await user.type(await screen.findByLabelText("Key for tavily"), "another{Enter}");
+      await waitFor(() => expect(friday.hosted).toContain("save tavily (7 characters)"));
     },
   },
   RemoveKey: {
@@ -314,6 +329,49 @@ const WAYS: Record<keyof typeof CAPABILITIES, Way> = {
       await screen.findByText("Removed.");
       expect(friday.hosted).toEqual(["remove gemini"]);
     },
+  },
+  ViewIntegrations: {
+    at: "/settings",
+    do: async () => {
+      const weather = await screen.findByRole("listitem", { name: "Weather" });
+      expect(weather.textContent).toMatch(/connected.*2 tools · last refresh/);
+    },
+  },
+  SignIn: {
+    at: "/settings",
+    given: (friday) => {
+      friday.integrations = [MOODLE];
+    },
+    do: async ({ user, friday }) => {
+      await user.click(await button("Connect Moodle"));
+      await user.click(await button("Open Moodle"));
+      const link = "friday://token=c2VjcmV0";
+      await user.type(await screen.findByLabelText("Link"), link);
+      await user.click(await button("Connect"));
+      expect(friday.hosted).toEqual(["open Moodle", `save the link (${link.length} characters)`]);
+      expect(friday.all("connect_integration")).toEqual([{ type: "connect_integration", name: "moodle" }]);
+      // What signs in never goes to the daemon.
+      expect(JSON.stringify(friday.sent)).not.toContain("c2VjcmV0");
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    },
+  },
+  ConnectIntegration: {
+    at: "/settings",
+    given: (friday) => {
+      friday.integrations = [{ ...WEATHER, state: "disconnected", tools: 0 }];
+    },
+    do: async ({ user, friday }) => {
+      await user.click(await button("Connect Weather"));
+      expect(friday.all("connect_integration")).toEqual([{ type: "connect_integration", name: "weather" }]);
+    },
+  },
+  DisconnectIntegration: {
+    at: "/settings",
+    do: async ({ user }) => user.click(await button("Disconnect Weather")),
+  },
+  RefreshIntegration: {
+    at: "/settings",
+    do: async ({ user }) => user.click(await button("Refresh Weather")),
   },
   Status: {
     at: "/work",

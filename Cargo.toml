@@ -31,9 +31,15 @@ async-trait = "0.1"
 chrono = "0.4"
 clap = { version = "4", features = ["derive"] }
 directories = "5"
+dom_smoothie = "0.20"
+ipnet = "2"
+md-5 = "0.11"
+oauth2 = { version = "5.1", default-features = false }
 keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+rmcp = { version = "3.17", default-features = false, features = ["client", "server", "transport-child-process"] }
 rpassword = "7"
+rrule = "0.14"
 rusqlite = { version = "0.44", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -49,6 +55,7 @@ toml_edit = "0.22"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 ts-rs = { version = "12", features = ["serde-json-impl", "no-serde-warnings"] }
+url = "2"
 uuid = { version = "1", features = ["v4"] }
 tempfile = "3"
 

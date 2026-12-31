@@ -6,12 +6,16 @@ pub mod agent;
 pub mod approvals;
 pub mod audit;
 pub mod conversations;
+pub mod imports;
+pub mod integrations;
+pub mod mail;
 pub mod ports;
 pub mod schedule;
 pub mod settings;
 pub mod time;
 pub mod titles;
 pub mod turns;
+pub mod web;
 pub mod work;
 
 #[cfg(test)]

@@ -48,7 +48,11 @@ pub async fn chat(place: &Place, args: ChatArgs) -> Result<()> {
                 println!("Started a new conversation.");
             }
             text => {
-                if let Err(err) = chat.turn(text).await {
+                let said = match text {
+                    "/retry" => chat.retry("/retry").await,
+                    text => chat.say(text, "/retry").await,
+                };
+                if let Err(err) = said {
                     eprintln!("error: {err:#}");
                 }
             }
@@ -60,7 +64,17 @@ pub async fn ask(place: &Place, question: &str, local: bool) -> Result<()> {
     if question.trim().is_empty() {
         bail!("usage: friday ask <question>");
     }
-    Chat::open(place, local).await?.turn(question).await
+    Chat::open(place, local).await?.say(question, "`friday retry`").await
+}
+
+/// Carries on where a failed turn left off, in the latest conversation unless given another.
+pub async fn retry(place: &Place, conversation: Option<String>) -> Result<()> {
+    let mut chat = Chat::open(place, false).await?;
+    chat.conversation = Some(match conversation {
+        Some(given) => given,
+        None => chat.latest().await?,
+    });
+    chat.retry("`friday retry`").await
 }
 
 struct Chat {
@@ -119,9 +133,15 @@ impl Chat {
             .await?
         {
             DaemonMessage::Conversation {
-                summary, transcript, ..
+                summary,
+                transcript,
+                unfinished,
+                ..
             } => {
                 print_transcript(&summary, &transcript, Some(RESUME_LINES));
+                if unfinished.is_some() {
+                    println!("{}", dim("  … not finished; /retry carries on"));
+                }
                 self.conversation = Some(summary.id);
                 Ok(())
             }
@@ -136,6 +156,40 @@ impl Chat {
         match self.link.request(ClientMessage::Status).await? {
             DaemonMessage::Status { provider, model, .. } => Ok(format!("Friday (local, {provider} / {model}).")),
             other => unexpected(other),
+        }
+    }
+
+    /// The question here that Friday couldn't finish answering.
+    async fn unfinished(&mut self) -> Result<Option<String>> {
+        let Some(conversation) = self.conversation.clone() else {
+            return Ok(None);
+        };
+        let get = ClientMessage::GetConversation { conversation };
+        match self.link.request(get).await? {
+            DaemonMessage::Conversation { unfinished, .. } => Ok(unfinished),
+            other => unexpected(other),
+        }
+    }
+
+    /// Sends the unfinished question again, which carries on from what's saved.
+    async fn retry(&mut self, how: &str) -> Result<()> {
+        let Some(question) = self.unfinished().await? else {
+            bail!("there is nothing to carry on with in this conversation");
+        };
+        println!("{}", dim(&format!("Carrying on with: {question}")));
+        self.say(&question, how).await
+    }
+
+    /// Runs a turn. If it fails halfway, the error also says `how` to carry on.
+    async fn say(&mut self, text: &str, how: &str) -> Result<()> {
+        let Err(err) = self.turn(text).await else {
+            return Ok(());
+        };
+        match self.unfinished().await {
+            Ok(Some(question)) if question == text.trim() => {
+                bail!("{err:#}\nWhat Friday found so far is saved; {how} carries on from there.")
+            }
+            _ => Err(err),
         }
     }
 
@@ -163,8 +217,16 @@ impl Chat {
                     DaemonMessage::ToolFinished { name, ok: false } => {
                         println!("{}", dim(&format!("  · {name} failed")));
                     }
-                    DaemonMessage::ConfirmRequest { approval, tool, input } => {
+                    DaemonMessage::ConfirmRequest {
+                        approval,
+                        tool,
+                        input,
+                        reason,
+                    } => {
                         println!("Friday wants to run `{tool}` with {input}");
+                        if let Some(reason) = reason {
+                            println!("{}", dim(&reason));
+                        }
                         prompt("Allow? [y/N] ");
                         asking = Some(approval);
                     }

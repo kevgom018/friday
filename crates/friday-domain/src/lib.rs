@@ -13,10 +13,13 @@ pub mod assistant;
 pub mod audit;
 pub mod conversations;
 pub mod events;
+pub mod integrations;
+pub mod mail;
 pub mod messages;
 pub mod schedule;
 pub mod settings;
 mod shared;
+pub mod web;
 pub mod work;
 
 pub use shared::{Change, ClientSource, Timestamp, Title};

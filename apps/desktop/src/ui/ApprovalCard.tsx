@@ -17,6 +17,7 @@ export function ApprovalCard({ approval, children }: { approval: Approval; child
           {ago(approval.requested_at)}
         </time>
       </header>
+      {approval.reason && <p className="hint">{approval.reason}</p>}
       <ToolInput input={approval.input} />
       <Problem>{error}</Problem>
       <footer>

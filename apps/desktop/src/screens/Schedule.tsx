@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Button, Dialog, DialogTrigger, Popover } from "react-aria-components";
 import { addDays, isoDate, startOfDay, time, words } from "../format";
 import type { CalendarEvent, Routine } from "../protocol";
-import { useRead } from "../state/friday";
+import { useChange, useFriday, useRead } from "../state/friday";
 import { Action, Badge, IconAction, Problem, ScreenHeader, Toggle } from "../ui/parts";
 import { eventsOn, monday, place, routinesOn } from "./week";
 
@@ -134,7 +134,11 @@ function RoutineBand({ routine, style }: { routine: Routine; style: React.CSSPro
 function EventButton({ event }: { event: CalendarEvent }) {
   const start = new Date(event.start);
   const end = new Date(event.end);
-  const isCancelled = event.status === "cancelled";
+  const { imported } = event;
+  const isCancelled = event.status === "cancelled" || imported?.gone === true;
+  const link = imported?.link;
+  const { host } = useFriday();
+  const { error, run } = useChange();
   const when = event.all_day ? "All day" : `${time(start)} – ${time(end)}`;
   return (
     <DialogTrigger>
@@ -150,12 +154,16 @@ function EventButton({ event }: { event: CalendarEvent }) {
             {start.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })} ·{" "}
             {when}
           </p>
-          {isCancelled && <Badge tone="bad">cancelled</Badge>}
+          {event.status === "cancelled" && <Badge tone="bad">cancelled</Badge>}
+          {imported?.gone && <Badge tone="warn">no longer in {words(event.source)}</Badge>}
           {event.location && <p>{event.location}</p>}
           {event.notes && <p>{event.notes}</p>}
-          <p className="mono hint">
-            {words(event.source)} · {event.id.slice(0, 8)}
-          </p>
+          {imported?.description && <p className="description">{imported.description}</p>}
+          {imported && <p className="mono hint">{words(event.source)}</p>}
+          {link && host && (
+            <Action onPress={() => run(() => host.openLink(link))}>Open in {words(event.source)}</Action>
+          )}
+          <Problem>{error}</Problem>
         </Dialog>
       </Popover>
     </DialogTrigger>

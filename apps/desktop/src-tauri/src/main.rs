@@ -34,12 +34,19 @@ fn main() -> anyhow::Result<()> {
     }
     app.plugin(tauri_plugin_opener::init())
         .manage(daemon)
+        .manage(commands::SigningIn::default())
         .invoke_handler(tauri::generate_handler![
             commands::request,
             commands::chat,
             commands::subscribe,
             commands::save_key,
             commands::remove_key,
+            commands::begin_sign_in,
+            commands::finish_sign_in,
+            commands::save_calendar_link,
+            commands::has_client,
+            commands::sign_in,
+            commands::cancel_sign_in,
             commands::start_daemon,
             commands::open_link,
         ])

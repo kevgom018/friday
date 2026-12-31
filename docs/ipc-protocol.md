@@ -46,6 +46,10 @@ daemon's answers are in `crates/friday-core/src/connection.rs` and `requests.rs`
 | `update_settings` | `settings` |
 | `init_config` | `settings` |
 | `reload_credentials` | `ok` |
+| `list_integrations` | `integrations` |
+| `connect_integration` | `integration` |
+| `disconnect_integration` | `integration` |
+| `refresh_integration` | `integration` |
 | `subscribe` | `ok`, then `event` messages until the connection closes |
 | `status` | `status` |
 
@@ -88,14 +92,17 @@ The daemon replies, in order:
   stream sends no deltas, only `text`.
 - `text` can come several times (text before and after tool calls); `done.text` is all
   of it joined with newlines.
-- `error` instead of `done` means the turn failed and nothing was saved.
+- `error` instead of `done` means the turn failed. If tools had finished, their results are saved, and
+  sending the same `text` to the conversation again carries on from there. Otherwise nothing is
+  saved. `get_conversation` tells which: see `unfinished`.
 - **The turn doesn't depend on the client.** If it disconnects, the turn goes on and is
   saved ([ADR 0018](decisions/0018-turns-outlive-clients.md)).
 
 **Confirmation.** If a tool needs approval, the daemon sends
 
 ```json
-{"type": "confirm_request", "approval": "5f0c...", "tool": "save_note", "input": {"text": "..."}}
+{"type": "confirm_request", "approval": "5f0c...", "tool": "save_note", "input": {"text": "..."},
+ "reason": "It adds to your notes file."}
 ```
 
 and the turn waits for an `answer_approval` from this connection or any other. Whoever
@@ -129,7 +136,8 @@ the turn gets `cancelled`.
 {"type": "list_approvals"}
 {"type": "approvals", "items": [
   {"id": "5f0c...", "conversation": "c69deec9-...", "tool": "save_note",
-   "input": {"text": "..."}, "requested_at": "2026-12-29T15:00:00Z"}
+   "input": {"text": "..."}, "reason": "It adds to your notes file.",
+   "requested_at": "2026-12-29T15:00:00Z"}
 ]}
 {"type": "answer_approval", "approval": "5f0c", "approve": true, "source": "app"}
 ```
@@ -174,9 +182,18 @@ the model's title replaces it and a `conversation_updated` event says so.
  ]}
 ```
 
+An answer with links can have `"known_links": ["https://..."]`: those the user wrote or a search
+found. A client that shows only a link's words must show the whole address of any other, and ask,
+before opening it ([ADR 0029](decisions/0029-links-show-where-they-go.md)).
+
 If Friday is answering in this conversation right now, there is also
 `"active_turn": {"text": "...", "source": "cli"}`: what the user said, which joins the
 transcript when the turn is done.
+
+If a failed turn left its question without an answer, there is also `"unfinished": "Any news?"`. The
+transcript then ends with what Friday found. Sending that text with `chat` carries on from there,
+without adding the question again ([ADR 0030](decisions/0030-failed-turns-keep-their-progress.md)).
+It stays until that turn is done, so a client shows it only when there's no `active_turn`.
 
 Transcript items (`kind`): `user`, `assistant`, `tool_call`, `tool_result`. Runtime
 context and provider-internal blocks are left out. `seq` is the stored message
@@ -215,7 +232,9 @@ there it's an `error`. Clients ask the user before sending this.
 
 Without `id`, creates (a `title` is required); with one, edits. A missing field is left
 alone, an empty string clears an optional one, and `estimate_minutes: 0` clears the
-estimate. The reply is the saved record. Fields and values:
+estimate. The reply is the saved record. A task copied from an account has `imported`:
+`description`, `link`, `submitted` and `gone`. Its `title` and `due` can't be changed: that's an
+`error` that says where they can. Fields and values:
 [data-model.md](data-model.md#goals-and-tasks-the-work-board).
 
 ### list_schedule
@@ -227,7 +246,9 @@ estimate. The reply is the saved record. Fields and values:
  "routines": [{"id": "...", "title": "Sleep", "kind": "sleep", "days": ["mon"], "start_time": "23:00", "end_time": "07:00", "...": "..."}]}
 ```
 
-`from` defaults to today and `days` to 7 (at most 62). Routines are the active ones.
+`from` defaults to today and `days` to 7 (at most 62). Routines are the active ones. An event
+copied from a calendar has `imported`, as tasks do; with `gone`, it's listed only with
+`include_cancelled`.
 
 ### list_audit
 
@@ -249,17 +270,45 @@ page, send the last `id` as `before`.
 {"type": "settings", "settings": {
   "location": "/Users/me/Library/Application Support/friday/friday.toml", "exists": true,
   "default_provider": "gemini", "providers": [{"name": "gemini", "model": "gemini-helium"}],
+  "private_provider": "ollama",
+  "keys": [{"name": "gemini", "used_for": "model"}, {"name": "tavily", "used_for": "search"}],
   "assistant_name": "Friday", "user_name": "boss", "persona": null}}
 {"type": "update_settings", "default_provider": "claude", "models": {"claude": "claude-opus-5-5"}, "persona": ""}
 ```
 
 `update_settings` edits `friday.toml`, keeping its comments, and applies the change at once
-(running turns finish as they began). An empty string clears `user_name` or `persona`.
+(running turns finish as they began). An empty string clears `private_provider`, `user_name` or
+`persona`. `keys` lists what a key can be saved for, not whether there is one.
 Unknown fields are refused: in particular a provider's address can only be changed in the
 file, because pointing a provider at another server would send it the user's key.
 
 `init_config` writes the annotated example if there's no file. `reload_credentials` reads
 keys from the keychain again, after a client changed one.
+
+### list_integrations, connect_integration, disconnect_integration, refresh_integration
+
+```json
+{"type": "list_integrations"}
+{"type": "integrations", "items": [
+  {"name": "moodle", "account": true, "state": "connected", "problem": null, "...": "..."},
+  {"name": "weather", "account": false, "state": "failing", "problem": "there is no program `weather-mcp`; ...",
+   "last_refresh": "2026-12-30T15:00:00Z", "tools": 0}
+]}
+{"type": "connect_integration", "name": "weather"}
+{"type": "integration", "integration": {"name": "weather", "state": "connected", "...": "..."}}
+```
+
+They are the user's accounts (`account` is true), which are always listed, and the ones in
+`friday.toml`; a client can't add one, because it names a program to run. Before connecting an
+account, the client signs in and saves the result in the keychain; it never sends it here.
+Disconnecting one removes it from the keychain.
+`state` is `disconnected`, `connected` or `failing` (connected, but it didn't answer the last
+time; `problem` says what to do). `last_refresh` is the last time it answered, and `tools` how
+many tools it offers now.
+
+The last three reply when the server has answered or failed, which can take up to 30 seconds.
+If connecting fails the reply is `error` and it stays as it was. If refreshing fails the reply
+is still `integration`, with the `problem`.
 
 ### subscribe
 
@@ -287,6 +336,8 @@ those.
 | `work_updated` | `item` (`goal` or `task`), `id`, `title`, `status` | A goal or task was saved, by anyone |
 | `schedule_updated` | | An event or routine was saved |
 | `settings_updated` | | `friday.toml` was edited through the daemon |
+| `work_imported` | | An account's tasks were copied, and some are new or different |
+| `integration_updated` | `integration` (as in `list_integrations`) | Connected, disconnected, refreshed or failing |
 | `status_updated` | `state` | What `status` reports changed |
 | `lagged` | `missed` | This subscriber fell behind and missed events: refetch what it shows |
 
@@ -304,7 +355,7 @@ Example:
 
 ```json
 {"type": "status", "state": "ready", "provider": "gemini", "model": "gemini-helium",
- "key": "keychain", "version": "0.1.0", "protocol": 3}
+ "key": "keychain", "search_key": "none", "version": "0.1.0", "protocol": 3}
 ```
 
 | Field | Meaning |
@@ -312,6 +363,7 @@ Example:
 | `state` | `loading` (macOS may be asking about the key), `ready`, or `needs_setup`: everything but `chat` works |
 | `problem` | What's missing, when `state` is `needs_setup` |
 | `key` | Where the key was found: `keychain`, `environment` or `none`. Missing until loaded |
+| `search_key` | The same, for the key to search the web |
 
 Answers at once, even while loading.
 
@@ -326,7 +378,7 @@ Answers at once, even while loading.
 | --- | --- |
 | 1 | Phase 1: `chat` with a client-chosen session name, `reset`, `status`. |
 | 2 | Phase 2: stored conversations (`turn_started`, `list_conversations`, `get_conversation`, `rename_conversation`, `archive_conversation`), `subscribe` and events, `protocol` in `status`; `reset` removed. |
-| 3 | Phase 3: approvals have ids and can be answered from any connection (`answer_approval` replaces `confirm`); turns outlive their client; `cancel_turn`, `text_delta`, work board, schedule, audit and settings requests; `status` has a `state`; a malformed line gets `error` instead of closing the connection. Added since: `delete_conversation`, `conversation_deleted`. |
+| 3 | Phase 3: approvals have ids and can be answered from any connection (`answer_approval` replaces `confirm`); turns outlive their client; `cancel_turn`, `text_delta`, work board, schedule, audit and settings requests; `status` has a `state`; a malformed line gets `error` instead of closing the connection. Added since: `delete_conversation`, `conversation_deleted`; in Phase 4 the integration requests, `integration_updated`, an optional `reason` on approvals and `confirm_request`, `private_provider` and `keys` in the settings, and `search_key` in `status`. |
 
 ## Adding a message
 

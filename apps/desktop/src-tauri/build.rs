@@ -5,6 +5,12 @@ const COMMANDS: &[&str] = &[
     "subscribe",
     "save_key",
     "remove_key",
+    "begin_sign_in",
+    "finish_sign_in",
+    "save_calendar_link",
+    "has_client",
+    "sign_in",
+    "cancel_sign_in",
     "start_daemon",
     "open_link",
 ];

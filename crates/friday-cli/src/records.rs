@@ -170,6 +170,12 @@ fn task_line(task: &Task, goal: Option<&str>) -> String {
     details.extend(task.due.as_ref().map(|due| format!("due {}", due.replace('T', " "))));
     details.extend(task.estimate_minutes.map(duration));
     details.extend(goal.map(|title| format!("for {title}")));
+    if let Some(imported) = &task.imported {
+        details.push(format!("from {}", task.source));
+        details.extend(imported.submitted.then(|| "handed in".to_string()));
+        details.extend(imported.gone.then(|| format!("no longer in {}", task.source)));
+        details.extend(imported.link.clone());
+    }
     line(&task.id, status, &task.title, &details)
 }
 
@@ -220,7 +226,14 @@ fn event_line(event: &CalendarEvent) -> String {
         EventStatus::Cancelled => " [cancelled]",
         EventStatus::Confirmed => "",
     };
-    format!("{day}  {time:<11}  {}{cancelled}{place}", event.title)
+    let (mut from, mut gone) = (String::new(), String::new());
+    if let Some(imported) = &event.imported {
+        from = format!("  {}", dim(&format!("from {}", event.source)));
+        if imported.gone {
+            gone = format!(" [no longer in {}]", event.source);
+        }
+    }
+    format!("{day}  {time:<11}  {}{cancelled}{gone}{place}{from}", event.title)
 }
 
 fn routine_line(routine: &Routine) -> String {

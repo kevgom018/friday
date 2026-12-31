@@ -96,10 +96,7 @@ impl WorkService {
         let now = self.clock.now();
         let task = self
             .tasks
-            .update(id, &mut |task| {
-                task.edit(changes.clone(), now);
-                Ok(())
-            })
+            .update(id, &mut |task| task.edit(changes.clone(), now))
             .await?
             .with_context(|| format!("no task `{id}`"))?;
         self.events.publish(DomainEvent::TaskSaved(task.clone()));
