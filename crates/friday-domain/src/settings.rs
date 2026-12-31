@@ -67,6 +67,8 @@ pub struct MoodleSettings {
 pub struct GoogleSettings {
     /// An environment variable with the sign-in, for computers without a keychain.
     pub sign_in_env: Option<String>,
+    /// The same, for copying the plan to Google Calendar, which is a sign-in of its own.
+    pub plan_sign_in_env: Option<String>,
     /// For Friday's own tests: a pretend Google on this computer.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub test_server: Option<String>,
@@ -76,6 +78,7 @@ impl Default for GoogleSettings {
     fn default() -> Self {
         Self {
             sign_in_env: Some("GOOGLE_SIGN_IN".into()),
+            plan_sign_in_env: Some("GOOGLE_PLAN_SIGN_IN".into()),
             test_server: None,
         }
     }

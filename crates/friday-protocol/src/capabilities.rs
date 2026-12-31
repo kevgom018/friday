@@ -208,6 +208,12 @@ capabilities! {
         cli: ["plan undo"],
         app: "Work board → Plan → Undo last plan",
     }
+    CopyPlan {
+        title: "Have what you approve written to a calendar of your own in Google Calendar, or stop that",
+        messages: ["set_plan_calendar"],
+        cli: ["plan calendar on --saved", "plan calendar off"],
+        app: "Settings → Connections → Plan in Google Calendar",
+    }
     SetBlock {
         title: "Say that a planned block is done, skipped or not needed, or take that back",
         messages: ["set_block"],
@@ -336,6 +342,7 @@ pub fn of(message: &ClientMessage) -> &'static [Capability] {
         ClientMessage::EditPlan { .. } => &[EditPlan],
         ClientMessage::ApprovePlan { .. } | ClientMessage::DeclinePlan { .. } => &[AnswerPlan],
         ClientMessage::UndoPlan => &[UndoPlan],
+        ClientMessage::SetPlanCalendar { .. } => &[CopyPlan],
         ClientMessage::SetBlock { .. } => &[SetBlock],
         ClientMessage::MoveBlock { .. } => &[MoveBlock],
         ClientMessage::ListAudit { .. } => &[ViewAudit],
@@ -414,7 +421,7 @@ mod tests {
     fn example(kind: &str) -> ClientMessage {
         let mut wire = json!({
             "text": "x", "conversation": "x", "title": "x", "approval": "x", "approve": true, "name": "x", "event": "x",
-            "plan": "x", "version": 1, "block": "x", "task": "x", "item": "x", "status": "done", "type": kind,
+            "plan": "x", "version": 1, "block": "x", "task": "x", "item": "x", "status": "done", "on": true, "type": kind,
         });
         if kind == "update_settings" || kind == "save_goal" || kind == "save_task" {
             wire = json!({"type": kind}); // every field may be missing, and some mean something else here

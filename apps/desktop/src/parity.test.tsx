@@ -383,6 +383,24 @@ const WAYS: Record<keyof typeof CAPABILITIES, Way> = {
     },
     do: async ({ user }) => user.click(await button("Undo last plan")),
   },
+  CopyPlan: {
+    at: "/settings",
+    given: (friday) => {
+      friday.clients = ["google-plan"];
+    },
+    do: async ({ user, friday }) => {
+      await user.click(await button("Write the plan to Google Calendar"));
+      await user.click(await button("Sign in"));
+      expect(friday.hosted).toEqual(["sign in to google-plan"]);
+      expect(friday.all("set_plan_calendar")).toEqual([]);
+      friday.plan = { ...friday.plan, calendar: { synced_at: new Date().toISOString() } };
+      friday.signedIn?.();
+      await waitFor(() => expect(friday.all("set_plan_calendar")).toHaveLength(1));
+      await friday.event({ kind: "plan_updated" });
+      await user.click(await button("Stop writing the plan"));
+      expect(friday.all("set_plan_calendar").map((message) => message.on)).toEqual([true, false]);
+    },
+  },
   SetBlock: {
     at: "/schedule",
     given: (friday) => {

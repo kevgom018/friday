@@ -42,7 +42,7 @@ daemon's answers are in `crates/friday-core/src/connection.rs` and `requests.rs`
 | `save_task` | `task` |
 | `list_schedule` | `schedule` |
 | `set_event_busy` | `calendar_event` |
-| `get_plan`, `make_plan`, `prepare`, `edit_suggestion`, `approve_plan`, `decline_plan`, `undo_plan`, `set_block` | `plan` |
+| `get_plan`, `make_plan`, `prepare`, `edit_suggestion`, `approve_plan`, `decline_plan`, `undo_plan`, `set_plan_calendar`, `set_block` | `plan` |
 | `edit_plan`, `move_block` | `plan`, or `conflict` |
 | `list_audit` | `audit` |
 | `get_settings` | `settings` |
@@ -272,7 +272,7 @@ Without `busy`, Friday decides again.
 {"type": "make_plan", "daily_minutes": 240, "buffer_hours": 6}
 {"type": "plan", "plan": {
   "blocks": [{"id": "...", "task_id": "...", "title": "Read chapter 7", "start": "2027-01-11T16:00-04:00", "end": "...",
-              "status": "planned", "chosen": false}],
+              "status": "planned", "chosen": false, "in_calendar": true}],
   "proposal": {"id": "ab12...", "version": 1,
     "suggestions": [{"task_id": "...", "title": "Review limits", "minutes": 90, "is_new": true, "serves": "Calculus exam"}],
     "changes": [{"block": "...", "task_id": "...", "title": "Read chapter 7",
@@ -281,7 +281,8 @@ Without `busy`, Friday decides again.
     "ways_out": [{"daily_minutes": 210}, {"buffer_hours": 6}],
     "later": [{"task_id": "...", "title": "Final", "from": "2027-04-20"}],
     "overdue": [], "limits": {}, "created_at": "..."},
-  "can_undo": false, "without_estimate": 2}}
+  "can_undo": false, "without_estimate": 2,
+  "calendar": {"synced_at": "2027-01-11T15:00:00Z"}}}
 ```
 
 Every message about the plan is answered with `plan`. `from` defaults to a week ago, and without
@@ -302,6 +303,14 @@ Both fields of `make_plan` are optional and count for that plan only.
 new `version`. `approve_plan` names the version that the user saw: with an old one, or when a time
 isn't free any more, the reply is an `error` and nothing is planned. In the second case there's a new
 proposal to look at.
+
+```json
+{"type": "set_plan_calendar", "on": true}
+```
+
+Copies the plan to the user's "Friday" calendar in Google Calendar, or stops that. The client signs in first and
+saves that in the keychain. The reply is an `error` when that calendar can't be found. While it's on, the plan has
+`calendar`, with a `problem` if the last try failed, and a block that is there has `in_calendar`.
 
 ```json
 {"type": "prepare", "item": "ab12"}

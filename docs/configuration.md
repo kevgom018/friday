@@ -116,6 +116,7 @@ Nothing here has to be set: signing in does it all.
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `sign_in_env` | `"GOOGLE_SIGN_IN"` | An environment variable with what signing in would save in the keychain, for a computer without one: `{"client": {"id": "...", "secret": "..."}, "refresh_token": "..."}`. |
+| `plan_sign_in_env` | `"GOOGLE_PLAN_SIGN_IN"` | The same, for writing the plan to Google Calendar. Its keychain entry is `google-plan`. |
 
 ### [outlook]
 

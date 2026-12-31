@@ -115,7 +115,7 @@ function Planned({ plan }: { plan: Plan }) {
       ) : (
         <p className="hint">Nothing is planned.</p>
       )}
-      <Problem>{error}</Problem>
+      <Problem>{error ?? (plan.calendar?.problem && `Google Calendar: ${plan.calendar.problem}`)}</Problem>
       {plan.can_undo && (
         <Action tone="quiet" isDisabled={busy} onPress={() => send({ type: "undo_plan" })}>
           Undo last plan

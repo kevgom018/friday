@@ -8,7 +8,7 @@ use friday_application::ports::SecretStore;
 use friday_domain::integrations::Account;
 use friday_domain::settings::SettingsRepository;
 use friday_infrastructure::accounts::oauth::OAuthClient;
-use friday_infrastructure::accounts::{self, moodle, outlook};
+use friday_infrastructure::accounts::{self, Purpose, moodle, outlook};
 use friday_infrastructure::launch::{self, Launch};
 use friday_infrastructure::secrets::Keychain;
 use friday_infrastructure::settings::TomlSettings;
@@ -102,11 +102,12 @@ pub async fn save_calendar_link(link: String) -> Result<(), Failure> {
     blocking(move || outlook::save_link(&settings.outlook, &Keychain::open(), &link)).await
 }
 
-/// Whether the user gave this account's client before.
+/// Whether the user gave this account's client before. `google-plan` is the one that writes the
+/// plan.
 #[tauri::command]
 pub async fn has_client(account: String) -> Result<bool, Failure> {
-    let account = Account::parse(&account)?;
-    blocking(move || Ok(OAuthClient::saved(&Keychain::open(), account).is_some())).await
+    let purpose = Purpose::parse(&account)?;
+    blocking(move || Ok(OAuthClient::saved(&Keychain::open(), purpose).is_some())).await
 }
 
 #[derive(serde::Deserialize)]
@@ -125,26 +126,26 @@ pub async fn sign_in(
     account: String,
     client: Option<GivenClient>,
 ) -> Result<(), Failure> {
-    let account = Account::parse(&account)?;
+    let purpose = Purpose::parse(&account)?;
     let settings = TomlSettings::locate(None)?.load().await?;
     let client = match client {
         Some(given) => OAuthClient::new(&given.id, given.secret.as_deref())?,
         None => {
-            blocking(move || OAuthClient::saved(&Keychain::open(), account).context("give the client's ID first"))
+            blocking(move || OAuthClient::saved(&Keychain::open(), purpose).context("give the client's ID first"))
                 .await?
         }
     };
     let (stop, stopped) = oneshot::channel();
     *held(&signing_in.waiting) = Some(stop);
-    let waiting = accounts::begin_sign_in(account, &settings, client.clone()).await?;
+    let waiting = accounts::begin_sign_in(purpose, &settings, client.clone()).await?;
     open(&app, waiting.address())?;
     let saved = tokio::select! {
         saved = waiting.finish() => saved?,
         _ = stopped => return Err(anyhow::anyhow!("the sign-in was cancelled").into()),
     };
     blocking(move || {
-        client.save(&Keychain::open(), account)?;
-        saved.save(&Keychain::open(), account)
+        client.save(&Keychain::open(), purpose)?;
+        saved.save(&Keychain::open(), purpose)
     })
     .await
 }

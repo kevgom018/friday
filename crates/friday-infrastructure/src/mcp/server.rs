@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
+use chrono::{DateTime, Utc};
 use friday_application::ports::IntegrationKind;
 use friday_domain::integrations::IntegrationName;
 use rmcp::model::{
@@ -51,7 +52,7 @@ type Running = RunningService<RoleClient, Friday>;
 struct Process {
     line: Running,
     /// When what it signs in with stops working.
-    expires: Option<Instant>,
+    expires: Option<DateTime<Utc>>,
 }
 
 impl Process {
@@ -60,8 +61,7 @@ impl Process {
     }
 
     fn is_fresh(&self) -> bool {
-        self.expires
-            .is_none_or(|expires| Instant::now() + TIME_TO_SPARE < expires)
+        self.expires.is_none_or(|expires| Utc::now() + TIME_TO_SPARE < expires)
     }
 
     async fn stop(self) {

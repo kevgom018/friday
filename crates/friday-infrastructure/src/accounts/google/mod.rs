@@ -1,6 +1,7 @@
 //! Google Calendar and Gmail (docs/decisions/0026-google-sign-in.md).
 
 mod client;
+mod plan;
 mod reader;
 
 use anyhow::{Result, bail};
@@ -9,8 +10,9 @@ use friday_domain::settings::GoogleSettings;
 use serde_json::{Value, json};
 
 use super::oauth::{self, OAuthClient, Service, SignIn};
-use super::on_this_computer;
+use super::{Purpose, on_this_computer};
 
+pub use plan::GooglePlan;
 pub use reader::GoogleReader;
 
 /// The narrowest that let Friday do her work. None of them can change anything.
@@ -20,6 +22,14 @@ const SCOPES: &[&str] = &[
     "https://www.googleapis.com/auth/gmail.readonly",
 ];
 
+/// To write the plan, in a sign-in of its own (docs/decisions/0033-the-plan-in-google-calendar.md).
+/// The first is for finding the calendar called Friday. Google has none for one calendar only, so
+/// it's Friday's code that keeps to that one.
+const PLAN_SCOPES: &[&str] = &[
+    "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
+    "https://www.googleapis.com/auth/calendar.events",
+];
+
 /// Where Google's services are.
 struct Addresses {
     sign_in: String,
@@ -27,6 +37,8 @@ struct Addresses {
     revoke: String,
     calendar: String,
     mail: String,
+    /// For programs of people's own that write.
+    agents: String,
 }
 
 impl Addresses {
@@ -38,6 +50,9 @@ impl Addresses {
                 revoke: "https://oauth2.googleapis.com/revoke".into(),
                 calendar: "https://www.googleapis.com/calendar/v3".into(),
                 mail: "https://gmail.googleapis.com/gmail/v1".into(),
+                // The one for programs that can't show Google's own questions. It has nothing that
+                // deletes.
+                agents: "https://calendarmcp.googleapis.com/mcp/v1self".into(),
             },
             Some(server) => {
                 let server = on_this_computer(server)?;
@@ -47,6 +62,7 @@ impl Addresses {
                     revoke: format!("{server}/revoke"),
                     calendar: format!("{server}/calendar/v3"),
                     mail: format!("{server}/gmail/v1"),
+                    agents: format!("{server}/mcp/v1self"),
                 }
             }
         })
@@ -56,7 +72,7 @@ impl Addresses {
 pub(super) fn service(settings: &GoogleSettings) -> Result<Service> {
     let addresses = Addresses::of(settings)?;
     Ok(Service {
-        account: Account::Google,
+        purpose: Account::Google.into(),
         name: "Google",
         sign_in: addresses.sign_in,
         token: addresses.token,
@@ -66,6 +82,18 @@ pub(super) fn service(settings: &GoogleSettings) -> Result<Service> {
         extra: &[("access_type", "offline"), ("prompt", "consent")],
         if_refused: None,
     })
+}
+
+fn service_to_write(settings: &GoogleSettings) -> Result<Service> {
+    Ok(Service {
+        purpose: Purpose::CopyPlan,
+        scopes: PLAN_SCOPES,
+        ..service(settings)?
+    })
+}
+
+pub(super) async fn sign_in_to_write(settings: &GoogleSettings, client: OAuthClient) -> Result<SignIn> {
+    SignIn::begin(service_to_write(settings)?, client).await
 }
 
 pub async fn sign_in(settings: &GoogleSettings, client: OAuthClient) -> Result<SignIn> {

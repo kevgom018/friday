@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { ago, words } from "../format";
 import type { Integration, IntegrationState } from "../protocol";
 import { useChange, useFriday, useRead } from "../state/friday";
+import type { Request } from "../transport";
 import { Action, Badge, Field, Problem, Sheet } from "../ui/parts";
 
 /** The user's accounts and the other services Friday can use, and how each is doing. */
@@ -12,15 +13,92 @@ export function Connections() {
       <h2 id="connections">Connections</h2>
       <Problem>{error?.message}</Problem>
       <p className="hint">
-        Friday only reads your accounts. Other services go in friday.toml, under{" "}
+        Friday only reads these accounts. Other services go in friday.toml, under{" "}
         <code>[integrations.name]</code>.
       </p>
       <ul className="connections">
         {data?.items.map((integration) => (
           <Connection key={integration.name} integration={integration} />
         ))}
+        <PlanCopy />
       </ul>
     </section>
+  );
+}
+
+/** Writing the plan to Google Calendar. It has a sign-in of its own, so what only reads the
+ * account never holds one that can write. */
+function PlanCopy() {
+  const { data } = useRead({ type: "get_plan" }, "plan");
+  const { host } = useFriday();
+  const [signingIn, setSigningIn] = useState(false);
+  const { busy, error, send } = useChange();
+  if (!data) return null;
+  const { calendar } = data.plan;
+  const title = "Plan in Google Calendar";
+  const turn = (on: boolean) => send({ type: "set_plan_calendar", on });
+  const signIn = () => (host ? setSigningIn(true) : turn(true));
+  return (
+    <li aria-label={title} aria-busy={busy}>
+      <header>
+        <strong>{title}</strong>
+        <Badge tone={calendar ? (calendar.problem ? "bad" : "ok") : "idle"}>
+          {calendar ? (calendar.problem ? "not working" : "on") : "off"}
+        </Badge>
+        {calendar?.synced_at && (
+          <span className="hint">
+            up to date <time dateTime={calendar.synced_at}>{ago(calendar.synced_at)}</time>
+          </span>
+        )}
+      </header>
+      <p className="hint">
+        Writes the blocks you approve to a calendar called Friday, which you make in Google Calendar. She
+        writes nowhere else, and follows what you move or delete there.
+      </p>
+      <Problem>{error ?? calendar?.problem}</Problem>
+      <footer>
+        {calendar ? (
+          <>
+            {calendar.problem && (
+              <Action
+                tone="primary"
+                isDisabled={busy}
+                aria-label="Sign in again to write the plan"
+                onPress={signIn}
+              >
+                Sign in again
+              </Action>
+            )}
+            {calendar.problem && (
+              <Action isDisabled={busy} aria-label="Try to write the plan again" onPress={() => turn(true)}>
+                Try again
+              </Action>
+            )}
+            <Action isDisabled={busy} aria-label="Stop writing the plan" onPress={() => turn(false)}>
+              Turn off
+            </Action>
+          </>
+        ) : (
+          <Action
+            tone="primary"
+            isDisabled={busy}
+            aria-label="Write the plan to Google Calendar"
+            onPress={signIn}
+          >
+            {busy ? "Turning on…" : "Turn on"}
+          </Action>
+        )}
+      </footer>
+      {signingIn && (
+        <BrowserSignIn
+          name="google-plan"
+          title="Google"
+          onClose={() => setSigningIn(false)}
+          then={{ type: "set_plan_calendar", on: true }}
+          warning="Google says that Friday can change events in all your calendars, because it has nothing narrower. She only writes to the one called Friday, and can’t delete anything."
+        />
+      )}
+    </li>
   );
 }
 
@@ -130,6 +208,17 @@ const CLIENTS: Record<string, { steps: React.ReactNode; page: string; hasSecret:
       </>
     ),
   },
+  "google-plan": {
+    hasSecret: true,
+    page: "https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp,tasksmcp&clientType=desktop&isAgent=true",
+    steps: (
+      <>
+        First, make a calendar called Friday in Google Calendar. Then create another client in Google Cloud
+        for a Desktop app, this one for an AI-powered agent, and copy its ID and secret here. The page also
+        turns on the Google Calendar MCP API, which it needs.
+      </>
+    ),
+  },
   google: {
     hasSecret: true,
     page: "https://console.cloud.google.com/auth/overview/personal",
@@ -144,7 +233,13 @@ const CLIENTS: Record<string, { steps: React.ReactNode; page: string; hasSecret:
 };
 
 /** The user agrees in their browser, which tells Friday by itself. */
-function BrowserSignIn({ name, title, onClose }: SignInProps) {
+function BrowserSignIn({
+  name,
+  title,
+  onClose,
+  then = { type: "connect_integration", name },
+  warning,
+}: SignInProps & { then?: Request; warning?: string }) {
   const { host, transport } = useFriday();
   const [hasClient, setHasClient] = useState<boolean | null>(null);
   const [id, setId] = useState("");
@@ -177,7 +272,7 @@ function BrowserSignIn({ name, title, onClose }: SignInProps) {
             }
             setHasClient(true);
             setSecret("");
-            await transport.request({ type: "connect_integration", name });
+            await transport.request(then);
           });
           if (connected) onClose();
         }}
@@ -204,8 +299,9 @@ function BrowserSignIn({ name, title, onClose }: SignInProps) {
         <p>
           {waiting
             ? "Waiting for you to finish in the browser…"
-            : `You sign in on ${title}’s own page. Allow everything it asks for: Friday can only read.`}
+            : `You sign in on ${title}’s own page. Allow everything it asks for${warning ? "." : ": Friday can only read."}`}
         </p>
+        {warning && <p className="hint">{warning}</p>}
         <Problem>{error}</Problem>
         <footer>
           {hasClient && !busy && <Action onPress={() => setHasClient(false)}>Use another client</Action>}

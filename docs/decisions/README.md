@@ -52,6 +52,7 @@ accident.
 | [0030](0030-failed-turns-keep-their-progress.md) | A failed turn keeps its progress | Accepted (Phase 4) |
 | [0031](0031-plans-are-proposals.md) | A plan is a proposal, and only the user can approve one | Accepted (Phase 5) |
 | [0032](0032-records-stay-private.md) | Records remember whose private content is in them | Accepted (Phase 5) |
+| [0033](0033-the-plan-in-google-calendar.md) | The plan is copied to a Google calendar of its own, through Google's server for AI agents | Accepted (Phase 5) |
 
 ## Template
 

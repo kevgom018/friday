@@ -2,17 +2,21 @@
 //! OpenAI-compatible server, so tests never touch real data, keys or models.
 #![cfg(unix)]
 
+mod agenda;
+
 use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::net::{TcpListener, TcpStream, UnixStream};
+
+pub use agenda::{Agenda, FRIDAY};
 
 /// Scripted model replies, in order: `text("...")`, `tool("name", {...})` or `stream([...])`.
 #[derive(Clone, Default)]
@@ -34,6 +38,7 @@ pub struct Script {
     /// Google's answers and Microsoft's, by address.
     services: Arc<Mutex<BTreeMap<String, Value>>>,
     service_requests: Arc<Mutex<Vec<String>>>,
+    agenda: Arc<Mutex<Agenda>>,
 }
 
 /// A reply in pieces, a moment apart. The others arrive whole even if a stream was asked for.
@@ -146,6 +151,9 @@ impl Script {
 
     fn answer_as_service(&self, head: &str, body: &str) -> (String, String) {
         self.service_requests.lock().unwrap().push(format!("{head}\n{body}"));
+        if head.contains(" /google/mcp/v1self ") {
+            return self.agenda().answer(head, &serde_json::from_str(body).unwrap());
+        }
         let path = head.split(' ').nth(1).unwrap();
         let answers = self.services.lock().unwrap();
         let found = answers.iter().rev().find(|(known, _)| path.starts_with(known.as_str()));
@@ -157,6 +165,11 @@ impl Script {
         };
         let body = answer.as_str().map_or_else(|| answer.to_string(), str::to_string);
         (status, body)
+    }
+
+    /// The calendars that can be written to.
+    pub fn agenda(&self) -> MutexGuard<'_, Agenda> {
+        self.agenda.lock().unwrap()
     }
 
     /// How many replies are left.
@@ -351,7 +364,7 @@ impl Scratch {
         let script = Script::default();
         let port = fake_services(script.clone()).await;
         let config = format!(
-            "# my notes\ndefault_provider = \"fake\"\n\n[providers.fake]\nkind = \"openai_compatible\"\nbase_url = \"http://127.0.0.1:{port}/v1\"\nmodel = \"fake-1\" # the model\napi_key_env = \"FRIDAY_TEST_KEY\"\n\n[providers.private]\nkind = \"openai_compatible\"\nbase_url = \"http://127.0.0.1:{port}/v1\"\nmodel = \"private-1\"\napi_key_env = \"FRIDAY_TEST_KEY\"\n\n[search]\nbase_url = \"http://127.0.0.1:{port}\"\napi_key_env = \"FRIDAY_TEST_KEY\"\n\n[moodle]\nurl = \"http://127.0.0.1:{port}/moodle\"\ntoken_env = \"FRIDAY_TEST_KEY\"\n\n[google]\ntest_server = \"http://127.0.0.1:{port}/google\"\nsign_in_env = \"FRIDAY_TEST_SIGN_IN\"\n\n[outlook]\ntest_server = \"http://127.0.0.1:{port}/outlook\"\nsign_in_env = \"FRIDAY_TEST_OUTLOOK\"\n"
+            "# my notes\ndefault_provider = \"fake\"\n\n[providers.fake]\nkind = \"openai_compatible\"\nbase_url = \"http://127.0.0.1:{port}/v1\"\nmodel = \"fake-1\" # the model\napi_key_env = \"FRIDAY_TEST_KEY\"\n\n[providers.private]\nkind = \"openai_compatible\"\nbase_url = \"http://127.0.0.1:{port}/v1\"\nmodel = \"private-1\"\napi_key_env = \"FRIDAY_TEST_KEY\"\n\n[search]\nbase_url = \"http://127.0.0.1:{port}\"\napi_key_env = \"FRIDAY_TEST_KEY\"\n\n[moodle]\nurl = \"http://127.0.0.1:{port}/moodle\"\ntoken_env = \"FRIDAY_TEST_KEY\"\n\n[google]\ntest_server = \"http://127.0.0.1:{port}/google\"\nsign_in_env = \"FRIDAY_TEST_SIGN_IN\"\nplan_sign_in_env = \"FRIDAY_TEST_SIGN_IN\"\n\n[outlook]\ntest_server = \"http://127.0.0.1:{port}/outlook\"\nsign_in_env = \"FRIDAY_TEST_OUTLOOK\"\n"
         );
         Self::with_config(script, &config)
     }

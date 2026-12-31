@@ -35,7 +35,11 @@ start: string, end: string, status: BlockStatus,
 /**
  * The user chose this time, so planning leaves it alone.
  */
-chosen: boolean, };
+chosen: boolean, 
+/**
+ * It's in Google Calendar too, at this time.
+ */
+in_calendar: boolean, };
 
 export type BlockStatus = "planned" | "done" | "missed" | "skipped" | "dropped";
 
@@ -131,7 +135,11 @@ can_undo: boolean,
 /**
  * Open tasks that can't be planned, because nobody said how long they take.
  */
-without_estimate: number, };
+without_estimate: number, 
+/**
+ * How copying it to Google Calendar goes. Missing while that's off.
+ */
+calendar?: PlanCalendar, };
 
 export type Suggestion = { task_id: string, title: string, minutes: number, is_new: boolean, 
 /**
@@ -140,6 +148,16 @@ export type Suggestion = { task_id: string, title: string, minutes: number, is_n
 serves?: string, };
 
 export type PlanChange = { block: string, task_id: string, title: string, from?: TimeRange, to?: TimeRange, };
+
+export type PlanCalendar = { 
+/**
+ * Why the last try failed, and what to do about it. Friday tries again by herself.
+ */
+problem?: string, 
+/**
+ * When it last had everything that's planned.
+ */
+synced_at?: string, };
 
 export type PlanLimits = { daily_minutes?: number, buffer_hours?: number, };
 
@@ -276,7 +294,7 @@ export type ClientMessage = { "type": "chat", conversation?: string, text: strin
 /**
  * Local `YYYY-MM-DDTHH:MM`, or RFC 3339.
  */
-start?: string, minutes?: number, } | { "type": "approve_plan", plan: string, version: number, } | { "type": "decline_plan", plan: string, version: number, } | { "type": "undo_plan" } | { "type": "set_block", block: string, status: BlockStatus, } | { "type": "move_block", block: string, start?: string, minutes?: number, } | { "type": "list_audit", limit?: number, before?: number, conversation?: string, outcome?: AuditOutcome, } | { "type": "get_settings" } | { "type": "update_settings" } & SettingsChanges | { "type": "init_config" } | { "type": "reload_credentials" } | { "type": "list_integrations" } | { "type": "connect_integration", name: string, } | { "type": "disconnect_integration", name: string, } | { "type": "refresh_integration", name: string, } | { "type": "subscribe" } | { "type": "status" };
+start?: string, minutes?: number, } | { "type": "approve_plan", plan: string, version: number, } | { "type": "decline_plan", plan: string, version: number, } | { "type": "undo_plan" } | { "type": "set_plan_calendar", on: boolean, } | { "type": "set_block", block: string, status: BlockStatus, } | { "type": "move_block", block: string, start?: string, minutes?: number, } | { "type": "list_audit", limit?: number, before?: number, conversation?: string, outcome?: AuditOutcome, } | { "type": "get_settings" } | { "type": "update_settings" } & SettingsChanges | { "type": "init_config" } | { "type": "reload_credentials" } | { "type": "list_integrations" } | { "type": "connect_integration", name: string, } | { "type": "disconnect_integration", name: string, } | { "type": "refresh_integration", name: string, } | { "type": "subscribe" } | { "type": "status" };
 
 export type Event = { "kind": "turn_started", conversation: string, text: string, source: string, } | { "kind": "text_delta", conversation: string, text: string, } | { "kind": "text", conversation: string, text: string, } | { "kind": "tool_started", conversation: string, name: string, input: JsonValue, } | { "kind": "tool_finished", conversation: string, name: string, ok: boolean, } | { "kind": "confirm_requested", approval: Approval, } | { "kind": "approval_resolved", approval: string, conversation: string, approved?: boolean, by?: string, } | { "kind": "turn_finished", conversation: string, ok: boolean, 
 /**
@@ -343,6 +361,7 @@ export const CAPABILITIES = {
   EditPlan: ["get_plan", "edit_plan"],
   AnswerPlan: ["approve_plan", "decline_plan"],
   UndoPlan: ["undo_plan"],
+  CopyPlan: ["set_plan_calendar"],
   SetBlock: ["set_block"],
   MoveBlock: ["move_block"],
   ViewAudit: ["list_audit"],

@@ -6,13 +6,13 @@ use anyhow::{Context, Result, bail};
 use async_trait::async_trait;
 use friday_domain::conversations::PrivateSources;
 use friday_domain::planning::{
-    Block, BlockChange, BlockId, BlockStatus, Later, Limits, NewTask, Plan, PlanRepository, Proposal, ProposalId,
-    ProposalStatus, Shortage, Suggestion, Target, TaskChange,
+    Block, BlockChange, BlockCopy, BlockId, BlockStatus, CalendarCopy, CopyStatus, Later, Limits, NewTask, Plan,
+    PlanRepository, Proposal, ProposalId, ProposalStatus, Shortage, Suggestion, Target, TaskChange,
 };
 use friday_domain::schedule::{EventId, TimeSpan};
 use friday_domain::work::{DueDate, Edit, GoalId, Priority, Task, TaskId, parse_date};
 use friday_domain::{Timestamp, Title};
-use rusqlite::{Connection, Row, params};
+use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
 
 use super::work::{find_task, save_task};
@@ -293,7 +293,83 @@ fn load(db: &Connection) -> Result<Plan> {
         .query_map([PROPOSALS], proposal_row)?
         .collect::<rusqlite::Result<_>>()?;
     proposals.reverse();
-    Ok(Plan::restore(blocks, proposals))
+    Ok(Plan::restore(blocks, proposals, load_copy(db)?))
+}
+
+fn copy_row(row: &Row<'_>) -> rusqlite::Result<BlockCopy> {
+    let times = [row.get(3)?, row.get(4)?];
+    Ok(BlockCopy {
+        block: read(row.get(0)?, BlockId::parse)?,
+        entry: row.get(1)?,
+        status: read(row.get(2)?, CopyStatus::parse)?,
+        span: read(String::new(), |_| span(&times))?,
+        writing: read_optional(row.get(5)?, |text| span(&serde_json::from_str(text)?))?,
+        tried_at: timestamp(row.get(6)?)?,
+    })
+}
+
+fn load_copy(db: &Connection) -> Result<Option<CalendarCopy>> {
+    let on = db
+        .query_row("SELECT calendar_id, problem, synced_at FROM plan_calendar", [], |row| {
+            Ok(CalendarCopy {
+                calendar: row.get(0)?,
+                problem: row.get(1)?,
+                synced_at: read_optional(row.get(2)?, Timestamp::parse)?,
+                copies: Vec::new(),
+            })
+        })
+        .optional()?;
+    let Some(mut copy) = on else { return Ok(None) };
+    copy.copies = db
+        .prepare("SELECT block_id, entry_id, status, starts_at, ends_at, writing, tried_at FROM block_copies")?
+        .query_map([], copy_row)?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(Some(copy))
+}
+
+fn save_copy(db: &Connection, before: Option<&CalendarCopy>, now: Option<&CalendarCopy>) -> Result<()> {
+    if before == now {
+        return Ok(());
+    }
+    // Another calendar, or none.
+    let is_same = before.map(|copy| &copy.calendar) == now.map(|copy| &copy.calendar);
+    if !is_same {
+        db.execute("DELETE FROM block_copies", [])?;
+        db.execute("DELETE FROM plan_calendar", [])?;
+    }
+    let Some(now) = now else { return Ok(()) };
+    db.execute(
+        "INSERT INTO plan_calendar (only, calendar_id, problem, synced_at) VALUES (1, ?1, ?2, ?3)
+         ON CONFLICT (only) DO UPDATE SET problem = ?2, synced_at = ?3",
+        params![now.calendar, now.problem, now.synced_at.map(|at| at.to_string())],
+    )?;
+    let known = before.filter(|_| is_same).map(|copy| &copy.copies);
+    for copy in &now.copies {
+        if known.is_some_and(|known| known.contains(copy)) {
+            continue;
+        }
+        let [start, end] = times(copy.span);
+        let writing = copy
+            .writing
+            .map(|span| serde_json::to_string(&times(span)))
+            .transpose()?;
+        db.execute(
+            "INSERT INTO block_copies (block_id, entry_id, status, starts_at, ends_at, writing, tried_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+             ON CONFLICT (block_id) DO UPDATE SET entry_id = ?2, status = ?3, starts_at = ?4, ends_at = ?5,
+                 writing = ?6, tried_at = ?7",
+            params![
+                copy.block.to_string(),
+                copy.entry,
+                copy.status.as_str(),
+                start,
+                end,
+                writing,
+                copy.tried_at.to_string(),
+            ],
+        )?;
+    }
+    Ok(())
 }
 
 fn save_block(db: &Connection, block: &Block, now: Timestamp) -> Result<()> {
@@ -379,6 +455,7 @@ impl PlanRepository for Database {
             for proposal in plan.proposals().iter().filter(|it| !before.proposals().contains(it)) {
                 save_proposal(tx, proposal)?;
             }
+            save_copy(tx, before.copy(), plan.copy())?;
             Ok(plan)
         })
     }

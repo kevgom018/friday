@@ -6,6 +6,7 @@
 //! change.
 
 mod clock;
+mod copy;
 mod draft;
 mod free_time;
 mod plan;
@@ -13,6 +14,10 @@ mod preferences;
 mod scheduler;
 mod suggest;
 
+pub use copy::{
+    BlockCopy, CalendarCopy, CopyStatus, Entry, Seen, Watch, Write, WriteKind, copied_block, copy_note,
+    is_retired_title, retired_title,
+};
 pub use draft::{Clash, Draft, Situation, Todo};
 pub use free_time::{Commitments, FreeDay, free_days};
 pub use plan::{

@@ -402,7 +402,7 @@ mod tests {
     };
 
     use crate::ports::{FoundItems, SystemClock};
-    use crate::testing::{Echo, NoCalendar, NoEvents};
+    use crate::testing::{Echo, NoCalendar, NoEvents, NoPlan};
 
     #[derive(Default)]
     struct MemoryTasks(Mutex<Vec<Task>>);
@@ -579,6 +579,7 @@ mod tests {
                 ImportService::new(
                     tasks.clone(),
                     Arc::new(NoCalendar),
+                    Arc::new(NoPlan),
                     Arc::new(NoEvents),
                     Arc::new(SystemClock),
                 ),

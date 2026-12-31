@@ -969,6 +969,74 @@ fn google_with_a_meeting(script: &Script, days: i64, mail: &[(&str, &str, &str)]
     }
 }
 
+/// Off until the user turns it on, and then what they approve is written once, also when the
+/// daemon stops halfway.
+#[tokio::test]
+async fn an_approved_plan_is_written_to_the_calendar_when_thats_on() {
+    let mut daemon = Daemon::start().await;
+    let token = json!({"access_token": "a-short-token", "token_type": "Bearer", "expires_in": 3599});
+    daemon.script.google("/token", token);
+    let mut client = daemon.connect().await;
+    let due = (chrono::Local::now() + chrono::TimeDelta::days(6))
+        .date_naive()
+        .to_string();
+    let task = json!({"type": "save_task", "title": "Repasar límites", "estimate_minutes": 60, "due": due});
+    client.request(task).await;
+    let approve = async |client: &mut friday_testkit::Client| {
+        let plan = client.request(json!({"type": "make_plan"})).await["plan"]["proposal"].clone();
+        let approve = json!({"type": "approve_plan", "plan": plan["id"], "version": plan["version"]});
+        client.request(approve).await["plan"].clone()
+    };
+    let plan = approve(&mut client).await;
+    assert_eq!(
+        (&plan["blocks"][0]["in_calendar"], plan.get("calendar")),
+        (&json!(false), None)
+    );
+    assert!(daemon.script.google_requests().is_empty(), "it's off");
+
+    // The change is made, and its answer never comes.
+    daemon.script.agenda().lose_answers = 1;
+    let on = client.request(json!({"type": "set_plan_calendar", "on": true})).await;
+    let problem = on["plan"]["calendar"]["problem"].as_str().unwrap();
+    assert!(problem.contains("isn't working right now"), "{problem}");
+    assert_eq!(daemon.script.agenda().events.len(), 1);
+
+    daemon.restart().await;
+    let mut client = daemon.connect().await;
+    let mut tries = 0;
+    let plan = loop {
+        let plan = client.request(json!({"type": "get_plan"})).await["plan"].clone();
+        if plan["blocks"][0]["in_calendar"] == true && plan["calendar"].get("problem").is_none() {
+            break plan;
+        }
+        tries += 1;
+        assert!(tries < 100, "{plan}");
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    };
+    assert_eq!(plan["blocks"].as_array().unwrap().len(), 1);
+    assert_eq!(daemon.script.agenda().events.len(), 1, "not written again");
+    assert_eq!(daemon.script.agenda().events[0]["summary"], "Repasar límites");
+
+    client.request(json!({"type": "undo_plan"})).await;
+    for _ in 0..100 {
+        if daemon.script.agenda().events[0]["availability"] == "AVAILABILITY_FREE" {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert_eq!(
+        daemon.script.agenda().shown()[0].0,
+        "Not planned any more: Repasar límites"
+    );
+
+    let off = client.request(json!({"type": "set_plan_calendar", "on": false})).await;
+    assert!(off["plan"].get("calendar").is_none(), "{off}");
+    let log = daemon.log();
+    for private in ["Repasar", "a-short-token", "not-a-real"] {
+        assert!(!log.contains(private), "the log has `{private}`");
+    }
+}
+
 #[tokio::test]
 async fn google_events_join_the_schedule_and_the_users_changes_survive() {
     let daemon = Daemon::start().await;

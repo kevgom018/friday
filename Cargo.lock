@@ -1450,8 +1450,10 @@ dependencies = [
  "friday-domain",
  "friday-infrastructure",
  "friday-protocol",
+ "friday-testkit",
  "serde",
  "serde_json",
+ "tempfile",
  "tokio",
  "tracing",
 ]

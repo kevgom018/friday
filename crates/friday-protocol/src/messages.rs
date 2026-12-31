@@ -155,6 +155,11 @@ pub enum ClientMessage {
     },
     /// Take back the last plan that was approved, except for what the user changed since.
     UndoPlan,
+    /// Copy the plan to the user's own "Friday" calendar in Google Calendar, or stop doing that.
+    /// The client has signed in first. On again tries again at once.
+    SetPlanCalendar {
+        on: bool,
+    },
     /// Say what became of a block. `planned` takes it back, and `missed` can't be said.
     SetBlock {
         block: String,

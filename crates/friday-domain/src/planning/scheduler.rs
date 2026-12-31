@@ -64,7 +64,7 @@ pub fn place(days: &[FreeDay], work: &[Work], preferences: &Preferences) -> Plac
                 minutes,
                 ..work.clone()
             });
-            fill(days, &all, preferences, most).is_some()
+            fill(days, &all, preferences, most, false).is_some()
         };
         let minutes = match fits(work.minutes) {
             true => work.minutes,
@@ -84,9 +84,10 @@ pub fn place(days: &[FreeDay], work: &[Work], preferences: &Preferences) -> Plac
         }
     }
     let lighter = (preferences.longest_block..most).step_by(LOAD_STEP);
-    let blocks = lighter
-        .chain([most])
-        .find_map(|load| fill(days, &accepted, preferences, load));
+    let blocks = lighter.chain([most]).find_map(|load| {
+        let fill = |whole| fill(days, &accepted, preferences, load, whole);
+        fill(true).or_else(|| fill(false))
+    });
     Placement {
         blocks: blocks.unwrap_or_default(),
         short,
@@ -112,8 +113,9 @@ fn most_that(minutes: u32, fits: impl Fn(u32) -> bool) -> u32 {
     good * grid
 }
 
-/// Places all of it, with at most `load` minutes in a day, or gives up.
-fn fill(days: &[FreeDay], work: &[Work], preferences: &Preferences, load: u32) -> Option<Vec<Placed>> {
+/// Places all of it, with at most `load` minutes in a day, or gives up. With `whole`, what fits in
+/// one block isn't cut to fill up a day: it waits for the next.
+fn fill(days: &[FreeDay], work: &[Work], preferences: &Preferences, load: u32, whole: bool) -> Option<Vec<Placed>> {
     let mut left: Vec<Work> = work.to_vec();
     left.sort_by_key(|work| (soonest(work), work.priority));
     let mut blocks = Vec::new();
@@ -123,6 +125,7 @@ fn fill(days: &[FreeDay], work: &[Work], preferences: &Preferences, load: u32) -
             let mut at = on_grid(free.start());
             while let Some((work, length)) = left
                 .iter_mut()
+                .filter(|work| !whole || work.minutes <= room || work.minutes > preferences.longest_block)
                 .find_map(|work| next_block(work, at, free.end(), room, preferences).map(|length| (work, length)))
             {
                 let end = at + TimeDelta::minutes(i64::from(length));
@@ -221,6 +224,27 @@ mod tests {
         let practice = work(120, Priority::HIGH, at(13, 10, 0));
         let essay = work(120, Priority::NORMAL, at(15, 0, 0));
         (days, [review, practice, essay])
+    }
+
+    #[test]
+    fn short_work_waits_for_a_day_that_takes_it_whole() {
+        let days = [free(11, &[(16, 0, 22, 0)]), free(12, &[(16, 0, 22, 0)])];
+        let deadline = at(14, 0, 0);
+        let two = [work(60, Priority::HIGH, deadline), work(60, Priority::HIGH, deadline)];
+        let lengths = |days: &[FreeDay]| -> Vec<i64> {
+            let placed = place(days, &two, &preferences(180));
+            assert!(placed.short.is_empty());
+            placed
+                .blocks
+                .iter()
+                .map(|block| block.span.length().num_minutes())
+                .collect()
+        };
+        assert_eq!(lengths(&days), [60, 60]);
+        assert_eq!(lengths(&days[..1]), [60, 60], "or for more work in a day");
+        // Unless there's no other way.
+        let gaps = [free(11, &[(16, 0, 17, 0), (18, 0, 18, 30), (20, 0, 20, 30)])];
+        assert_eq!(lengths(&gaps), [60, 30, 30]);
     }
 
     #[test]

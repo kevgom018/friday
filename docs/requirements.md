@@ -55,7 +55,7 @@ to be good, **Could** if time allows. **Status** words are defined in
 | --- | --- | --- | --- | --- |
 | FR-30 | Friday turns goals into actionable steps, such as a study and review plan for a hard exam, considering the user's schedule, routine and other deadlines. | Must | 5 | Implemented |
 | FR-31 | The planning horizon adapts to how busy the user is: Friday decides whether an exam needs 1, 2 or 3+ weeks of lead time, and re-evaluates periodically. | Must | 5 | Partial: the lead time is worked out for each plan; not every night yet |
-| FR-32 | Plans are proposed for approval and written to a calendar only after the user approves. | Must | 5 | Partial: proposed and approved in Friday's own schedule; no calendar yet |
+| FR-32 | Plans are proposed for approval and written to a calendar only after the user approves. | Must | 5 | Implemented; copying to Google Calendar is off by default and not tried on a real account yet |
 | FR-33 | Friday re-plans when the user misses a planned block or something new arrives. | Should | 5 | Planned |
 | FR-34 | Friday gives proactive briefings and reminders (morning summary, upcoming deadlines). | Should | 7 | Planned |
 | FR-35 | For a quiz or test, Friday recommends what to consult for theory and for practice, with links. | Should | 5 | Planned |

@@ -174,7 +174,8 @@ sequenceDiagram
 
 - **Their sign-in** comes over standard input, never as an argument, a file or an environment
   variable. Google's and Microsoft's only get an access token, and are started again before it ends.
-- **Their tools need no confirmation**: they only make requests that read.
+- **Their tools need no confirmation**: they only make requests that read. What writes the plan to
+  Google Calendar is apart from them, with a sign-in of its own ([below](#planning)).
 - **Mail goes through a use case**, `MailService`, and Friday's own tools `search_mail` and
   `read_mail`. An `Email` hides sign-in codes when it's created, so nothing beyond the adapter ever
   has one ([ADR 0027](decisions/0027-mail-hides-sign-ins.md)).
@@ -208,6 +209,13 @@ parameter. So it's tested with other zones, days when the clocks change, and ran
 tools, for steps with a title and minutes. The domain checks the answer (`Suggestion`): it drops what's empty
 or there already, limits each step and the total, and sets the date itself. Suggestions are part of the
 proposal, so they become tasks when the user approves it, and not before.
+
+**The copy in Google Calendar** is the only thing Friday writes to an account, and it's off until the user
+turns it on. `CopyService` runs in the daemon, when the plan changes and every 30 minutes. It looks at what's in
+the "Friday" calendar, takes over what the user moved or deleted there, and writes one change at a time, saving
+each before and after. The rules are in `planning/copy.rs` (`Plan::observe`, `Plan::writes`); the port is
+`PlanCalendar`, and `accounts/google/plan.rs` calls Google's MCP server
+([ADR 0033](decisions/0033-the-plan-in-google-calendar.md)). No tool of the model's leads there.
 
 ## Providers
 

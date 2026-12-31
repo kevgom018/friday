@@ -11,6 +11,7 @@ pub mod tools;
 
 use std::path::Path;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::Result;
 use friday_application::agent::Agent;
@@ -20,7 +21,7 @@ use friday_application::conversations::ConversationService;
 use friday_application::imports::ImportService;
 use friday_application::integrations::{IntegrationService, Toolbox};
 use friday_application::mail::MailService;
-use friday_application::planning::{PlanService, Records};
+use friday_application::planning::{CopyService, PlanService, Records};
 use friday_application::ports::{Clock, EventPublisher, Models, SecretStore, SystemClock, ToolRegistry};
 use friday_application::schedule::ScheduleService;
 use friday_application::settings::SettingsService;
@@ -31,6 +32,7 @@ use friday_application::work::WorkService;
 use friday_domain::audit::AuditLog;
 use friday_domain::settings::{SearchKind, Settings};
 use friday_infrastructure::accounts::Accounts;
+use friday_infrastructure::accounts::google::GooglePlan;
 use friday_infrastructure::mcp::{Limits, McpHost};
 use friday_infrastructure::secrets::Keychain;
 use friday_infrastructure::settings::TomlSettings;
@@ -52,6 +54,9 @@ pub struct Friday {
     work: Arc<WorkService>,
     schedule: Arc<ScheduleService>,
     plans: Arc<PlanService>,
+    plan_copy: Arc<CopyService>,
+    /// What runs for as long as Friday does was started.
+    is_running: AtomicBool,
     audit: AuditService,
     approvals: Arc<ApprovalService>,
     turns: TurnService,
@@ -85,6 +90,19 @@ impl Friday {
         let events: Arc<dyn EventPublisher> = Arc::new(events::Broadcast(sender.clone()));
         let settings = Arc::new(settings);
         let toolbox = Arc::new(Toolbox::default());
+        let plans = Arc::new(PlanService::new(
+            Records {
+                goals: database.clone(),
+                tasks: database.clone(),
+                calendar: database.clone(),
+                routines: database.clone(),
+                settings: settings.clone(),
+                plans: database.clone(),
+                audit: database.clone(),
+            },
+            events.clone(),
+            clock.clone(),
+        ));
         Arc::new(Self {
             conversations: ConversationService::new(database.clone(), events.clone(), clock.clone()),
             work: Arc::new(WorkService::new(
@@ -99,19 +117,17 @@ impl Friday {
                 events.clone(),
                 clock.clone(),
             )),
-            plans: Arc::new(PlanService::new(
-                Records {
-                    goals: database.clone(),
-                    tasks: database.clone(),
-                    calendar: database.clone(),
-                    routines: database.clone(),
-                    settings: settings.clone(),
-                    plans: database.clone(),
-                    audit: database.clone(),
-                },
+            plan_copy: Arc::new(CopyService::new(
+                database.clone(),
+                database.clone(),
+                Arc::new(GooglePlan::new(Accounts::new(secrets.clone(), settings.clone()))),
+                database.clone(),
                 events.clone(),
                 clock.clone(),
+                plans.changed(),
             )),
+            plans,
+            is_running: AtomicBool::default(),
             audit: AuditService::new(database.clone()),
             approvals: Arc::new(ApprovalService::new(clock.clone())),
             turns: TurnService::new(database.clone(), events.clone(), clock.clone()),
@@ -124,7 +140,13 @@ impl Friday {
                     Limits::default(),
                 )),
                 toolbox.clone(),
-                ImportService::new(database.clone(), database.clone(), events.clone(), clock.clone()),
+                ImportService::new(
+                    database.clone(),
+                    database.clone(),
+                    database.clone(),
+                    events.clone(),
+                    clock.clone(),
+                ),
                 events.clone(),
                 clock.clone(),
             )),
@@ -165,6 +187,10 @@ impl Friday {
     /// does to answer "allow access to this key?".
     pub fn load_in_background(self: &Arc<Self>) {
         self.integrations.start();
+        if !self.is_running.swap(true, Ordering::SeqCst) {
+            let copy = self.plan_copy.clone();
+            tokio::spawn(async move { copy.keep_up_to_date().await });
+        }
         let friday = self.clone();
         tokio::spawn(async move {
             tracing::info!("loading the model provider (macOS may ask to allow reading its key: choose Always Allow)");

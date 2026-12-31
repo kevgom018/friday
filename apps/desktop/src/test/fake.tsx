@@ -101,6 +101,7 @@ export const BLOCK: Block = {
   end: new Date(noon.getTime() + 3 * 3_600_000).toISOString(),
   status: "planned",
   chosen: false,
+  in_calendar: false,
 };
 
 export const PROPOSAL: Proposal = {
@@ -279,6 +280,7 @@ export class FakeFriday implements Transport, Host {
       case "approve_plan":
       case "decline_plan":
       case "undo_plan":
+      case "set_plan_calendar":
       case "set_block":
         return { type: "plan", plan: this.plan };
       case "list_audit":

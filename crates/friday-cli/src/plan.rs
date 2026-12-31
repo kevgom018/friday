@@ -6,10 +6,11 @@ use friday_protocol::{
     Block, BlockStatus, ClientMessage, DaemonMessage, Plan, PlanChange, PlanLimits, Proposal, Suggestion, TimeRange,
 };
 
-use crate::args::{PlanCommand, PlanVersion};
+use crate::args::{PlanCalendarCommand, PlanCommand, PlanVersion};
+use crate::integrations;
 use crate::link::{Link, Place, unexpected};
 use crate::records::duration;
-use crate::render::{dim, short};
+use crate::render::{dim, local_time, short};
 
 pub async fn plan(place: &Place, command: Option<PlanCommand>) -> Result<()> {
     let mut link = Link::open(place).await?;
@@ -57,6 +58,13 @@ pub async fn plan(place: &Place, command: Option<PlanCommand>) -> Result<()> {
             plan: PlanVersion { plan, version },
         }) => ClientMessage::DeclinePlan { plan, version },
         Some(PlanCommand::Undo) => ClientMessage::UndoPlan,
+        Some(PlanCommand::Calendar(PlanCalendarCommand::On { saved })) => {
+            if !saved {
+                integrations::sign_in_to_copy_plan(place).await?;
+            }
+            ClientMessage::SetPlanCalendar { on: true }
+        }
+        Some(PlanCommand::Calendar(PlanCalendarCommand::Off)) => ClientMessage::SetPlanCalendar { on: false },
         Some(PlanCommand::Block { block, status }) => ClientMessage::SetBlock { block, status },
         Some(PlanCommand::Move { block, start, minutes }) => ClientMessage::MoveBlock { block, start, minutes },
     };
@@ -136,6 +144,14 @@ fn text(plan: &Plan) -> String {
             }
         )));
     }
+    if let Some(calendar) = &plan.calendar {
+        let synced = calendar.synced_at.as_deref().map(local_time);
+        lines.push(match (&calendar.problem, synced) {
+            (Some(problem), _) => format!("Google Calendar: {problem}"),
+            (None, Some(at)) => dim(&format!("In Google Calendar too, as of {at}.")),
+            (None, None) => dim("Friday is about to copy this to Google Calendar."),
+        });
+    }
     lines.join("\n") + "\n"
 }
 
@@ -156,8 +172,13 @@ fn block_line(block: &Block) -> String {
     } else {
         String::new()
     };
+    let written = if block.in_calendar {
+        dim("  in Google Calendar")
+    } else {
+        String::new()
+    };
     format!(
-        "{}  {}  {}{status}{chosen}",
+        "{}  {}  {}{status}{chosen}{written}",
         short(&block.id),
         when(&range),
         block.title

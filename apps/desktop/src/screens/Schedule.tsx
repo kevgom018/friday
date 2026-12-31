@@ -266,6 +266,7 @@ function BlockButton({ block }: { block: Block }) {
           )}
           <p className="hint">
             {block.chosen ? "You chose this time, so Friday leaves it there." : "Planned by Friday."}
+            {block.in_calendar && " It’s in Google Calendar too."}
           </p>
           <Problem>{error}</Problem>
         </Dialog>

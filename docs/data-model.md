@@ -15,6 +15,7 @@ erDiagram
     conversations |o--o{ audit_log : "tool calls in"
     goals |o--o{ tasks : "served by"
     tasks ||--o{ blocks : "worked on in"
+    blocks ||--o| block_copies : "copied as"
     conversations {
         text id PK
         text title
@@ -104,6 +105,20 @@ erDiagram
         text needs "JSON"
         text decided_at
     }
+    plan_calendar {
+        text calendar_id "one row, while it's on"
+        text problem
+        text synced_at
+    }
+    block_copies {
+        text block_id PK, FK
+        text entry_id
+        text status
+        text starts_at "UTC"
+        text ends_at "UTC"
+        text writing "JSON"
+        text tried_at
+    }
     audit_log {
         int id PK
         text conversation_id FK
@@ -114,7 +129,7 @@ erDiagram
     }
 ```
 
-Every table except `messages`, `proposals` (only `created_at`) and `audit_log` also has `created_at` and `updated_at`.
+Every table except `messages`, `proposals` (only `created_at`), `plan_calendar`, `block_copies` and `audit_log` also has `created_at` and `updated_at`.
 
 ### conversations and messages
 
@@ -214,9 +229,18 @@ in `tasks`, with the same ids, in the transaction that approves the plan. `daily
 what it left open; Friday doesn't propose the same by herself again
 ([ADR 0031](decisions/0031-plans-are-proposals.md)).
 
+### plan_calendar and block_copies
+
+The plan's copy in Google Calendar ([ADR 0033](decisions/0033-the-plan-in-google-calendar.md)). `plan_calendar`
+has a row only while that's on. In `block_copies`, `entry_id` is the event's id; it's empty from the moment
+Friday begins to create the event until Google confirms it. `starts_at` and `ends_at` say when the event is,
+as far as Friday knows: another time there means that the user moved it. `status` is `planned`, `retired` (the
+event says that it isn't planned any more) or `deleted` (by the user).
+
 ### audit_log
 
-One row per tool call, and per plan that's proposed, approved, declined or undone: when, in which conversation, which tool, its input (JSON),
+One row per tool call, per plan that's proposed, approved, declined or undone, and per change that Friday makes in
+Google Calendar: when, in which conversation, which tool, its input (JSON),
 `outcome` (`ok`, `error`, `declined`, `unknown_tool`) and `detail` (the error message,
 or the first 500 characters of the output). For an integration's tool, `detail` only says how
 long the output was, because it may be personal. Rows are never updated.
@@ -267,6 +291,7 @@ in-process CLI can use the database at the same time.
 | 7 | `0007_event_availability.sql` | `events.shown_as` and `availability`. Events already here count as busy until the next import. |
 | 8 | `0008_plan.sql` | `blocks` and `proposals`. |
 | 9 | `0009_suggested_tasks.sql` | `tasks.event_id`, `proposals.suggestions`, and `private_sources` for goals, tasks, events and routines. |
+| 10 | `0010_plan_calendar.sql` | `plan_calendar` and `block_copies`. |
 
 ## Planned
 

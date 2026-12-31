@@ -110,6 +110,25 @@ If you lose the secret, add another in the [client's page](https://console.cloud
 and give Friday that one (**Use another client**, or `friday auth remove google-client` first).
 Google deletes clients that aren't used for six months.
 
+## The plan in Google Calendar
+
+Optional, and apart from reading your calendar ([why](decisions/0033-the-plan-in-google-calendar.md)):
+
+1. In [Google Calendar](https://calendar.google.com), next to "Other calendars", choose **+** → **Create new
+   calendar**, and call it **Friday**.
+2. Open [this page of Google Cloud](https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp,tasksmcp&clientType=desktop&isAgent=true)
+   with the same account. It creates a client for a **Desktop app** that is **for an AI-powered agent**, and
+   turns on the Google Calendar MCP API. Google wants this one to be apart from the client that reads.
+3. Copy the **Client ID** and the **Client secret**.
+4. Run `friday plan calendar on`, or Settings → Connections → Plan in Google Calendar → **Turn on**. Give the
+   ID and the secret, and allow what the page asks for. It says that Friday can change events in all your
+   calendars, because Google has nothing narrower; she only writes to the one called Friday.
+
+If the API isn't on, [enable it](https://console.cloud.google.com/flows/enableapi?apiid=calendarmcp.googleapis.com)
+for that project. `friday plan calendar on --saved` tries again without signing in, and `friday plan calendar
+off` stops. Off leaves the events there, and the permission at Google: to take that back too, remove the
+client at [myaccount.google.com/connections](https://myaccount.google.com/connections).
+
 ## Connect Outlook
 
 There are two ways ([why](decisions/0028-outlook-two-ways.md)). Start with the first.
@@ -180,6 +199,10 @@ The app uses the same variables, and may run next to your usual one:
 | Google "doesn't accept Friday's sign-in any more" | You removed Friday from your account, changed something in the client, or the sign-in ended. Connect again; the client is remembered. |
 | "your Google Cloud project doesn't have the Gmail API and the Google Calendar API turned on" | Step 4 of [Connect Google](#connect-google). It can take a few minutes to work. |
 | Google's page says `client_user_mismatch` | Personal mode only works with the Google account that created the project. Choose that one in the browser. |
+| "there's no calendar called "Friday"" | Friday writes only to a calendar that you made and own, with that name. See [The plan in Google Calendar](#the-plan-in-google-calendar). |
+| "Google doesn't let Friday write to your calendar" | The Google Calendar MCP API isn't on in the project of the client that writes, or you left a box unticked. Turn it on, or sign in again. |
+| "Google wants you to confirm this change yourself" | Friday never confirms for you. Make that change in Google Calendar, or turn the copy off. |
+| Events say "Not planned any more" | Their blocks were taken out of the plan. Friday can't delete events, so delete them when you like. |
 | A Google calendar is missing | Tick it in Google Calendar, then refresh. Those that only show "busy" aren't read. |
 | Microsoft says "Need admin approval" | Your university has to approve Friday, and usually won't for a personal program. Use [a calendar link](#connect-outlook). |
 | "your calendar isn't published at that link any more" | Someone unpublished it, or the university turned publishing off. Publish it again and give Friday the new link. |

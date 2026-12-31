@@ -1,153 +1,25 @@
 //! Planning from end to end on a real database: what's proposed, what happens when the user
 //! answers, and what doesn't happen before.
 
-use std::path::Path;
+mod common;
+
 use std::sync::{Arc, Mutex};
 
 use anyhow::Result;
 use async_trait::async_trait;
-use chrono::{Local, NaiveDate, TimeDelta, TimeZone};
-use friday_application::planning::{Conflict, NewTime, PlanService, PlanView, Records};
-use friday_application::ports::{
-    ChatRequest, ChatResponse, Clock, EventPublisher, Models, Provider, ToolContext, ToolRegistry,
-};
-use friday_application::schedule::ScheduleService;
-use friday_application::work::WorkService;
+use chrono::TimeDelta;
+use common::{Planner, at, error, span};
+use friday_application::planning::{Conflict, NewTime, PlanView};
+use friday_application::ports::{ChatRequest, ChatResponse, Models, Provider, ToolContext, ToolRegistry};
 use friday_core::tools::register_record_tools;
 use friday_domain::assistant::{StopReason, Usage};
-use friday_domain::audit::{AuditLog, AuditQuery};
 use friday_domain::conversations::{ConversationId, PrivateSources};
-use friday_domain::events::DomainEvent;
 use friday_domain::messages::ContentBlock;
 use friday_domain::planning::{BlockChange, BlockEdit, BlockStatus, Limits};
 use friday_domain::schedule::{CalendarEventChanges, TimeSpan};
 use friday_domain::work::{DueDate, Estimate, GoalChanges, TargetDate, Task, TaskChanges, TaskStatus};
-use friday_domain::{Change, Timestamp, Title};
-use friday_infrastructure::settings::TomlSettings;
-use friday_infrastructure::sqlite::Database;
+use friday_domain::{Change, Title};
 use serde_json::json;
-
-struct NoEvents;
-
-impl EventPublisher for NoEvents {
-    fn publish(&self, _event: DomainEvent) {}
-}
-
-struct FakeClock(Mutex<Timestamp>);
-
-impl Clock for FakeClock {
-    fn now(&self) -> Timestamp {
-        *self.0.lock().unwrap()
-    }
-}
-
-/// January 2027, on this computer's clock. The 11th is a Monday.
-fn at(day: u32, hour: u32) -> chrono::DateTime<chrono::Utc> {
-    let day = NaiveDate::from_ymd_opt(2027, 1, day).unwrap();
-    let local = Local.from_local_datetime(&day.and_hms_opt(hour, 0, 0).unwrap());
-    local.unwrap().to_utc()
-}
-
-fn span(day: u32, from: u32, to: u32) -> TimeSpan {
-    TimeSpan::new(at(day, from), at(day, to)).unwrap()
-}
-
-struct Planner {
-    clock: Arc<FakeClock>,
-    database: Arc<Database>,
-    work: Arc<WorkService>,
-    schedule: Arc<ScheduleService>,
-    plans: Arc<PlanService>,
-}
-
-impl Planner {
-    fn new() -> Self {
-        let database = Arc::new(Database::open_in_memory().unwrap());
-        let events: Arc<dyn EventPublisher> = Arc::new(NoEvents);
-        let clock = Arc::new(FakeClock(Mutex::new(Timestamp::new(at(11, 8)))));
-        let records = Records {
-            goals: database.clone(),
-            tasks: database.clone(),
-            calendar: database.clone(),
-            routines: database.clone(),
-            // A path where there's nothing gives the default settings: 09:00 to 21:00.
-            settings: Arc::new(TomlSettings::locate(Some(Path::new("/nowhere/friday.toml"))).unwrap()),
-            plans: database.clone(),
-            audit: database.clone(),
-        };
-        Self {
-            work: Arc::new(WorkService::new(
-                database.clone(),
-                database.clone(),
-                events.clone(),
-                clock.clone(),
-            )),
-            schedule: Arc::new(ScheduleService::new(
-                database.clone(),
-                database.clone(),
-                events.clone(),
-                clock.clone(),
-            )),
-            plans: Arc::new(PlanService::new(records, events, clock.clone())),
-            clock,
-            database,
-        }
-    }
-
-    fn go_to(&self, day: u32, hour: u32) {
-        *self.clock.0.lock().unwrap() = Timestamp::new(at(day, hour));
-    }
-
-    async fn task(&self, title: &str, minutes: u32, due: &str) {
-        let changes = TaskChanges {
-            title: Some(Title::new(title).unwrap()),
-            estimate: Change::Set(Estimate::from_minutes(minutes).unwrap()),
-            due: Change::Set(DueDate::parse(due).unwrap()),
-            ..Default::default()
-        };
-        self.work.create_task(changes).await.unwrap();
-    }
-
-    async fn event(&self, title: &str, span: TimeSpan) {
-        let changes = CalendarEventChanges {
-            title: Some(Title::new(title).unwrap()),
-            start: Some(span.start()),
-            end: Some(span.end()),
-            ..Default::default()
-        };
-        self.schedule.create_event(changes).await.unwrap();
-    }
-
-    async fn make(&self) -> PlanView {
-        self.plans.make(Limits::default()).await.unwrap()
-    }
-
-    async fn approve(&self, view: &PlanView) -> Result<PlanView> {
-        let open = view.proposal.as_ref().unwrap();
-        self.plans.approve(&open.id.to_string(), open.revision).await
-    }
-
-    async fn view(&self) -> PlanView {
-        self.plans.view(None, None).await.unwrap()
-    }
-
-    async fn audited(&self) -> Vec<String> {
-        let query = AuditQuery {
-            limit: 50,
-            ..Default::default()
-        };
-        let mut tools: Vec<_> = self
-            .database
-            .list(&query)
-            .await
-            .unwrap()
-            .into_iter()
-            .map(|entry| entry.record.tool)
-            .collect();
-        tools.reverse();
-        tools
-    }
-}
 
 /// A model that always says the same, and remembers what it was asked.
 struct Model {
@@ -188,10 +60,6 @@ fn model(says: serde_json::Value) -> (Arc<Model>, Models) {
         private: None,
     };
     (model, models)
-}
-
-fn error<T>(result: Result<T>) -> String {
-    format!("{:#}", result.err().expect("an error"))
 }
 
 #[tokio::test]

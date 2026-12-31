@@ -73,7 +73,7 @@ impl Addresses {
 pub(super) fn service(settings: &OutlookSettings) -> Result<Service> {
     let addresses = Addresses::of(settings)?;
     Ok(Service {
-        account: Account::Outlook,
+        purpose: Account::Outlook.into(),
         name: "Microsoft",
         sign_in: addresses.sign_in,
         token: addresses.token,

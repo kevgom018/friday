@@ -13,6 +13,7 @@ use friday_domain::conversations::{ConversationId, PrivateSources};
 use friday_domain::events::DomainEvent;
 use friday_domain::integrations::{Account, IntegrationName};
 use friday_domain::messages::{ContentBlock, Message};
+use friday_domain::planning::{Seen, Watch, Write};
 use friday_domain::schedule::EventImport;
 use friday_domain::settings::IntegrationSettings;
 use friday_domain::web::{Page, SearchQuery, SearchResult, WebAddress};
@@ -238,6 +239,22 @@ pub trait AccountItems: Send + Sync {
     /// Everything it has. `window` says which days matter: there may be more tasks, but calendars
     /// are only read within it.
     async fn fetch(&self, window: ImportWindow) -> Result<FoundItems>;
+}
+
+/// The calendar that the plan is copied to, if the user turned that on. This is the only thing in
+/// Friday that writes to one of the user's accounts.
+#[async_trait]
+pub trait PlanCalendar: Send + Sync {
+    /// Finds the calendar that the user made for this, and returns its id. Fails if it isn't
+    /// theirs, or if there isn't exactly one.
+    async fn find(&self) -> Result<String>;
+    /// What's in that calendar. Fails rather than leaving something out.
+    async fn look(&self, calendar: &str, watch: &Watch) -> Result<Seen>;
+    /// Makes one change there, and returns the id of the event. An error doesn't mean that
+    /// nothing was written: the answer may have been lost.
+    async fn write(&self, calendar: &str, write: &Write, title: &str) -> Result<String>;
+    /// Forgets how to sign in to it.
+    async fn sign_out(&self) -> Result<()>;
 }
 
 /// A service that searches the web.

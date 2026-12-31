@@ -8,6 +8,7 @@ use anyhow::{Context, Result, bail};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 
+use super::copy::CalendarCopy;
 use super::draft::Draft;
 use super::scheduler::Shortage;
 use super::suggest::Suggestion;
@@ -189,19 +190,21 @@ pub enum TaskChange {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Plan {
-    blocks: Vec<Block>,
+    pub(super) blocks: Vec<Block>,
     /// Oldest first. At most one is open.
     proposals: Vec<Proposal>,
+    pub(super) copy: Option<CalendarCopy>,
     /// Since loading, for the repository to save.
     tasks: Vec<TaskChange>,
 }
 
 impl Plan {
     /// Rebuilds a saved plan. Only repositories should call this.
-    pub fn restore(blocks: Vec<Block>, proposals: Vec<Proposal>) -> Self {
+    pub fn restore(blocks: Vec<Block>, proposals: Vec<Proposal>, copy: Option<CalendarCopy>) -> Self {
         Self {
             blocks,
             proposals,
+            copy,
             tasks: Vec::new(),
         }
     }

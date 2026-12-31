@@ -1,0 +1,171 @@
+//! Google's calendar server for AI agents, as far as Friday uses it. It keeps what's written, so
+//! tests can look at it, and change it as the user would.
+
+use serde_json::{Value, json};
+
+/// The id of the calendar that the user made for Friday.
+pub const FRIDAY: &str = "friday@group.calendar.google.com";
+
+pub struct Agenda {
+    /// Each has an `id`, a `summary` and the user's `accessRole`.
+    pub calendars: Vec<Value>,
+    /// As Google sends them, and with the `calendar` that they're in.
+    pub events: Vec<Value>,
+    /// The next changes are made, but their answers get lost.
+    pub lose_answers: usize,
+    /// A person has to confirm every change.
+    pub confirm: bool,
+    pub refuse_sign_in: bool,
+    made: usize,
+}
+
+impl Default for Agenda {
+    fn default() -> Self {
+        let calendar = |id: &str, name: &str, role: &str| json!({ "id": id, "summary": name, "accessRole": role, "timeZone": "UTC" });
+        Self {
+            calendars: vec![
+                calendar("me@example.com", "Friday", "owner"),
+                calendar("shared@group.calendar.google.com", "Friday", "writer"),
+                calendar(FRIDAY, "Friday", "owner"),
+            ],
+            events: Vec::new(),
+            lose_answers: 0,
+            confirm: false,
+            refuse_sign_in: false,
+            made: 0,
+        }
+    }
+}
+
+impl Agenda {
+    /// The titles and starts of what's there, in order.
+    pub fn shown(&self) -> Vec<(String, String)> {
+        let text = |value: &Value| value.as_str().unwrap_or_default().to_string();
+        let there = self.events.iter().filter(|event| event["status"] != "cancelled");
+        let mut shown: Vec<_> = there
+            .map(|event| (text(&event["summary"]), text(&event["start"]["dateTime"])))
+            .collect();
+        shown.sort_by(|one, other| one.1.cmp(&other.1));
+        shown
+    }
+
+    pub(crate) fn answer(&mut self, head: &str, request: &Value) -> (String, String) {
+        assert!(head.starts_with("POST "));
+        if self.refuse_sign_in {
+            return ("401 Unauthorized".into(), "{}".into());
+        }
+        assert_eq!(request["method"], "tools/call");
+        let meta = &request["params"]["_meta"];
+        // Friday can't be asked to confirm, and must say so.
+        assert_eq!(meta["io.modelcontextprotocol/clientCapabilities"], json!({}));
+        let (tool, given) = (
+            request["params"]["name"].as_str().unwrap(),
+            &request["params"]["arguments"],
+        );
+        let is_change = tool == "create_event" || tool == "update_event";
+        let reply = |body: Value| ("200 OK".to_string(), with_id(request, body).to_string());
+        if is_change && self.confirm {
+            return reply(json!({ "error": { "code": -32021, "message": "needs elicitation" } }));
+        }
+        let result = self.run(tool, given);
+        if is_change && self.lose_answers > 0 {
+            self.lose_answers -= 1;
+            return ("502 Bad Gateway".into(), String::new());
+        }
+        match result {
+            // Changes are answered as a stream of events, which servers may do.
+            Some(result) if is_change => {
+                let notice = json!({ "jsonrpc": "2.0", "method": "notifications/progress" });
+                let answer = with_id(request, json!({ "result": { "structuredContent": result } }));
+                (
+                    "200 OK".into(),
+                    format!("event: message\ndata: {notice}\n\nevent: message\ndata: {answer}\n\n"),
+                )
+            }
+            Some(result) => {
+                let text = json!([{ "type": "text", "text": result.to_string() }]);
+                reply(json!({ "result": { "content": text } }))
+            }
+            None => reply(json!({ "result": {
+                "isError": true, "content": [{ "type": "text", "text": "Event not found: secret title" }],
+            } })),
+        }
+    }
+
+    fn run(&mut self, tool: &str, given: &Value) -> Option<Value> {
+        let calendar = given["calendarId"].as_str().unwrap_or("me@example.com").to_string();
+        let role = self.calendars.iter().find(|known| known["id"] == calendar)?["accessRole"].clone();
+        match tool {
+            "list_calendars" => {
+                let shown = self
+                    .calendars
+                    .iter()
+                    .map(|known| json!({ "id": known["id"], "summary": known["summary"] }));
+                Some(json!({ "calendars": shown.collect::<Vec<_>>() }))
+            }
+            "list_events" => {
+                let text = |value: &Value| value.as_str().map(str::to_string);
+                let (from, to) = (text(&given["startTime"]), text(&given["endTime"]));
+                let is_in = |event: &&Value| {
+                    let before = to
+                        .as_ref()
+                        .is_none_or(|to| text(&event["start"]["dateTime"]).as_ref() < Some(to));
+                    let after = from
+                        .as_ref()
+                        .is_none_or(|from| text(&event["end"]["dateTime"]).as_ref() > Some(from));
+                    event["calendar"] == calendar && event["status"] != "cancelled" && before && after
+                };
+                // A page at a time.
+                let mut found: Vec<_> = self.events.iter().filter(is_in).cloned().collect();
+                found.sort_by_key(|event| event["id"].to_string());
+                let skipped = given["pageToken"].as_str().map_or(0, |token| token.parse().unwrap());
+                let page: Vec<_> = found.iter().skip(skipped).take(3).cloned().collect();
+                let mut answer = json!({ "events": page, "accessRole": role });
+                if skipped + 3 < found.len() {
+                    answer["nextPageToken"] = json!((skipped + 3).to_string());
+                }
+                Some(answer)
+            }
+            "get_event" => self.find(&calendar, given).map(|event| event.clone()),
+            "create_event" => {
+                self.made += 1;
+                let mut event =
+                    json!({ "id": format!("event{:03}", self.made), "calendar": calendar, "status": "confirmed" });
+                change(&mut event, given);
+                self.events.push(event.clone());
+                Some(event)
+            }
+            "update_event" => {
+                let event = self.find(&calendar, given)?;
+                change(event, given);
+                Some(event.clone())
+            }
+            other => panic!("Friday called {other}"),
+        }
+    }
+
+    fn find(&mut self, calendar: &str, given: &Value) -> Option<&mut Value> {
+        let mut events = self.events.iter_mut();
+        events.find(|event| event["calendar"] == calendar && event["id"] == given["eventId"])
+    }
+}
+
+fn change(event: &mut Value, given: &Value) {
+    for field in ["summary", "description", "availability"] {
+        if !given[field].is_null() {
+            event[field] = given[field].clone();
+        }
+    }
+    for (field, end) in [("startTime", "start"), ("endTime", "end")] {
+        if !given[field].is_null() {
+            assert_eq!(given["timeZone"], "UTC");
+            event[end] = json!({ "dateTime": given[field], "timeZone": "UTC" });
+        }
+    }
+}
+
+fn with_id(request: &Value, mut answer: Value) -> Value {
+    answer["jsonrpc"] = json!("2.0");
+    answer["id"] = request["id"].clone();
+    answer
+}

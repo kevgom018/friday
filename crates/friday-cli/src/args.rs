@@ -324,6 +324,10 @@ pub enum PlanCommand {
     },
     /// Take back the last plan you approved. What you changed since stays.
     Undo,
+    /// Have the blocks you approve written to a calendar called Friday that you make in Google
+    /// Calendar, or stop that. Off unless you turn it on.
+    #[command(subcommand)]
+    Calendar(PlanCalendarCommand),
     /// Say what became of a block.
     Block {
         block: String,
@@ -342,6 +346,18 @@ pub enum PlanCommand {
         #[arg(long, group = "time")]
         minutes: Option<u32>,
     },
+}
+
+#[derive(Subcommand)]
+pub enum PlanCalendarCommand {
+    /// Sign in to Google for this, and turn it on.
+    On {
+        /// Don't sign in again, only try again.
+        #[arg(long)]
+        saved: bool,
+    },
+    /// Stop writing there. What's in the calendar stays, for you to keep or delete.
+    Off,
 }
 
 /// One version of a proposed plan, so that only what was seen can be approved.

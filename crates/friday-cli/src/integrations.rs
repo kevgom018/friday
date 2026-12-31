@@ -5,7 +5,7 @@ use friday_application::ports::SecretStore;
 use friday_domain::integrations::{Account, IntegrationName};
 use friday_domain::settings::{Settings, SettingsRepository};
 use friday_infrastructure::accounts::oauth::OAuthClient;
-use friday_infrastructure::accounts::{self, moodle, outlook};
+use friday_infrastructure::accounts::{self, Purpose, moodle, outlook};
 use friday_infrastructure::launch;
 use friday_infrastructure::secrets::Keychain;
 use friday_infrastructure::settings::TomlSettings;
@@ -75,7 +75,7 @@ async fn sign_in(place: &Place, account: Account) -> Result<()> {
                     )?
                 }
             };
-            sign_in_with_browser(&settings, account, client).await?;
+            sign_in_with_browser(&settings, account.into(), client).await?;
         }
         Account::Outlook => {
             println!("There are two ways to let Friday read your university's Outlook:");
@@ -95,7 +95,7 @@ async fn sign_in(place: &Place, account: Account) -> Result<()> {
                         OAuthClient::new(&visible("Application (client) ID: ")?, None)?
                     }
                 };
-                sign_in_with_browser(&settings, account, client).await?;
+                sign_in_with_browser(&settings, account.into(), client).await?;
             }
         }
     }
@@ -103,23 +103,54 @@ async fn sign_in(place: &Place, account: Account) -> Result<()> {
     Ok(())
 }
 
+/// Signs in to write the plan to Google Calendar. It's apart from the sign-in that reads.
+pub async fn sign_in_to_copy_plan(place: &Place) -> Result<()> {
+    let settings = TomlSettings::locate(place.config.as_deref())?.load().await?;
+    let client = match saved_client(Purpose::CopyPlan) {
+        Some(client) => client,
+        None => {
+            println!("Friday writes your plan to a calendar that you make for her. Once, you need:");
+            println!("1. In Google Calendar, a new calendar called Friday.");
+            println!("2. In Google Cloud, another client for a Desktop app, for an AI-powered agent, and the");
+            println!("   Google Calendar MCP API turned on. This page does both:");
+            println!(
+                "   https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp,tasksmcp&clientType=desktop&isAgent=true"
+            );
+            println!("The steps are under \"The plan in Google Calendar\" in docs/operations.md.");
+            OAuthClient::new(
+                &visible("Client ID: ")?,
+                Some(&secret("Client secret (input hidden): ")?),
+            )?
+        }
+    };
+    println!("Google will say that Friday can change events in your calendars, because it has nothing");
+    println!("narrower. Friday only writes to the one called Friday, and can't delete anything.");
+    sign_in_with_browser(&settings, Purpose::CopyPlan, client).await?;
+    println!("Saved in the OS keychain.");
+    Ok(())
+}
+
 /// The one the user gave before, if any.
-fn saved_client(account: Account) -> Option<OAuthClient> {
-    let client = OAuthClient::saved(&Keychain::open(), account)?;
+fn saved_client(purpose: impl Into<Purpose>) -> Option<OAuthClient> {
+    let purpose = purpose.into();
+    let client = OAuthClient::saved(&Keychain::open(), purpose)?;
     println!("Using the client you gave before. To give another, run");
-    println!("`friday auth remove {account}-client` first.");
+    println!("`friday auth remove {purpose}-client` first.");
     Some(client)
 }
 
-async fn sign_in_with_browser(settings: &Settings, account: Account, client: OAuthClient) -> Result<()> {
-    let sign_in = accounts::begin_sign_in(account, settings, client.clone()).await?;
-    println!("Sign in in your browser, and allow everything it asks for. Friday can only read.");
+async fn sign_in_with_browser(settings: &Settings, purpose: Purpose, client: OAuthClient) -> Result<()> {
+    let sign_in = accounts::begin_sign_in(purpose, settings, client.clone()).await?;
+    println!("Sign in in your browser, and allow everything it asks for.");
+    if let Purpose::Read(_) = purpose {
+        println!("Friday can only read.");
+    }
     println!("If it doesn't open, go to:\n   {}", sign_in.address());
     launch::browser(sign_in.address());
     let saved = sign_in.finish().await?;
     let keychain = Keychain::open();
-    client.save(&keychain, account)?;
-    saved.save(&keychain, account)
+    client.save(&keychain, purpose)?;
+    saved.save(&keychain, purpose)
 }
 
 async fn list(link: &mut Link) -> Result<()> {

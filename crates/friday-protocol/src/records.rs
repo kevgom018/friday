@@ -294,6 +294,24 @@ pub struct Plan {
     pub can_undo: bool,
     /// Open tasks that can't be planned, because nobody said how long they take.
     pub without_estimate: u32,
+    /// How copying it to Google Calendar goes. Missing while that's off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub calendar: Option<PlanCalendar>,
+}
+
+/// The plan's copy in Google Calendar.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct PlanCalendar {
+    /// Why the last try failed, and what to do about it. Friday tries again by herself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub problem: Option<String>,
+    /// When it last had everything that's planned.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub synced_at: Option<String>,
 }
 
 /// Time set aside for a task.
@@ -309,6 +327,9 @@ pub struct Block {
     pub status: BlockStatus,
     /// The user chose this time, so planning leaves it alone.
     pub chosen: bool,
+    /// It's in Google Calendar too, at this time.
+    #[serde(default)]
+    pub in_calendar: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

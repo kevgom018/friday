@@ -28,7 +28,7 @@ impl World {
     fn graph(&self) -> Arc<dyn Reader> {
         let access = oauth::Access {
             token: "an-access-token".into(),
-            expires: tokio::time::Instant::now(),
+            expires: chrono::Utc::now(),
             new_refresh_token: None,
         };
         reader(credential(&self.settings, &access).unwrap()).unwrap()

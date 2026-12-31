@@ -18,11 +18,11 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
+use chrono::{DateTime, Utc};
 use friday_application::ports::SecretStore;
 use friday_domain::integrations::Account;
 use friday_domain::settings::{Settings, SettingsRepository};
 use serde_json::Value;
-use tokio::time::Instant;
 use url::{Host, Url};
 
 use crate::launch;
@@ -35,11 +35,51 @@ pub use serve::{CREDENTIAL, FIND_MAIL, IMPORT, READ_MAIL, run};
 /// The hidden `fridayd` command that serves an account.
 pub const SERVE: &str = "serve-account";
 
+/// What the user signs in for. Each has a place of its own in the keychain, so a program that
+/// only reads never holds what could write.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Purpose {
+    /// Reading an account.
+    Read(Account),
+    /// Writing the plan to the user's own calendar.
+    CopyPlan,
+}
+
+impl From<Account> for Purpose {
+    fn from(account: Account) -> Self {
+        Self::Read(account)
+    }
+}
+
+impl Purpose {
+    /// Its name in the keychain.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Read(account) => account.as_str(),
+            Self::CopyPlan => "google-plan",
+        }
+    }
+
+    pub fn parse(text: &str) -> Result<Self> {
+        match text {
+            "google-plan" => Ok(Self::CopyPlan),
+            account => Account::parse(account).map(Self::Read),
+        }
+    }
+}
+
+impl std::fmt::Display for Purpose {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
 /// What a server needs to sign in.
 pub struct Credential {
     pub value: Value,
-    /// When the server has to get a new one.
-    pub expires: Option<Instant>,
+    /// When the server has to get a new one. By the clock on the wall, which goes on while the
+    /// computer sleeps.
+    pub expires: Option<DateTime<Utc>>,
     /// Whether it can read mail too.
     pub has_mail: bool,
 }
@@ -78,7 +118,7 @@ impl Accounts {
     /// keychain.
     pub async fn credential(&self, account: Account) -> Result<Credential> {
         let settings = self.settings.load().await?;
-        let Some(saved) = self.saved(account, &settings).await? else {
+        let Some(saved) = self.saved(account.into(), &settings).await? else {
             bail!("Friday isn't signed in to it; {}", how_to_sign_in(account));
         };
         match account {
@@ -115,10 +155,10 @@ impl Accounts {
     }
 
     /// What signing in left in the keychain, or in the variable that the settings name.
-    async fn saved(&self, account: Account, settings: &Settings) -> Result<Option<String>> {
-        let variable = variable(account, settings).map(str::to_string);
+    async fn saved(&self, purpose: Purpose, settings: &Settings) -> Result<Option<String>> {
+        let variable = variable(purpose, settings).map(str::to_string);
         let secrets = self.secrets.clone();
-        let find = move || find_key(account.as_str(), variable.as_deref(), secrets.as_ref()).0;
+        let find = move || find_key(purpose.as_str(), variable.as_deref(), secrets.as_ref()).0;
         Ok(tokio::task::spawn_blocking(find).await?)
     }
 
@@ -127,14 +167,14 @@ impl Accounts {
         let access = oauth::access(service, &saved).await?;
         if let Some(new) = &access.new_refresh_token
             // Whoever set the variable keeps it, and it comes before the keychain.
-            && !self.is_from_environment(service.account).await?
+            && !self.is_from_environment(service.purpose).await?
         {
             saved.refresh_token = new.clone();
-            let (secrets, account) = (self.secrets.clone(), service.account);
-            let kept = tokio::task::spawn_blocking(move || saved.save(secrets.as_ref(), account)).await?;
+            let (secrets, purpose) = (self.secrets.clone(), service.purpose);
+            let kept = tokio::task::spawn_blocking(move || saved.save(secrets.as_ref(), purpose)).await?;
             // The old one usually works for a while longer.
             if let Err(err) = kept {
-                tracing::warn!("couldn't keep the new sign-in of `{account}`: {err:#}");
+                tracing::warn!("couldn't keep the new sign-in of `{purpose}`: {err:#}");
             }
         }
         Ok(access)
@@ -142,12 +182,16 @@ impl Accounts {
 
     pub async fn sign_out(&self, account: Account) -> Result<()> {
         self.revoke(account).await;
+        self.forget(account.into()).await
+    }
+
+    async fn forget(&self, purpose: Purpose) -> Result<()> {
         let secrets = self.secrets.clone();
-        let deleted = tokio::task::spawn_blocking(move || secrets.delete(account.as_str())).await?;
+        let deleted = tokio::task::spawn_blocking(move || secrets.delete(purpose.as_str())).await?;
         match deleted {
             Ok(_) => Ok(()),
             // Then the keychain may not even work here (a server without a desktop).
-            Err(err) if self.is_from_environment(account).await? => {
+            Err(err) if self.is_from_environment(purpose).await? => {
                 tracing::warn!("{err:#}");
                 Ok(())
             }
@@ -160,7 +204,7 @@ impl Accounts {
     async fn revoke(&self, account: Account) {
         let revoked = async {
             let settings = self.settings.load().await?;
-            let saved = self.saved(account, &settings).await?;
+            let saved = self.saved(account.into(), &settings).await?;
             match (account, saved) {
                 (Account::Google, Some(saved)) => {
                     let saved = SavedSignIn::parse(&saved, account)?;
@@ -175,17 +219,18 @@ impl Accounts {
         }
     }
 
-    async fn is_from_environment(&self, account: Account) -> Result<bool> {
+    async fn is_from_environment(&self, purpose: Purpose) -> Result<bool> {
         let settings = self.settings.load().await?;
-        Ok(variable(account, &settings).is_some_and(|name| std::env::var_os(name).is_some()))
+        Ok(variable(purpose, &settings).is_some_and(|name| std::env::var_os(name).is_some()))
     }
 }
 
-fn variable(account: Account, settings: &Settings) -> Option<&str> {
-    match account {
-        Account::Moodle => settings.moodle.token_env.as_deref(),
-        Account::Google => settings.google.sign_in_env.as_deref(),
-        Account::Outlook => settings.outlook.sign_in_env.as_deref(),
+fn variable(purpose: Purpose, settings: &Settings) -> Option<&str> {
+    match purpose {
+        Purpose::CopyPlan => settings.google.plan_sign_in_env.as_deref(),
+        Purpose::Read(Account::Moodle) => settings.moodle.token_env.as_deref(),
+        Purpose::Read(Account::Google) => settings.google.sign_in_env.as_deref(),
+        Purpose::Read(Account::Outlook) => settings.outlook.sign_in_env.as_deref(),
     }
 }
 
@@ -228,17 +273,23 @@ fn from_base64(text: &str) -> Option<Vec<u8>> {
     Some(bytes)
 }
 
-/// Starts signing in to an account that does it in the browser. Moodle has a way of its own
+/// Starts a sign-in that the user does in the browser. Moodle has a way of its own
 /// ([`moodle::SignIn`]).
-pub async fn begin_sign_in(account: Account, settings: &Settings, client: OAuthClient) -> Result<oauth::SignIn> {
-    match account {
-        Account::Google => google::sign_in(&settings.google, client).await,
-        Account::Outlook => outlook::sign_in(&settings.outlook, client).await,
-        Account::Moodle => bail!("{account} doesn't sign in this way"),
+pub async fn begin_sign_in(purpose: Purpose, settings: &Settings, client: OAuthClient) -> Result<oauth::SignIn> {
+    match purpose {
+        Purpose::Read(Account::Google) => google::sign_in(&settings.google, client).await,
+        Purpose::CopyPlan => google::sign_in_to_write(&settings.google, client).await,
+        Purpose::Read(Account::Outlook) => outlook::sign_in(&settings.outlook, client).await,
+        Purpose::Read(Account::Moodle) => bail!("{purpose} doesn't sign in this way"),
     }
 }
 
 /// Ends a message about a sign-in that's missing or no longer good.
-fn how_to_sign_in(account: Account) -> String {
-    format!("sign in with `friday integrations connect {account}`, or in the app's Settings → Connections")
+fn how_to_sign_in(purpose: impl Into<Purpose>) -> String {
+    match purpose.into() {
+        Purpose::Read(account) => {
+            format!("sign in with `friday integrations connect {account}`, or in the app's Settings → Connections")
+        }
+        Purpose::CopyPlan => "sign in with `friday plan calendar on`, or in the app's Settings → Connections".into(),
+    }
 }

@@ -8,8 +8,8 @@
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
+use chrono::{DateTime, Utc};
 use friday_application::ports::SecretStore;
-use friday_domain::integrations::Account;
 use oauth2::basic::{BasicClient, BasicErrorResponseType, BasicTokenResponse};
 use oauth2::{
     AsyncHttpClient, AuthType, AuthUrl, AuthorizationCode, ClientId, ClientSecret, CsrfToken, EndpointNotSet,
@@ -21,10 +21,10 @@ use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc;
-use tokio::time::{Instant, timeout};
+use tokio::time::timeout;
 use url::Url;
 
-use super::how_to_sign_in;
+use super::{Purpose, how_to_sign_in};
 
 const PATIENCE: Duration = Duration::from_secs(30);
 /// How long the user has to agree in the browser.
@@ -34,7 +34,7 @@ const LARGEST_ANSWER: usize = 1024 * 1024;
 /// Where to sign in, and what to ask for.
 #[derive(Debug, Clone)]
 pub struct Service {
-    pub account: Account,
+    pub purpose: Purpose,
     /// What the user calls it.
     pub name: &'static str,
     pub sign_in: String,
@@ -72,21 +72,21 @@ impl OAuthClient {
     }
 
     /// The one the user gave before, so that signing in again doesn't take looking it up.
-    pub fn saved(secrets: &dyn SecretStore, account: Account) -> Option<Self> {
-        let saved = secrets.get_or_none(&Self::key(account))?;
+    pub fn saved(secrets: &dyn SecretStore, purpose: impl Into<Purpose>) -> Option<Self> {
+        let saved = secrets.get_or_none(&Self::key(purpose.into()))?;
         serde_json::from_str(&saved).ok()
     }
 
-    pub fn save(&self, secrets: &dyn SecretStore, account: Account) -> Result<()> {
-        secrets.set(&Self::key(account), &serde_json::to_string(self)?)
+    pub fn save(&self, secrets: &dyn SecretStore, purpose: impl Into<Purpose>) -> Result<()> {
+        secrets.set(&Self::key(purpose.into()), &serde_json::to_string(self)?)
     }
 
-    fn key(account: Account) -> String {
-        format!("{account}-client")
+    fn key(purpose: Purpose) -> String {
+        format!("{purpose}-client")
     }
 }
 
-/// What the keychain holds for an account.
+/// What the keychain holds for a sign-in.
 #[derive(Clone, Serialize, Deserialize)]
 pub struct SavedSignIn {
     pub client: OAuthClient,
@@ -94,20 +94,20 @@ pub struct SavedSignIn {
 }
 
 impl SavedSignIn {
-    pub fn parse(text: &str, account: Account) -> Result<Self> {
+    pub fn parse(text: &str, purpose: impl Into<Purpose>) -> Result<Self> {
         // Serde's message could quote it.
-        serde_json::from_str(text).map_err(|_| anyhow!("the saved sign-in makes no sense; {}", how_to_sign_in(account)))
+        serde_json::from_str(text).map_err(|_| anyhow!("the saved sign-in makes no sense; {}", how_to_sign_in(purpose)))
     }
 
-    pub fn save(&self, secrets: &dyn SecretStore, account: Account) -> Result<()> {
-        secrets.set(account.as_str(), &serde_json::to_string(self)?)
+    pub fn save(&self, secrets: &dyn SecretStore, purpose: impl Into<Purpose>) -> Result<()> {
+        secrets.set(purpose.into().as_str(), &serde_json::to_string(self)?)
     }
 }
 
 /// Lets a server read for a while.
 pub struct Access {
     pub token: String,
-    pub expires: Instant,
+    pub expires: DateTime<Utc>,
     /// Some services replace the refresh token now and then.
     pub new_refresh_token: Option<String>,
 }
@@ -128,7 +128,7 @@ fn client(service: &Service, client: &OAuthClient) -> Result<Client> {
 /// Trades the refresh token for one that lasts about an hour.
 pub async fn access(service: &Service, saved: &SavedSignIn) -> Result<Access> {
     let refresh = RefreshToken::new(saved.refresh_token.clone());
-    let asked = Instant::now();
+    let asked = Utc::now();
     let answer = client(service, &saved.client)?
         .exchange_refresh_token(&refresh)
         .request_async(&Http::new()?)
@@ -151,14 +151,14 @@ fn problem(service: &Service, err: RequestTokenError<HttpProblem, oauth2::basic:
         RequestTokenError::ServerResponse(answer) => match answer.error() {
             BasicErrorResponseType::InvalidGrant => anyhow!(
                 "{name} doesn't accept Friday's sign-in any more; {}",
-                how_to_sign_in(service.account)
+                how_to_sign_in(service.purpose)
             ),
             BasicErrorResponseType::InvalidClient | BasicErrorResponseType::UnauthorizedClient => {
                 anyhow!(
                     "{name} doesn't know that client; check its ID, and its secret if it has one, and sign in again"
                 )
             }
-            _ => anyhow!("{name} refused the sign-in; {}", how_to_sign_in(service.account)),
+            _ => anyhow!("{name} refused the sign-in; {}", how_to_sign_in(service.purpose)),
         },
         _ => anyhow!("{name}'s answer to the sign-in made no sense"),
     }

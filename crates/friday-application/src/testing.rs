@@ -13,6 +13,7 @@ use friday_domain::conversations::{
 };
 use friday_domain::events::DomainEvent;
 use friday_domain::messages::{ContentBlock, Message};
+use friday_domain::planning::{Plan, PlanRepository};
 use friday_domain::schedule::{CalendarEvent, EventId, EventRepository, TimeSpan};
 use friday_domain::settings::AssistantSettings;
 use friday_domain::work::{Edit, Reconcile};
@@ -105,6 +106,20 @@ impl EventRepository for NoCalendar {
     }
     async fn import(&self, _source: &str, _now: Timestamp, reconcile: Reconcile<'_, CalendarEvent>) -> Result<usize> {
         Ok(reconcile(Vec::new()).len())
+    }
+}
+
+pub struct NoPlan;
+
+#[async_trait]
+impl PlanRepository for NoPlan {
+    async fn load(&self) -> Result<Plan> {
+        Ok(Plan::default())
+    }
+    async fn update(&self, _now: Timestamp, edit: Edit<'_, Plan>) -> Result<Plan> {
+        let mut plan = Plan::default();
+        edit(&mut plan)?;
+        Ok(plan)
     }
 }
 

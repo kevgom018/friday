@@ -49,6 +49,7 @@ fn typescript() -> String {
         Plan,
         Suggestion,
         PlanChange,
+        PlanCalendar,
         PlanLimits,
         PlannedLater,
         PlannerChanges,

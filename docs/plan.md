@@ -202,7 +202,7 @@ Progress, by slice:
 | a | Preferences; whether an event takes up time; free time | Done |
 | b | The scheduler; proposals to approve, edit, decline and undo, in Friday's own schedule ([ADR 0031](decisions/0031-plans-are-proposals.md)) | Done |
 | c | Goals and exams into tasks with estimates; records remember private content ([ADR 0032](decisions/0032-records-stay-private.md)) | Done |
-| d | Copying an approved plan to a calendar, switched off | Planned |
+| d | Copying an approved plan to Google Calendar, switched off ([ADR 0033](decisions/0033-the-plan-in-google-calendar.md)) | Done; not tried on a real account |
 | e | Re-planning: missed blocks, what's new, the nightly run | Planned |
 | f | Study material and milestones | Planned |
 | g | Docs and an end-to-end run | Planned |

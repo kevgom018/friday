@@ -8,7 +8,8 @@ use anyhow::{Result, anyhow};
 use chrono::{Days, NaiveDate};
 use friday_domain::events::DomainEvent;
 use friday_domain::integrations::Account;
-use friday_domain::schedule::{EventRepository, TimeSpan, reconcile_events};
+use friday_domain::planning::PlanRepository;
+use friday_domain::schedule::{EventRepository, ImportedEvent, TimeSpan, reconcile_events};
 use friday_domain::work::{ImportWindow, TaskRepository, reconcile_tasks};
 
 use crate::ports::{AccountItems, Clock, EventPublisher};
@@ -22,6 +23,7 @@ const DAYS_AHEAD: u64 = 180;
 pub struct ImportService {
     tasks: Arc<dyn TaskRepository>,
     calendar: Arc<dyn EventRepository>,
+    plans: Arc<dyn PlanRepository>,
     events: Arc<dyn EventPublisher>,
     clock: Arc<dyn Clock>,
 }
@@ -30,12 +32,14 @@ impl ImportService {
     pub fn new(
         tasks: Arc<dyn TaskRepository>,
         calendar: Arc<dyn EventRepository>,
+        plans: Arc<dyn PlanRepository>,
         events: Arc<dyn EventPublisher>,
         clock: Arc<dyn Clock>,
     ) -> Self {
         Self {
             tasks,
             calendar,
+            plans,
             events,
             clock,
         }
@@ -46,7 +50,7 @@ impl ImportService {
     pub async fn import(&self, account: Account, items: &dyn AccountItems) -> Result<()> {
         let now = self.clock.now();
         let window = window(to_due(now.instant()).day())?;
-        let found = items.fetch(window).await?;
+        let mut found = items.fetch(window).await?;
         let source = account.as_str();
         let tasks = self
             .tasks
@@ -56,6 +60,14 @@ impl ImportService {
             .await?;
         if tasks > 0 {
             self.events.publish(DomainEvent::TasksChanged);
+        }
+        if !found.events.events.is_empty() {
+            // What Friday planned is hers already, in the plan. As events too, blocks would be in
+            // their own way.
+            let plan = self.plans.load().await?;
+            let description = |event: &ImportedEvent| event.description.clone().unwrap_or_default();
+            let is_own = |event: &ImportedEvent| plan.is_own_copy(&event.external_id, &description(event));
+            found.events.events.retain(|event| !is_own(event));
         }
         let days = days(window)?;
         let events = self

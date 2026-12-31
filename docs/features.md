@@ -41,6 +41,7 @@ each thing is done in the app, to see that it sends these messages.
 | Change a proposed plan: another time or length for a block, or leave it out | `friday plan edit ab12 --start 2027-01-15T16:00 --minutes 60`<br>`friday plan edit ab12 --leave-out` | Work board → Plan → a change | `get_plan`, `edit_plan` |
 | Approve or decline a proposed plan | `friday plan approve ab12-1`<br>`friday plan decline ab12-1` | Work board → Plan → Approve, Decline | `approve_plan`, `decline_plan` |
 | Take back the last plan you approved | `friday plan undo` | Work board → Plan → Undo last plan | `undo_plan` |
+| Have what you approve written to a calendar of your own in Google Calendar, or stop that | `friday plan calendar on --saved`<br>`friday plan calendar off` | Settings → Connections → Plan in Google Calendar | `set_plan_calendar` |
 | Say that a planned block is done, skipped or not needed, or take that back | `friday plan block ab12 done`<br>`friday plan block ab12 skipped`<br>`friday plan block ab12 dropped`<br>`friday plan block ab12 planned` | Schedule → a block | `set_block` |
 | Move a planned block | `friday plan move ab12 --start 2027-01-15T16:00 --minutes 60` | Schedule → a block → Move | `move_block` |
 | See everything Friday did, filtered and page by page | `friday audit`<br>`friday audit --outcome declined --conversation ab12 --before 40 -n 10` | Audit, filters, Show older | `list_audit` |
@@ -94,6 +95,10 @@ board, or run `friday plan make`. Nothing is planned until you approve it.
   again, only what has to change does.
 - **A taken time is never used twice.** Friday says what's there and offers the closest free times,
   also when you tell her about a new appointment in a chat.
+- **In Google Calendar too, if you want**: off until you turn it on (Settings → Connections, or
+  `friday plan calendar on`). Friday writes the blocks you approved to a calendar called Friday that you
+  make, and nowhere else. Move or delete one there and the plan follows. She can't delete events: one that
+  isn't planned any more says so. [How to set it up](operations.md#the-plan-in-google-calendar).
 
 When and how you like to work is in [`[planner]`](configuration.md#planner).
 
@@ -385,7 +390,7 @@ Service; `friday auth remove <name>` deletes it.
 
 | Feature | Phase | Requirements |
 | --- | --- | --- |
-| **Planner**: planning again by herself, copying the plan to a calendar | 5 | FR-31–FR-33 |
+| **Planner**: planning again by herself | 5 | FR-31, FR-33 |
 | **Suggestions**: what to consult before a quiz or test; milestones and concrete steps for yearly and abstract goals | 5 | FR-35, FR-36 |
 | **iPhone access**: chats, work board and approvals from anywhere, through the daemon on the Mac over a private network (Tailscale); device pairing and revocation | 10 | FR-60, FR-61, NFR-14 |
 | **Automatic backups**: nightly copies to a folder you choose; `friday backup` and `friday restore` | 10 | FR-62, NFR-15 |

@@ -7,8 +7,8 @@ use friday_domain::planning as domain;
 use friday_domain::schedule::TimeSpan;
 use friday_domain::work::TaskId;
 use friday_protocol::{
-    Block, BlockStatus, DaemonMessage, Plan, PlanChange, PlanLimits, PlannedLater, Proposal, Shortage, Suggestion,
-    TimeRange,
+    Block, BlockStatus, DaemonMessage, Plan, PlanCalendar, PlanChange, PlanLimits, PlannedLater, Proposal, Shortage,
+    Suggestion, TimeRange,
 };
 
 pub fn plan(view: &PlanView) -> Plan {
@@ -27,6 +27,7 @@ pub fn plan(view: &PlanView) -> Plan {
                     end,
                     status: status(block.status)?,
                     chosen: block.pinned,
+                    in_calendar: view.in_calendar.contains(&block.id),
                 })
             })
             .collect(),
@@ -80,6 +81,10 @@ pub fn plan(view: &PlanView) -> Plan {
         }),
         can_undo: view.can_undo,
         without_estimate: view.without_estimate as u32,
+        calendar: view.calendar.as_ref().map(|calendar| PlanCalendar {
+            problem: calendar.problem.clone(),
+            synced_at: calendar.synced_at.map(|at| at.to_string()),
+        }),
     }
 }
 

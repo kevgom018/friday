@@ -151,6 +151,10 @@ pub async fn answer(friday: &Arc<Friday>, request: ClientMessage) -> Result<Daem
         ClientMessage::ApprovePlan { plan, version } => plan_reply(friday.plans.approve(&plan, version).await)?,
         ClientMessage::DeclinePlan { plan, version } => plan_reply(friday.plans.decline(&plan, version).await)?,
         ClientMessage::UndoPlan => plan_reply(friday.plans.undo().await)?,
+        ClientMessage::SetPlanCalendar { on } => {
+            friday.plan_copy.turn(on).await?;
+            plan_reply(friday.plans.view(None, None).await)?
+        }
         ClientMessage::SetBlock { block, status } => plan_reply(
             friday
                 .plans

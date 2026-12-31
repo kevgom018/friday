@@ -1,14 +1,18 @@
 //! Use cases for the plan: Friday proposes when to work on what, and the user edits, approves or
 //! declines it. Whoever asks, a proposal changes nothing until the user approves it.
 
+mod copy;
 mod suggest;
 
-use std::collections::HashMap;
+pub use copy::CopyService;
+
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
 use chrono::{DateTime, Local, TimeDelta, Utc};
+use friday_domain::Timestamp;
 use friday_domain::audit::{AuditLog, AuditOutcome, ToolRecord};
 use friday_domain::conversations::PrivateSources;
 use friday_domain::events::DomainEvent;
@@ -22,6 +26,7 @@ use friday_domain::schedule::{
 use friday_domain::settings::SettingsRepository;
 use friday_domain::work::{GoalId, GoalRepository, GoalStatus, Task, TaskId, TaskRepository, TaskStatus};
 use serde_json::{Value, json};
+use tokio::sync::Notify;
 
 use crate::ports::{Clock, EventPublisher};
 use crate::time::{local_midnight, parse_local_datetime, to_due, to_local};
@@ -41,6 +46,7 @@ pub struct PlanService {
     audit: Arc<dyn AuditLog>,
     events: Arc<dyn EventPublisher>,
     clock: Arc<dyn Clock>,
+    changed: Arc<Notify>,
 }
 
 /// What [`PlanService`] works with.
@@ -67,6 +73,15 @@ pub struct PlanView {
     pub serves: HashMap<TaskId, String>,
     /// Open tasks that can't be planned because nobody said how long they take.
     pub without_estimate: usize,
+    /// How copying it to the user's calendar goes, if they turned that on.
+    pub calendar: Option<CalendarState>,
+    /// The blocks that are there.
+    pub in_calendar: HashSet<BlockId>,
+}
+
+pub struct CalendarState {
+    pub problem: Option<String>,
+    pub synced_at: Option<Timestamp>,
 }
 
 pub struct TaskName {
@@ -255,7 +270,13 @@ impl PlanService {
             audit: records.audit,
             events,
             clock,
+            changed: Arc::default(),
         }
+    }
+
+    /// Wakes whoever has to do something when the plan changes.
+    pub fn changed(&self) -> Arc<Notify> {
+        self.changed.clone()
     }
 
     async fn facts(&self) -> Result<Facts> {
@@ -376,6 +397,11 @@ impl PlanService {
             without_estimate,
             tasks: names,
             serves,
+            calendar: plan.copy().map(|copy| CalendarState {
+                problem: copy.problem.clone(),
+                synced_at: copy.synced_at,
+            }),
+            in_calendar: plan.in_calendar(),
         })
     }
 
@@ -526,6 +552,7 @@ impl PlanService {
     async fn update(&self, edit: &mut (dyn FnMut(&mut Plan) -> Result<()> + Send)) -> Result<Plan> {
         let plan = self.plans.update(self.clock.now(), edit).await?;
         self.events.publish(DomainEvent::PlanChanged);
+        self.changed.notify_one();
         if !plan.task_changes().is_empty() {
             self.events.publish(DomainEvent::TasksChanged);
         }
