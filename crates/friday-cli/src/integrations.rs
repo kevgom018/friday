@@ -69,6 +69,7 @@ async fn may_disconnect(link: &mut Link, name: &str, yes: bool) -> Result<bool> 
         events,
         with_notes,
         chats,
+        stops_plan_copy,
     } = link.request(preview).await?
     else {
         bail!("fridayd couldn't say what disconnecting deletes");
@@ -77,6 +78,10 @@ async fn may_disconnect(link: &mut Link, name: &str, yes: bool) -> Result<bool> 
         "This deletes the {events} events that Friday copied from {name}, and your notes on {with_notes} of them."
     );
     println!("Nothing changes in {name} itself.");
+    if stops_plan_copy {
+        println!("It takes back everything that it allowed Friday, so the copy of your plan there probably stops too.");
+        println!("If it does, `friday plan calendar on` signs in again.");
+    }
     if !chats.is_empty() {
         println!("Friday read something from {name} in these chats. They stay until you delete them");
         println!("(`friday delete CHAT`):");

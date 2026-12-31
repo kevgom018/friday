@@ -496,8 +496,11 @@ stay, everything is 0.
 
 ```json
 {"type": "preview_disconnect", "name": "google"}
-{"type": "disconnect_preview", "events": 120, "with_notes": 3, "chats": [{"id": "...", "title": "...", "...": "..."}]}
+{"type": "disconnect_preview", "events": 120, "with_notes": 3, "chats": [{"id": "...", "title": "...", "...": "..."}], "stops_plan_copy": true}
 ```
+
+`stops_plan_copy`: the plan is copied to a calendar there. When Friday gives the sign-in back, Google probably ends everything
+that it allowed her, the copy included.
 
 Refreshing `google` also brings the plan's calendar up to date, if the plan is copied to it. How that went is in
 `plan_calendar`, as in [the plan](#the-plan). One side can fail and the other not:
@@ -616,7 +619,7 @@ other end.
 | Request | Answer |
 | --- | --- |
 | `POST /pair` with `{"code": "ABCD-EFGH"}` | 200 with the cookie, or 403 with `{"problem": "wrong"}`, or `"over"` when the code doesn't work any more |
-| `GET /session` | 200 with `{"device": "iPhone", "protocol": 3}`, or 401 if it isn't paired |
+| `GET /session` | 200 with `{"device": "iPhone", "protocol": 3}`, or 401 if it isn't paired. It sends the cookie again, so that its 400 days start over |
 | `GET /ws` | A WebSocket, or 401 |
 | `GET /push` | `{"key": "BA8x...", "address": null}`: the key that notifications are signed with, and where this device's go now |
 | `PUT /push` with `{"endpoint": "https://web.push.apple.com/...", "keys": {"p256dh": "...", "auth": "..."}}` | 200 once the first notification is on its way, or 502 with a `problem` to show ([ADR 0044](decisions/0044-notifications.md)) |
@@ -660,7 +663,7 @@ is in `crates/friday-core/src/permissions.rs`.
 | --- | --- |
 | 1 | Phase 1: `chat` with a client-chosen session name, `reset`, `status`. |
 | 2 | Phase 2: stored conversations (`turn_started`, `list_conversations`, `get_conversation`, `rename_conversation`, `archive_conversation`), `subscribe` and events, `protocol` in `status`; `reset` removed. |
-| 3 | Phase 3: approvals have ids and can be answered from any connection (`answer_approval` replaces `confirm`); turns outlive their client; `cancel_turn`, `text_delta`, work board, schedule, audit and settings requests; `status` has a `state`; a malformed line gets `error` instead of closing the connection. Added since: `delete_conversation`, `conversation_deleted`; in Phase 4 the integration requests, `integration_updated`, an optional `reason` on approvals and `confirm_request`, `private_provider` and `keys` in the settings, and `search_key` in `status`; in Phase 5 the requests about [the plan](#the-plan), `plan_updated`, `set_event_busy`, milestones (`parent_id` on goals) and study material (`material` on tasks), `planner` in the settings, and `planning` in `status`; `fallback_models` in the settings and `used_up` in `status`; after it, `plan_calendar` in `integration`, `place_task`, `sort_tasks` and `placed` on tasks, `list_leftovers`, `delete_leftover`, `answer_leftover`, `leftovers` and `asking` in the plan's `calendar`, `choose_calendars`, `preview_disconnect`, `disconnect_preview`, and `calendars` and `held_back` on integrations; in Phase 10 the requests about backups, `backups_updated`, and `backup` in `status`; paired devices: their requests, `devices_updated`, `remote` in `status`, `key` in `chat` and `already_started`, and `source` and `answered_by` in `list_audit`. |
+| 3 | Phase 3: approvals have ids and can be answered from any connection (`answer_approval` replaces `confirm`); turns outlive their client; `cancel_turn`, `text_delta`, work board, schedule, audit and settings requests; `status` has a `state`; a malformed line gets `error` instead of closing the connection. Added since: `delete_conversation`, `conversation_deleted`; in Phase 4 the integration requests, `integration_updated`, an optional `reason` on approvals and `confirm_request`, `private_provider` and `keys` in the settings, and `search_key` in `status`; in Phase 5 the requests about [the plan](#the-plan), `plan_updated`, `set_event_busy`, milestones (`parent_id` on goals) and study material (`material` on tasks), `planner` in the settings, and `planning` in `status`; `fallback_models` in the settings and `used_up` in `status`; after it, `plan_calendar` in `integration`, `place_task`, `sort_tasks` and `placed` on tasks, `list_leftovers`, `delete_leftover`, `answer_leftover`, `leftovers` and `asking` in the plan's `calendar`, `choose_calendars`, `preview_disconnect`, `disconnect_preview`, and `calendars` and `held_back` on integrations; in Phase 10 the requests about backups, `backups_updated`, and `backup` in `status`; paired devices: their requests, `devices_updated`, `remote` in `status`, `key` in `chat` and `already_started`, and `source` and `answered_by` in `list_audit`; `is_notified` on devices; `stops_plan_copy` in `disconnect_preview`. |
 
 ## Adding a message
 

@@ -400,7 +400,13 @@ export class FakeFriday implements Transport, Host, Phone {
       case "list_integrations":
         return { type: "integrations", items: this.integrations };
       case "preview_disconnect":
-        return { type: "disconnect_preview", events: 2, with_notes: 1, chats: this.chats };
+        return {
+          type: "disconnect_preview",
+          events: 2,
+          with_notes: 1,
+          chats: this.chats,
+          stops_plan_copy: this.stopsPlanCopy,
+        };
       case "connect_integration":
       case "choose_calendars":
       case "disconnect_integration":
@@ -439,6 +445,7 @@ export class FakeFriday implements Transport, Host, Phone {
     });
   }
 
+  stopsPlanCopy = true;
   isInstalled = true;
   outdated = false;
   notified: "on" | "off" | "refused" | "unsupported" = "off";

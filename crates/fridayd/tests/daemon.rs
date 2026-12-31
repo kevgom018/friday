@@ -1085,6 +1085,12 @@ async fn an_approved_plan_is_written_to_the_calendar_when_thats_on() {
     assert!(problem.contains("isn't working right now"), "{problem}");
     assert_eq!(daemon.script.agenda().events.len(), 1);
 
+    // Google takes everything back at once, so the user is told before they disconnect.
+    let preview = json!({"type": "preview_disconnect", "name": "google"});
+    assert_eq!(client.request(preview.clone()).await["stops_plan_copy"], true);
+    let other = json!({"type": "preview_disconnect", "name": "outlook"});
+    assert_eq!(client.request(other).await["stops_plan_copy"], false);
+
     daemon.restart().await;
     let mut client = daemon.connect().await;
     let mut tries = 0;
@@ -1112,6 +1118,7 @@ async fn an_approved_plan_is_written_to_the_calendar_when_thats_on() {
     assert!(daemon.script.agenda().shown().is_empty());
 
     let off = client.request(json!({"type": "set_plan_calendar", "on": false})).await;
+    assert_eq!(client.request(preview).await["stops_plan_copy"], false);
     assert!(off["plan"].get("calendar").is_none(), "{off}");
     let log = daemon.log();
     for private in ["Repasar", "a-short-token", "not-a-real"] {

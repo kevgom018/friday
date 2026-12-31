@@ -513,6 +513,10 @@ pub enum DaemonMessage {
         with_notes: u32,
         /// The chats that something from it was read in, which stay until the user deletes them.
         chats: Vec<ConversationSummary>,
+        /// The plan is copied to a calendar there, and that probably stops too: the account takes back
+        /// everything that it allowed Friday.
+        #[serde(default)]
+        stops_plan_copy: bool,
     },
     Event {
         event: Event,

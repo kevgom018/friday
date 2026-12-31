@@ -580,7 +580,12 @@ with_notes: number,
 /**
  * The chats that something from it was read in, which stay until the user deletes them.
  */
-chats: Array<ConversationSummary>, } | { "type": "event", event: Event, } | { "type": "ok" };
+chats: Array<ConversationSummary>, 
+/**
+ * The plan is copied to a calendar there, and that probably stops too: the account takes back
+ * everything that it allowed Friday.
+ */
+stops_plan_copy: boolean, } | { "type": "event", event: Event, } | { "type": "ok" };
 
 /** Everything the user can do (docs/decisions/0017). `parity.test.tsx` needs an entry for each. */
 export const CAPABILITIES = {

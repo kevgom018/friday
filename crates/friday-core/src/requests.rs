@@ -226,15 +226,15 @@ pub async fn answer(friday: &Arc<Friday>, caller: &Caller, request: ClientMessag
                 .collect(),
         },
         ClientMessage::DeleteLeftover { block } => {
-            convert::plan::cleared(friday.plan_copy.delete_leftover(&block).await?)
+            convert::plan::cleared(friday.plan_copy.delete_leftover(&block, caller.known()).await?)
         }
         ClientMessage::AnswerLeftover {
             block,
             question,
             choice,
         } => {
-            let cleared = friday.plan_copy.answer(&block, &question, choice.as_deref()).await?;
-            convert::plan::cleared(cleared)
+            let (choice, by) = (choice.as_deref(), caller.known());
+            convert::plan::cleared(friday.plan_copy.answer(&block, &question, choice, by).await?)
         }
         ClientMessage::SetBlock { block, status } => plan_reply(
             friday
@@ -336,6 +336,7 @@ pub async fn answer(friday: &Arc<Friday>, caller: &Caller, request: ClientMessag
                 events: copied.events as u32,
                 with_notes: copied.with_notes as u32,
                 chats: chats.iter().map(convert::summary).collect(),
+                stops_plan_copy: friday.plan_copy.stops_with(&name).await?,
             }
         }
         ClientMessage::DisconnectIntegration { name } => DaemonMessage::Integration {

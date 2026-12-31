@@ -21,18 +21,19 @@ Friday's goals:
 
 Friday expands on that idea: from a student's organizer to a personal assistant you talk to,
 by text and later by voice. She works with the model you choose, runs on your own computers,
-asks before acting, and will be reachable from your phone.
+asks before acting, and can be reached from your phone.
 
 The code is new, in Rust. The original Python code is kept at the `blue-drop-archive` tag.
 
 ## Status
 
-Phases 0–5 are built: a background daemon, and a CLI and a desktop app that can both do
+Phases 0–5 and 10 are built: a background daemon, and a CLI and a desktop app that can both do
 everything: chat with tools on Gemini (default), Claude, Ollama or vLLM, saved conversations, a
 work board, a schedule, approvals and an audit log; web access; Moodle, Google and Outlook,
 read-only; and the planner, which can copy the plan to a Google calendar of its own. That copy is
-off by default. Reading Google through its servers for AI agents, and deleting events there, hasn't been tried on a real account yet. Next is Phase 10, access from the
-iPhone. See [docs/plan.md](docs/plan.md).
+off by default. Your iPhone can use Friday too, over your own private network, and backups are made every night, encrypted;
+both are off until you turn them on. Not tried for real yet: Google's servers for AI agents, deleting events there, and
+Friday on an iPhone. Next is Phase 11, storage in the cloud. See [docs/plan.md](docs/plan.md).
 
 ## Quick start
 

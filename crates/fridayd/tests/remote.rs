@@ -258,7 +258,11 @@ async fn only_a_paired_device_at_the_right_address_gets_in() {
     assert_eq!(wrong.open().err(), Some(401), "a wrong token");
 
     let phone = paired(&daemon, &browser, "iPhone").await;
-    assert_eq!(phone.session(), 200);
+    let session = phone.send("GET /session", "");
+    assert_eq!(session.status, 200);
+    // The browser would forget it 400 days after pairing.
+    let renewed = format!("set-cookie: {}; Path=/; Secure; HttpOnly;", phone.headers["Cookie"]);
+    assert!(session.head.contains(&renewed), "{}", session.head);
     assert!(phone.open().is_ok());
     let twin = phone.with("Cookie", &phone.headers["Cookie"].replace("__Host-friday", "friday"));
     assert_eq!(twin.open().err(), Some(401), "another cookie");
@@ -807,4 +811,45 @@ async fn notifications_end_with_the_device_and_with_what_waited() {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     panic!("it still counts as one that gets notifications");
+}
+
+/// Deleting an event at Google acts outside Friday, so the audit log says from where.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_phone_deletes_at_google_is_signed() {
+    let (daemon, browser) = open_door().await;
+    let token = json!({"access_token": "a-short-token", "token_type": "Bearer", "expires_in": 3599});
+    daemon.script.google("/token", token);
+    daemon.script.agenda().deleting = friday_testkit::Deleting::Asks;
+    let mut client = daemon.connect().await;
+    let due = (chrono::Local::now() + chrono::TimeDelta::days(6))
+        .date_naive()
+        .to_string();
+    client
+        .request(json!({"type": "save_task", "title": "Read", "estimate_minutes": 60, "due": due}))
+        .await;
+    let mut phone = paired(&daemon, &browser, "iPhone").await.open().ok().unwrap();
+    let plan = phone.request(1, json!({"type": "make_plan"}))["plan"]["proposal"].clone();
+    phone.request(
+        1,
+        json!({"type": "approve_plan", "plan": plan["id"], "version": plan["version"]}),
+    );
+    client.request(json!({"type": "set_plan_calendar", "on": true})).await;
+    phone.request(1, json!({"type": "undo_plan"}));
+    let since = Instant::now();
+    while phone.request(1, json!({"type": "get_plan"}))["plan"]["calendar"]["asking"] != 1 {
+        assert!(since.elapsed() < Duration::from_secs(10));
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let block = phone.request(1, json!({"type": "list_leftovers"}))["items"][0]["block"].clone();
+    let asked = phone.request(1, json!({"type": "delete_leftover", "block": block}));
+    let answer =
+        json!({"type": "answer_leftover", "block": block, "question": asked["question"]["id"], "choice": "ALLOW_ONCE"});
+    assert_eq!(phone.request(1, answer), json!({"type": "leftover"}));
+    let audit = client.request(json!({"type": "list_audit"})).await["items"][0].clone();
+    assert_eq!(
+        (&audit["tool"], &audit["source"]),
+        (&json!("delete_from_calendar"), &json!("iPhone"))
+    );
+    // It waited for the user to look, and nobody was told.
+    assert!(daemon.script.pushed().is_empty());
 }

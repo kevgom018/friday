@@ -12,8 +12,10 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use chrono::{DateTime, TimeDelta, Utc};
+use friday_domain::ClientSource;
 use friday_domain::audit::{AuditLog, AuditOutcome, ToolRecord};
 use friday_domain::events::DomainEvent;
+use friday_domain::integrations::{Account, IntegrationName};
 use friday_domain::planning::{BlockId, Leftover, PlanRepository, QuestionId, Removal, Write, WriteKind};
 use friday_domain::schedule::TimeSpan;
 use friday_domain::work::TaskRepository;
@@ -123,6 +125,15 @@ impl CopyService {
         self.events.publish(DomainEvent::PlanChanged);
         self.record("copy_plan_off", String::new()).await;
         self.calendar.sign_out().await
+    }
+
+    /// Whether copying is on, and probably stops when this account is disconnected.
+    pub async fn stops_with(&self, name: &str) -> Result<bool> {
+        let account = IntegrationName::new(name).ok().and_then(|name| Account::of(&name));
+        if !account.is_some_and(Account::has_the_plans_copy) {
+            return Ok(false);
+        }
+        Ok(CalendarState::of(&self.plans.load().await?).is_some())
     }
 
     /// Runs for as long as Friday does. Does nothing while it's off.
@@ -256,7 +267,7 @@ impl CopyService {
             }
             let deletion = self.calendar.delete(calendar, leftover, None).await?;
             asks = matches!(deletion, Deletion::Asks(_));
-            self.keep_track(leftover, &deletion, None).await?;
+            self.keep_track(leftover, &deletion, None, None).await?;
         }
         Ok(())
     }
@@ -272,14 +283,21 @@ impl CopyService {
         Ok(named)
     }
 
-    /// The user wants this one gone. Google may ask them first.
-    pub async fn delete_leftover(&self, block: &str) -> Result<Cleared> {
-        self.delete(BlockId::parse(block)?, None).await
+    /// The user wants this one gone. Google may ask them first. `by` is the device they said it on, if
+    /// it wasn't this computer.
+    pub async fn delete_leftover(&self, block: &str, by: Option<&ClientSource>) -> Result<Cleared> {
+        self.delete(BlockId::parse(block)?, None, by).await
     }
 
     /// What the user said to a question of Google's: one of its options, or `None` if they closed
     /// it. This is the only way to answer one, and only for clients.
-    pub async fn answer(&self, block: &str, question: &str, choice: Option<&str>) -> Result<Cleared> {
+    pub async fn answer(
+        &self,
+        block: &str,
+        question: &str,
+        choice: Option<&str>,
+        by: Option<&ClientSource>,
+    ) -> Result<Cleared> {
         let (block, question) = (BlockId::parse(block)?, QuestionId::parse(question)?);
         let reply = {
             let mut questions = self.questions.lock().unwrap_or_else(PoisonError::into_inner);
@@ -299,10 +317,10 @@ impl CopyService {
             questions.remove(&block);
             reply
         };
-        self.delete(block, Some(&reply)).await
+        self.delete(block, Some(&reply), by).await
     }
 
-    async fn delete(&self, block: BlockId, reply: Option<&Reply>) -> Result<Cleared> {
+    async fn delete(&self, block: BlockId, reply: Option<&Reply>, by: Option<&ClientSource>) -> Result<Cleared> {
         let _one = self.one_at_a_time.lock().await;
         let plan = self.plans.load().await?;
         let calendar = plan.copy().map(|copy| copy.calendar.clone());
@@ -313,7 +331,7 @@ impl CopyService {
             return Ok(Cleared::Gone);
         };
         let deletion = self.calendar.delete(&calendar, &leftover, reply).await?;
-        self.keep_track(&leftover, &deletion, reply).await?;
+        self.keep_track(&leftover, &deletion, reply, by).await?;
         self.events.publish(DomainEvent::PlanChanged);
         Ok(match deletion {
             Deletion::Deleted | Deletion::Gone => Cleared::Gone,
@@ -329,7 +347,13 @@ impl CopyService {
     }
 
     /// Saves how deleting one went, and puts it in the audit log.
-    async fn keep_track(&self, leftover: &Leftover, deletion: &Deletion, reply: Option<&Reply>) -> Result<()> {
+    async fn keep_track(
+        &self,
+        leftover: &Leftover,
+        deletion: &Deletion,
+        reply: Option<&Reply>,
+        by: Option<&ClientSource>,
+    ) -> Result<()> {
         // Closing a question isn't an answer: it can still be asked.
         let is_closed = reply.is_some_and(|reply| reply.choice.is_none());
         let removal = match deletion {
@@ -356,7 +380,7 @@ impl CopyService {
             ),
             _ => return Ok(()),
         };
-        self.record_as("delete_from_calendar", outcome, detail).await;
+        self.record_as("delete_from_calendar", outcome, detail, by).await;
         Ok(())
     }
 
@@ -392,12 +416,13 @@ impl CopyService {
 
     /// What was written and when it is, without what it's about.
     async fn record(&self, action: &str, detail: String) {
-        self.record_as(action, AuditOutcome::Ok, detail).await;
+        self.record_as(action, AuditOutcome::Ok, detail, None).await;
     }
 
-    async fn record_as(&self, action: &str, outcome: AuditOutcome, detail: String) {
+    async fn record_as(&self, action: &str, outcome: AuditOutcome, detail: String, by: Option<&ClientSource>) {
         let detail = (!detail.is_empty()).then_some(detail.as_str());
-        let record = ToolRecord::new(self.clock.now(), None, action, &json!({}), outcome, detail);
+        let mut record = ToolRecord::new(self.clock.now(), None, action, &json!({}), outcome, detail);
+        record.source = by.cloned();
         if let Err(err) = self.audit.record(&record).await {
             tracing::error!("could not write to the audit log: {err:#}");
         }

@@ -22,7 +22,8 @@ works for one device, and the fifth wrong one ends it. The device gets 32 random
 only their SHA-256: they're random, so nothing slower is needed. Only one code waits at a time.
 
 **The token is a cookie**: `__Host-friday`, `Secure`, `HttpOnly`, `SameSite=Strict`. The browser sends it by itself when the
-WebSocket opens, no script can read it, and it's never in an address or a log.
+WebSocket opens, no script can read it, and it's never in an address or a log. A browser keeps it for 400 days at most, so
+it's sent again each time that the app opens.
 
 **What a device may do is one list in `friday-core/src/permissions.rs`** that names every message and every event, with no "all
 the others". A new one doesn't compile until someone decides. Refused: keys and settings, connecting and disconnecting
@@ -51,6 +52,8 @@ not come back with an old copy.
   that, and it doesn't make it worse.
 - Another name for the computer in Tailscale means another address, so devices have to be paired again.
 - Restarting the daemon forgets a pairing code that nobody used, and the keys of messages.
+- While `fridayd` is off, another program on the computer can take its port and be given the cookie. Tailscale doesn't check who
+  answers there. The way out is to revoke the device.
 - The last use is written at most once an hour, to spare the disk.
 
 ## Alternatives considered

@@ -705,6 +705,7 @@ const WAYS: Record<keyof typeof CAPABILITIES, Way> = {
       await user.click(await button("Disconnect Google"));
       const sheet = within(await screen.findByRole("dialog", { name: "Disconnect Google?" }));
       await sheet.findByText(/The 2 events .* with your notes on one of them/);
+      await sheet.findByText(/the copy of your plan there probably stops/);
       expect(friday.all("disconnect_integration")).toEqual([]);
       await user.click(sheet.getByRole("button", { name: "Disconnect" }));
       expect(friday.all("disconnect_integration")).toEqual([

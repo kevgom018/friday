@@ -74,6 +74,11 @@ impl Account {
         }
     }
 
+    /// Whether the plan is copied to a calendar there, if the user wants a copy.
+    pub fn has_the_plans_copy(self) -> bool {
+        self == Self::Google
+    }
+
     /// Whether what was copied from it goes when the user disconnects it. Google's terms for
     /// programs like Friday ask for that (docs/decisions/0039-reading-google-calendar-over-mcp.md).
     pub fn is_forgotten_when_disconnected(self) -> bool {

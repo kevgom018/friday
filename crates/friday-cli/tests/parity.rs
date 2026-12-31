@@ -61,7 +61,7 @@ async fn pretend_daemon(listener: UnixListener, seen: Seen) {
                     "suggest_milestones" => json!({"type": "milestones",
                         "milestones": [{"title": "Midterm", "target_date": "2027-03-01"}]}),
                     "preview_disconnect" => {
-                        json!({"type": "disconnect_preview", "events": 2, "with_notes": 1, "chats": []})
+                        json!({"type": "disconnect_preview", "events": 2, "with_notes": 1, "chats": [], "stops_plan_copy": true})
                     }
                     "list_integrations" => json!({"type": "integrations", "items": [{
                         "name": "google", "account": true, "state": "connected", "problem": null, "last_refresh": null, "tools": 0,

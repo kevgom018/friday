@@ -21,7 +21,7 @@ the reasons behind major choices are in [decisions/](decisions/README.md).
 | 3 | Desktop app v1 | Done |
 | 4 | Web access and read-only integrations: calendars, email, Moodle | Done |
 | 5 | Planner and calendar writes; then, before 10, dragging and Google through its MCP servers | Built; to be checked with real accounts |
-| 10 | Remote access and iPhone, with the Mac as the server; automatic backups | In progress |
+| 10 | Remote access and iPhone, with the Mac as the server; automatic backups | Built; to be checked on the iPhone |
 | 11 | Cloud storage on Supabase Postgres | Planned |
 | 6 | Voice | Planned |
 | 7 | Proactive briefings, menu bar, Today view | Planned |
@@ -221,10 +221,8 @@ What the owner found when they tried the planner, and Google's new rule. Built o
 
 `crates/friday-cli/tests/google.rs` goes through a week with all of it, with the real `friday` and `fridayd`.
 Tests only use pretend services, so the owner still has to try C, D and E on a real account, and B in the app's own
-window. What Phase 10 has to decide because of this:
+window. What this left for Phase 10, which decided that the phone may answer Google's questions:
 
-- Whether a paired phone may answer Google's questions about deleting. They're about something outside Friday, as
-  approvals are; today they're answered in the app or the CLI.
 - Choosing calendars and disconnecting are for accounts, so they stay on the Mac.
 - Dragging in the schedule works by pressing for a moment, and on the board it's the browser's own. Neither has been
   tried on an iPhone; the menus and forms do the same.
@@ -271,9 +269,9 @@ account; it may answer Google's questions about old events, which don't send a n
 | C1 | The web app: connecting, pairing, chats and approvals ([ADR 0043](decisions/0043-web-app-for-the-iphone.md)) | Done; tried in WebKit, not on an iPhone |
 | C2 | The rest of the screens on a phone, opening without the Mac, and updates | Done; tried in WebKit, not on an iPhone |
 | D | Notifications ([ADR 0044](decisions/0044-notifications.md)) | Done; tried with a pretend push service, not with Apple's |
-| E | The Mac as a server, the end-to-end check and the security review | Planned |
+| E | The Mac as a server, the end-to-end check, the security review, and a warning that disconnecting Google stops the plan's copy | Done, with pretend services |
 
-- **To find out first**: whether a program started by launchd may write to iCloud Drive (macOS
+- **Still to find out on the owner's Mac**: whether a program started by launchd may write to iCloud Drive (macOS
   protects it, and may refuse without asking), and what `tailscale serve` publishes (the names of the
   Mac and the tailnet end up in a public list of certificates, so they shouldn't be personal).
 - **Done when** from the iPhone on cellular data (off home Wi-Fi) you can open your
@@ -353,7 +351,7 @@ through a separate search service (Tavily), not the model provider's; Gemini's f
 personal data too; Google is read through its MCP servers, which Google asks for from February 1, 2027
 ([ADR 0039](decisions/0039-reading-google-calendar-over-mcp.md), [ADR 0040](decisions/0040-reading-gmail-over-mcp.md)).
 
-For Phase 10 (2026-12-31, to be written up as decision records when it's built): a web app on the
+For Phase 10 (2026-12-31, now in decision records 0041 to 0044): a web app on the
 iPhone, not a native one; the owner's MacBook as the server; everyday use from the phone, with keys,
 accounts, settings, devices and restoring left to the Mac; a notification when an approval waits; and
 nightly backups to iCloud Drive, encrypted with a passphrase.

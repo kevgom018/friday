@@ -276,7 +276,7 @@ impl World {
 
     /// The user wants this one gone, and Google asks.
     async fn asked(&self, block: &str) -> (String, Question) {
-        match self.copy.delete_leftover(block).await.unwrap() {
+        match self.copy.delete_leftover(block, None).await.unwrap() {
             Cleared::Asks { question, asked } => (question.to_string(), asked),
             _ => panic!("Google should ask"),
         }
@@ -362,36 +362,66 @@ async fn when_google_asks_the_question_waits_for_the_user() {
     assert!(
         world
             .copy
-            .answer(&first, &question, Some("ALLOW_TOOL_ALWAYS"))
+            .answer(&first, &question, Some("ALLOW_TOOL_ALWAYS"), None)
             .await
             .is_err()
     );
-    assert!(world.copy.answer(&second, &question, Some("ALLOW_ONCE")).await.is_err());
+    assert!(
+        world
+            .copy
+            .answer(&second, &question, Some("ALLOW_ONCE"), None)
+            .await
+            .is_err()
+    );
     let (newer, _) = world.asked(&first).await;
-    assert!(world.copy.answer(&first, &question, Some("ALLOW_ONCE")).await.is_err());
+    assert!(
+        world
+            .copy
+            .answer(&first, &question, Some("ALLOW_ONCE"), None)
+            .await
+            .is_err()
+    );
     assert_eq!(world.deletions(), before + 1);
 
-    let answer = world.copy.answer(&first, &newer, Some("ALLOW_ONCE")).await.unwrap();
+    let answer = world
+        .copy
+        .answer(&first, &newer, Some("ALLOW_ONCE"), None)
+        .await
+        .unwrap();
     assert!(matches!(answer, Cleared::Gone));
     assert_eq!(world.state().await, (1, 1));
     // It was good for one time.
-    assert!(world.copy.answer(&first, &newer, Some("ALLOW_ONCE")).await.is_err());
+    assert!(
+        world
+            .copy
+            .answer(&first, &newer, Some("ALLOW_ONCE"), None)
+            .await
+            .is_err()
+    );
 
     // Closing it leaves the question open.
     let (question, _) = world.asked(&second).await;
-    world.copy.answer(&second, &question, None).await.unwrap();
+    world.copy.answer(&second, &question, None, None).await.unwrap();
     assert_eq!(world.state().await, (1, 1));
     assert_eq!(titles(&world).len(), 1);
 
     // Saying no is an answer, and it can still be cleaned up later.
     let (question, _) = world.asked(&second).await;
-    let answer = world.copy.answer(&second, &question, Some("DENY_ONCE")).await.unwrap();
+    let answer = world
+        .copy
+        .answer(&second, &question, Some("DENY_ONCE"), None)
+        .await
+        .unwrap();
     assert!(matches!(answer, Cleared::Kept));
     assert_eq!(world.state().await, (1, 0));
     world.copy.sync().await.unwrap();
     assert_eq!(titles(&world).len(), 1);
     let (question, _) = world.asked(&second).await;
-    world.copy.answer(&second, &question, Some("ALLOW_ONCE")).await.unwrap();
+    world
+        .copy
+        .answer(&second, &question, Some("ALLOW_ONCE"), None)
+        .await
+        .unwrap();
     assert_eq!(world.state().await, (0, 0));
     assert!(titles(&world).is_empty());
 }
@@ -423,7 +453,11 @@ async fn an_answer_that_comes_after_a_change_deletes_nothing() {
     edit(&again, BlockEdit::Restore).await;
     for (block, question) in [(&theirs, question), (&again, other)] {
         let before = titles(&world);
-        world.copy.answer(block, &question, Some("ALLOW_ONCE")).await.unwrap();
+        world
+            .copy
+            .answer(block, &question, Some("ALLOW_ONCE"), None)
+            .await
+            .unwrap();
         assert_eq!(titles(&world), before);
     }
     assert_eq!(titles(&world).len(), 2);
@@ -439,7 +473,13 @@ async fn an_answer_that_comes_after_a_change_deletes_nothing() {
         world.asked(&theirs).await
     };
     world.copy.turn(false).await.unwrap();
-    assert!(world.copy.answer(&theirs, &question, Some("ALLOW_ONCE")).await.is_err());
+    assert!(
+        world
+            .copy
+            .answer(&theirs, &question, Some("ALLOW_ONCE"), None)
+            .await
+            .is_err()
+    );
     assert_eq!(titles(&world).len(), 2);
 }
 
@@ -453,13 +493,13 @@ async fn what_google_doesnt_let_friday_delete_stays_marked() {
     assert_eq!(world.deletions(), tried, "she doesn't insist");
     let block = world.copy.leftovers().await.unwrap()[0].leftover.block.id.to_string();
     assert!(matches!(
-        world.copy.delete_leftover(&block).await.unwrap(),
+        world.copy.delete_leftover(&block, None).await.unwrap(),
         Cleared::Refused
     ));
     // Google changes its mind.
     world.google.agenda().deleting = Deleting::Works;
     assert!(matches!(
-        world.copy.delete_leftover(&block).await.unwrap(),
+        world.copy.delete_leftover(&block, None).await.unwrap(),
         Cleared::Gone
     ));
     assert_eq!(world.state().await, (1, 0));
@@ -490,7 +530,7 @@ async fn only_events_that_are_still_as_friday_left_them_are_deleted() {
         ("recurrence", json!(["RRULE:FREQ=DAILY"])),
     ] {
         let before = change(field, value.clone());
-        let cleared = world.copy.delete_leftover(&block).await.unwrap();
+        let cleared = world.copy.delete_leftover(&block, None).await.unwrap();
         assert!(matches!(cleared, Cleared::Kept), "{field}: {value}");
         change(field, if before.is_null() { json!([]) } else { before });
     }
@@ -502,7 +542,7 @@ async fn only_events_that_are_still_as_friday_left_them_are_deleted() {
     for one in &waiting {
         let block = one.leftover.block.id.to_string();
         assert!(matches!(
-            world.copy.delete_leftover(&block).await.unwrap(),
+            world.copy.delete_leftover(&block, None).await.unwrap(),
             Cleared::Gone
         ));
     }

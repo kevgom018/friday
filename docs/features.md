@@ -390,7 +390,7 @@ dates and grades. She can't hand in or change anything there.
 - **With an account from a school or a company, Google can leave out events** that somebody outside it made, unless
   the administrator allows it. For events that Friday never saw, she can't notice that.
 - **Disconnecting Google deletes the events that came from it**, and your notes on them. Friday says how many first,
-  and lists the chats where she read something from Google, for you to delete if you want
+  that the copy of your plan there probably stops too if you have one, and lists the chats where she read something from Google, for you to delete if you want
   ([why](decisions/0039-reading-google-calendar-over-mcp.md)).
 
 ### Gmail

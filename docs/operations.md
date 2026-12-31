@@ -106,7 +106,8 @@ Backups → Restore. It shows what's in the backup and asks. `fridayd` starts ag
 (`friday auth set …`), sign in to your accounts, and run `friday backup passphrase`.
 
 **To take back a restore**: stop the daemon, move `friday.db`, `friday.db-wal` and `friday.db-shm` somewhere else, and
-move the files in `before-restore-…` (in the data folder) back. Delete that folder when you don't need it any more: it
+move the files in `before-restore-…` (in the data folder) back. The devices of that day come back too, so revoke any that you had
+revoked since. Delete that folder when you don't need it any more: it
 isn't encrypted, just as the database isn't.
 
 **Without Friday**, a backup opens with [age](https://age-encryption.org): `age --decrypt FILE | tar -x`.
@@ -242,6 +243,29 @@ network between your own devices ([why](decisions/0014-remote-access-over-privat
 
 `friday status` says whether remote access is on, and for which devices.
 
+### The Mac as a server
+
+Keep it plugged in, with the lid open.
+
+1. **System Settings → Battery → Options…** → turn on **Prevent automatic sleeping on power adapter when the display is off**.
+   The display may go dark; the Mac stays awake.
+2. In Tailscale's admin console: **Machines** → your computer → **⋯** → **Disable key expiry**. Otherwise it signs out by itself after
+   some months.
+3. After a restart, log in. Neither Friday nor Tailscale runs before that, so a macOS update at night leaves your phone without
+   Friday until you do.
+
+### If you lose the phone
+
+Whoever unlocks it can read your chats and approve actions until you do the first step.
+
+1. `friday devices revoke iPhone`, or Settings → Devices → **Revoke**. It works at once, also for a phone that is connected. If you
+   aren't sure which one it was, `friday remote off` closes the door for all of them.
+2. In Tailscale's admin console: **Machines** → the phone → **⋯** → **Remove**.
+3. Mark it as lost in [Find My](https://www.icloud.com/find).
+4. `friday audit`, or the audit log in the app, names the device for whatever it asked for or approved.
+
+### Turning it off
+
 **To turn it off**: `friday remote off`. To stop publishing the port too:
 `/Applications/Tailscale.app/Contents/MacOS/Tailscale serve --https=443 off`.
 
@@ -306,7 +330,9 @@ The app uses the same variables, and may run next to your usual one:
 | Friday can't read a page that opens in your browser | Some sites refuse programs, and some build their text in the browser. PDFs aren't read either. |
 | "macOS doesn't let Friday into …" for a backup | macOS protects iCloud Drive and some other folders. In System Settings → Privacy & Security → Files & Folders (or Full Disk Access), allow `fridayd`, or choose another folder: `friday backup on --folder ~/Documents/…`. A folder in your home that isn't Documents, Desktop or Downloads needs no permission. |
 | "that isn't its passphrase, or the file is damaged" | A backup keeps the passphrase it was made with, also after you change it. |
-| "couldn't listen on port 7433" for remote access | Another program has it. Choose one with `friday remote on --port 7434`, and publish that one instead. |
+| "couldn't listen on port 7433" for remote access | Another program has it. Choose one with `friday remote on --port 7434`, and publish that one instead. If you don't know that program, revoke your devices and pair them again: while Friday was off, it could have been given what they sign in with. |
+| The phone says that it can't reach the Mac | Is the Mac awake, plugged in and logged in? Is Tailscale on in both? Then `friday status` on the Mac: remote access has to be on, with the address that the phone opens. |
+| The phone gets no notifications | Settings on the phone says whether they're on. Turn them off and on again: one comes at once. If it doesn't, look in the iPhone's Settings → Notifications → Friday, and whether a Focus is on. An approval that's answered within 20 seconds sends none. |
 | The phone says that it isn't paired any more | Its access was taken away, it wasn't used for 90 days, or a backup was restored. Pair it again. |
 | `fridayd` doesn't start after a restore | Its log says why. The backup is in `restoring` in the data folder, and the old files are there or in `before-restore-…`. Starting it again goes on where it stopped. |
 | qwen3 on Ollama takes minutes to answer | It's thinking silently. Set `reasoning_effort = "none"` for that provider. |

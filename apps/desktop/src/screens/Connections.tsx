@@ -235,6 +235,12 @@ function Disconnect({ name, title, onClose }: SheetProps) {
           . Nothing changes in {title} itself.
         </p>
       )}
+      {data?.stops_plan_copy && (
+        <p>
+          {title} takes back everything that it allowed Friday, so the copy of your plan there probably stops
+          too. If it does, sign in again in Plan in Google Calendar.
+        </p>
+      )}
       {chats.length > 0 && (
         <>
           <p>Friday read something from {title} in these chats. They stay unless you delete them:</p>

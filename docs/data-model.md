@@ -347,9 +347,9 @@ in-process CLI can use the database at the same time.
 - SQLite's `PRAGMA user_version` stores how many migrations have run. On open, the
   missing ones run in order, each in its own transaction.
 - **Never edit a migration that has shipped.** Fix forward with a new one.
-- Before the missing ones run, the database is copied to `friday.db.before-N`, `N` being the version it had. The last two
+- Before the missing ones run, the database is copied to `friday.db.before-N`, `N` being the first version that it lacks. The last two
   copies are kept. To go back: stop the daemon, install the older Friday, and put the copy in the place of `friday.db`
-  (without `friday.db-wal` and `friday.db-shm`).
+  (without `friday.db-wal` and `friday.db-shm`). It has the devices of that day: revoke any that you had revoked since.
 - A database newer than the code (a higher `user_version`) is refused with an error
   rather than opened, so an older Friday can't damage it.
 - Update this document in the same change.

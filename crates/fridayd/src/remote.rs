@@ -18,7 +18,7 @@ use axum::extract::{DefaultBodyLimit, FromRequestParts, Request, State, WebSocke
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, header};
 use axum::middleware::{self, Next};
-use axum::response::{IntoResponse, Response};
+use axum::response::{AppendHeaders, IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use friday_application::devices::{Listening, Visitor};
@@ -208,11 +208,7 @@ async fn pair(State(server): State<Server>, body: Result<Json<Code>, JsonRejecti
     };
     let refused = |problem: &str| (StatusCode::FORBIDDEN, Json(json!({ "problem": problem }))).into_response();
     match server.friday.devices().pair(&code).await {
-        Ok(Ok(token)) => {
-            let seconds = COOKIE_DAYS * 24 * 60 * 60;
-            let cookie = format!("{COOKIE}={token}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age={seconds}");
-            ([(header::SET_COOKIE, cookie)], Json(json!({}))).into_response()
-        }
+        Ok(Ok(token)) => ([(header::SET_COOKIE, cookie(&token))], Json(json!({}))).into_response(),
         Ok(Err(Refused::Wrong)) => refused("wrong"),
         Ok(Err(Refused::Over)) => refused("over"),
         Err(err) => {
@@ -222,10 +218,17 @@ async fn pair(State(server): State<Server>, body: Result<Json<Code>, JsonRejecti
     }
 }
 
-/// Whether this device is still paired. A browser doesn't tell a page why a WebSocket was refused.
-async fn session(Known(visitor): Known) -> Response {
+fn cookie(token: &str) -> String {
+    let seconds = COOKIE_DAYS * 24 * 60 * 60;
+    format!("{COOKIE}={token}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age={seconds}")
+}
+
+/// Whether this device is still paired. A browser doesn't tell a page why a WebSocket was refused. The
+/// cookie's days begin again, so that a device in use never has to be paired again because of them.
+async fn session(Known(visitor): Known, headers: HeaderMap) -> Response {
     let name = visitor.device.name.as_str();
-    Json(json!({ "device": name, "protocol": PROTOCOL_VERSION })).into_response()
+    let again = token(&headers).map(|token| AppendHeaders([(header::SET_COOKIE, cookie(token))]));
+    (again, Json(json!({ "device": name, "protocol": PROTOCOL_VERSION }))).into_response()
 }
 
 async fn open_socket(State(server): State<Server>, Known(visitor): Known, upgrade: WebSocketUpgrade) -> Response {
