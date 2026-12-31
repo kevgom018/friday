@@ -18,8 +18,9 @@ pub enum DomainEvent {
     TurnRecorded(Conversation),
     GoalSaved(Goal),
     TaskSaved(Task),
-    /// Some of an account's tasks are new or different. One event for all of them.
-    TasksImported,
+    /// Several tasks are new or different: an account's, or those in a plan that the user
+    /// answered. One event for all of them.
+    TasksChanged,
     /// The same, for the events in its calendars.
     EventsImported,
     EventSaved(CalendarEvent),

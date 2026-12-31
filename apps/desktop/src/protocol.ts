@@ -133,6 +133,12 @@ can_undo: boolean,
  */
 without_estimate: number, };
 
+export type Suggestion = { task_id: string, title: string, minutes: number, is_new: boolean, 
+/**
+ * The goal or event that a new one is for.
+ */
+serves?: string, };
+
 export type PlanChange = { block: string, task_id: string, title: string, from?: TimeRange, to?: TimeRange, };
 
 export type PlanLimits = { daily_minutes?: number, buffer_hours?: number, };
@@ -163,7 +169,11 @@ export type Proposal = { id: string,
 /**
  * Goes up with every edit. Approving names the version that the user saw.
  */
-version: number, changes: Array<PlanChange>, 
+version: number, 
+/**
+ * Tasks and estimates that aren't on the board until the user approves the plan.
+ */
+suggestions: Array<Suggestion>, changes: Array<PlanChange>, 
 /**
  * What there's no time for before its deadline.
  */
@@ -262,7 +272,7 @@ known_links?: Array<string>, } | { "kind": "tool_call", seq: number, at: string,
 
 export type WorkItem = "goal" | "task";
 
-export type ClientMessage = { "type": "chat", conversation?: string, text: string, source: string, } | { "type": "cancel_turn", conversation: string, } | { "type": "list_conversations", limit?: number, search?: string, include_archived: boolean, } | { "type": "get_conversation", conversation: string, } | { "type": "rename_conversation", conversation: string, title: string, } | { "type": "archive_conversation", conversation: string, archived: boolean, } | { "type": "delete_conversation", conversation: string, } | { "type": "list_approvals" } | { "type": "answer_approval", approval: string, approve: boolean, source: string, } | { "type": "list_work", include_closed: boolean, } | { "type": "save_goal" } & GoalChanges | { "type": "save_task" } & TaskChanges | { "type": "list_schedule", from?: string, days?: number, include_cancelled: boolean, } | { "type": "set_event_busy", event: string, busy?: boolean, } | { "type": "get_plan", from?: string, days?: number, } | { "type": "make_plan" } & PlanLimits | { "type": "edit_plan", plan: string, version: number, block: string, 
+export type ClientMessage = { "type": "chat", conversation?: string, text: string, source: string, } | { "type": "cancel_turn", conversation: string, } | { "type": "list_conversations", limit?: number, search?: string, include_archived: boolean, } | { "type": "get_conversation", conversation: string, } | { "type": "rename_conversation", conversation: string, title: string, } | { "type": "archive_conversation", conversation: string, archived: boolean, } | { "type": "delete_conversation", conversation: string, } | { "type": "list_approvals" } | { "type": "answer_approval", approval: string, approve: boolean, source: string, } | { "type": "list_work", include_closed: boolean, } | { "type": "save_goal" } & GoalChanges | { "type": "save_task" } & TaskChanges | { "type": "list_schedule", from?: string, days?: number, include_cancelled: boolean, } | { "type": "set_event_busy", event: string, busy?: boolean, } | { "type": "get_plan", from?: string, days?: number, } | { "type": "make_plan" } & PlanLimits | { "type": "prepare", item: string, } | { "type": "edit_suggestion", plan: string, version: number, task: string, title?: string, minutes?: number, } | { "type": "edit_plan", plan: string, version: number, block: string, 
 /**
  * Local `YYYY-MM-DDTHH:MM`, or RFC 3339.
  */
@@ -328,6 +338,8 @@ export const CAPABILITIES = {
   SetEventBusy: ["set_event_busy"],
   ViewPlan: ["get_plan"],
   MakePlan: ["make_plan"],
+  PrepareWork: ["prepare"],
+  EditSuggestion: ["get_plan", "edit_suggestion"],
   EditPlan: ["get_plan", "edit_plan"],
   AnswerPlan: ["approve_plan", "decline_plan"],
   UndoPlan: ["undo_plan"],

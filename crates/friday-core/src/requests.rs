@@ -6,9 +6,9 @@ use std::sync::Arc;
 use anyhow::{Result, bail};
 use friday_application::agent::said_by_user;
 use friday_application::planning::NewTime;
-use friday_domain::ClientSource;
 use friday_domain::audit::AuditQuery;
-use friday_domain::conversations::{ConversationQuery, unfinished_question};
+use friday_domain::conversations::{ConversationQuery, PrivateSources, unfinished_question};
+use friday_domain::{ClientSource, Title};
 use friday_protocol::{ActiveTurn, ClientMessage, DaemonMessage, PROTOCOL_VERSION};
 
 use crate::convert::plan::plan_reply;
@@ -102,10 +102,10 @@ pub async fn answer(friday: &Arc<Friday>, request: ClientMessage) -> Result<Daem
             }
         }
         ClientMessage::SaveGoal(changes) => DaemonMessage::Goal {
-            goal: convert::save_goal(&friday.work, changes).await?,
+            goal: convert::save_goal(&friday.work, changes, &PrivateSources::default()).await?,
         },
         ClientMessage::SaveTask(changes) => DaemonMessage::Task {
-            task: convert::save_task(&friday.work, changes).await?,
+            task: convert::save_task(&friday.work, changes, &PrivateSources::default()).await?,
         },
         ClientMessage::ListSchedule {
             from,
@@ -123,6 +123,21 @@ pub async fn answer(friday: &Arc<Friday>, request: ClientMessage) -> Result<Daem
         },
         ClientMessage::GetPlan { from, days } => plan_reply(friday.plans.view(from.as_deref(), days).await)?,
         ClientMessage::MakePlan(limits) => plan_reply(friday.plans.make(convert::plan::to_limits(limits)).await)?,
+        ClientMessage::Prepare { item } => {
+            let agent = friday.agent().await?;
+            plan_reply(friday.plans.prepare(agent.models(), &item).await)?
+        }
+        ClientMessage::EditSuggestion {
+            plan,
+            version,
+            task,
+            title,
+            minutes,
+        } => {
+            let title = title.map(|title| Title::new(&title)).transpose()?;
+            let change = (title.is_some() || minutes.is_some()).then_some((title, minutes));
+            plan_reply(friday.plans.edit_suggestion(&plan, version, &task, change).await)?
+        }
         ClientMessage::EditPlan {
             plan,
             version,

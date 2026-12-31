@@ -2,18 +2,20 @@
 
 use std::collections::BTreeSet;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use async_trait::async_trait;
-use friday_domain::Timestamp;
+use friday_domain::conversations::PrivateSources;
 use friday_domain::planning::{
-    Block, BlockChange, BlockId, BlockStatus, Later, Limits, Plan, PlanRepository, Proposal, ProposalId,
-    ProposalStatus, Shortage,
+    Block, BlockChange, BlockId, BlockStatus, Later, Limits, NewTask, Plan, PlanRepository, Proposal, ProposalId,
+    ProposalStatus, Shortage, Suggestion, Target, TaskChange,
 };
-use friday_domain::schedule::TimeSpan;
-use friday_domain::work::{Edit, TaskId, parse_date};
+use friday_domain::schedule::{EventId, TimeSpan};
+use friday_domain::work::{DueDate, Edit, GoalId, Priority, Task, TaskId, parse_date};
+use friday_domain::{Timestamp, Title};
 use rusqlite::{Connection, Row, params};
 use serde::{Deserialize, Serialize};
 
+use super::work::{find_task, save_task};
 use super::{Database, read, read_optional, timestamp};
 
 /// How many proposals are loaded: the open one, and enough to undo the last few.
@@ -58,6 +60,76 @@ struct Allowed {
 struct Starts {
     task: String,
     from: String,
+}
+
+/// What `proposals.suggestions` holds a list of.
+#[derive(Serialize, Deserialize)]
+struct Suggested {
+    /// `goal`, `event` or `task`.
+    kind: String,
+    /// The id of that.
+    target: String,
+    task: String,
+    minutes: u32,
+    /// Missing for an estimate.
+    new: Option<New>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct New {
+    title: String,
+    priority: u8,
+    due: Option<String>,
+    private: String,
+}
+
+impl Suggested {
+    fn of(suggestion: &Suggestion) -> Self {
+        let (kind, target) = match suggestion.target {
+            Target::Goal(id) => ("goal", id.to_string()),
+            Target::Event(id) => ("event", id.to_string()),
+            Target::Task(id) => ("task", id.to_string()),
+        };
+        Self {
+            kind: kind.into(),
+            target,
+            task: suggestion.task.to_string(),
+            minutes: suggestion.minutes,
+            new: suggestion.new.as_ref().map(|new| New {
+                title: new.title.to_string(),
+                priority: new.priority.value(),
+                due: new.due.map(|due| due.to_string()),
+                private: new.private.to_string(),
+            }),
+        }
+    }
+
+    fn read(&self) -> Result<Suggestion> {
+        let new = |new: &New| -> Result<_> {
+            Ok(NewTask {
+                title: Title::new(&new.title)?,
+                priority: Priority::new(new.priority)?,
+                due: new.due.as_deref().map(DueDate::parse).transpose()?,
+                private: PrivateSources::parse(&new.private),
+            })
+        };
+        Ok(Suggestion {
+            target: match self.kind.as_str() {
+                "goal" => Target::Goal(GoalId::parse(&self.target)?),
+                "event" => Target::Event(EventId::parse(&self.target)?),
+                "task" => Target::Task(TaskId::parse(&self.target)?),
+                other => bail!("a suggestion for a `{other}`"),
+            },
+            task: TaskId::parse(&self.task)?,
+            minutes: self.minutes,
+            new: self.new.as_ref().map(new).transpose()?,
+        })
+    }
+}
+
+fn suggestions(text: &str) -> Result<Vec<Suggestion>> {
+    let saved: Vec<Suggested> = serde_json::from_str(text)?;
+    saved.iter().map(Suggested::read).collect()
 }
 
 fn times(span: TimeSpan) -> [String; 2] {
@@ -195,6 +267,7 @@ fn proposal_row(row: &Row<'_>) -> rusqlite::Result<Proposal> {
             daily_minutes: row.get(3)?,
             buffer_hours: row.get(4)?,
         },
+        suggestions: read(row.get(9)?, suggestions)?,
         changes,
         short,
         ways_out: content.ways_out.iter().map(allowed).collect(),
@@ -213,7 +286,8 @@ fn load(db: &Connection) -> Result<Plan> {
         .collect::<rusqlite::Result<_>>()?;
     let mut proposals: Vec<_> = db
         .prepare(
-            "SELECT id, revision, status, daily_minutes, buffer_hours, content, needs, created_at, decided_at
+            "SELECT id, revision, status, daily_minutes, buffer_hours, content, needs, created_at, decided_at,
+                    suggestions
              FROM proposals ORDER BY number DESC LIMIT ?1",
         )?
         .query_map([PROPOSALS], proposal_row)?
@@ -244,9 +318,10 @@ fn save_block(db: &Connection, block: &Block, now: Timestamp) -> Result<()> {
 fn save_proposal(db: &Connection, proposal: &Proposal) -> Result<()> {
     db.execute(
         "INSERT INTO proposals (id, revision, status, daily_minutes, buffer_hours, content, needs, created_at,
-                                decided_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
-         ON CONFLICT (id) DO UPDATE SET revision = ?2, status = ?3, content = ?6, needs = ?7, decided_at = ?9",
+                                decided_at, suggestions)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+         ON CONFLICT (id) DO UPDATE SET revision = ?2, status = ?3, content = ?6, needs = ?7, decided_at = ?9,
+             suggestions = ?10",
         params![
             proposal.id.to_string(),
             proposal.revision,
@@ -257,9 +332,29 @@ fn save_proposal(db: &Connection, proposal: &Proposal) -> Result<()> {
             serde_json::to_string(&proposal.needs)?,
             proposal.created_at.to_string(),
             proposal.decided_at.map(|at| at.to_string()),
+            serde_json::to_string(&proposal.suggestions.iter().map(Suggested::of).collect::<Vec<_>>())?,
         ],
     )?;
     Ok(())
+}
+
+fn save_task_change(db: &Connection, change: &TaskChange, now: Timestamp) -> Result<()> {
+    let (suggestion, accepted) = match change {
+        TaskChange::Accept(suggestion) => (suggestion, true),
+        TaskChange::TakeBack(suggestion) => (suggestion, false),
+    };
+    if accepted && let Some(task) = Task::suggested(suggestion, now) {
+        return save_task(db, &task);
+    }
+    // Loaded here and not earlier, so an edit made meanwhile isn't lost.
+    let Some(mut task) = find_task(db, suggestion.task)? else {
+        return Ok(());
+    };
+    match accepted {
+        true => task.accept(suggestion, now),
+        false => task.take_back(suggestion, now),
+    }
+    save_task(db, &task)
 }
 
 #[async_trait]
@@ -273,6 +368,10 @@ impl PlanRepository for Database {
             let before = load(tx)?;
             let mut plan = before.clone();
             edit(&mut plan)?;
+            // Blocks refer to their tasks, so those come first.
+            for change in plan.task_changes() {
+                save_task_change(tx, change, now)?;
+            }
             for block in plan.blocks().iter().filter(|block| !before.blocks().contains(block)) {
                 save_block(tx, block, now)?;
             }

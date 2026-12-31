@@ -36,7 +36,7 @@ impl EventPublisher for Broadcast {
                 title: task.title.to_string(),
                 status: task.status.to_string(),
             },
-            DomainEvent::TasksImported => Event::WorkImported,
+            DomainEvent::TasksChanged => Event::WorkImported,
             DomainEvent::EventsImported | DomainEvent::EventSaved(_) | DomainEvent::RoutineSaved(_) => {
                 Event::ScheduleUpdated
             }

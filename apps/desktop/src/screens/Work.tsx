@@ -17,7 +17,7 @@ import { useChange, useFriday, useRead } from "../state/friday";
 import { go } from "../state/route";
 import { Icon } from "../ui/icons";
 import { Action, Badge, Choice, Empty, Field, Problem, ScreenHeader, Sheet, Toggle } from "../ui/parts";
-import { PlanPanel } from "./Plan";
+import { PlanPanel, Prepare } from "./Plan";
 
 const GOAL_STATUSES = [
   { id: "active", label: "Active" },
@@ -325,6 +325,7 @@ function GoalForm({ goal, onClose }: { goal?: Goal; onClose: () => void }) {
           />
         </div>
         <Field label="Notes" long value={form.notes} onChange={(notes) => set({ notes })} />
+        {goal?.status === "active" && <Prepare item={goal.id} label="Suggest tasks" onDone={onClose} />}
         <FormFooter busy={busy} error={error} onClose={onClose} />
       </form>
     </Sheet>
@@ -413,6 +414,9 @@ function TaskForm({ task, goals, onClose }: { task?: Task; goals: Goal[]; onClos
           />
         </div>
         <Field label="Notes" long value={form.notes} onChange={(notes) => set({ notes })} />
+        {task && isOpen(task.status) && task.estimate_minutes === null && (
+          <Prepare item={task.id} label="Suggest an estimate" onDone={onClose} />
+        )}
         <FormFooter busy={busy} error={error} onClose={onClose} />
       </form>
     </Sheet>

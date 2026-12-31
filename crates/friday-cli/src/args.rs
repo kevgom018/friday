@@ -275,6 +275,27 @@ pub enum PlanCommand {
         #[arg(long, value_name = "HOURS")]
         buffer: Option<u32>,
     },
+    /// Have Friday suggest the tasks that lead to a goal or an exam, or how long an assignment
+    /// takes, and propose when to do them. They become tasks when you approve the plan.
+    Prepare {
+        /// A goal, an event or a task: its id, or the start of one, from `friday board` or
+        /// `friday schedule`.
+        item: String,
+    },
+    /// Change a task that the proposed plan suggests.
+    #[command(group = clap::ArgGroup::new("change").required(true).multiple(true))]
+    Task {
+        /// An id, or the start of one, from `friday plan`.
+        task: String,
+        #[arg(long, group = "change")]
+        title: Option<String>,
+        /// How long it takes.
+        #[arg(long, group = "change")]
+        minutes: Option<u32>,
+        /// Approve the rest without this task.
+        #[arg(long, group = "change", conflicts_with_all = ["title", "minutes"])]
+        leave_out: bool,
+    },
     /// Change a block in the proposed plan.
     #[command(group = clap::ArgGroup::new("change").required(true).multiple(true))]
     Edit {

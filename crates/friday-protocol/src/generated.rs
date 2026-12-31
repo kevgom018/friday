@@ -47,6 +47,7 @@ fn typescript() -> String {
         IntegrationState,
         KeySource,
         Plan,
+        Suggestion,
         PlanChange,
         PlanLimits,
         PlannedLater,

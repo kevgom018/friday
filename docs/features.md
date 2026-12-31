@@ -36,6 +36,8 @@ each thing is done in the app, to see that it sends these messages.
 | Say whether an event takes up your time | `friday schedule busy ab12 yes`<br>`friday schedule busy ab12 no`<br>`friday schedule busy ab12 auto` | Schedule → an event | `set_event_busy` |
 | See when Friday plans your work, and what she proposes | `friday plan` | Work board → Plan, and Schedule | `get_plan` |
 | Have a plan made, with more time a day or a shorter buffer just this once | `friday plan make`<br>`friday plan make --daily 240 --buffer 6` | Work board → Plan my work | `make_plan` |
+| Have Friday suggest the tasks for a goal or an exam, or how long an assignment takes | `friday plan prepare ab12` | Work board → a goal or a task without an estimate → Suggest; Schedule → an event → Prepare for this | `prepare` |
+| Change a task that Friday suggests, or leave it out | `friday plan task ab12 --title 'Review limits' --minutes 60`<br>`friday plan task ab12 --leave-out` | Work board → Plan → a suggested task | `get_plan`, `edit_suggestion` |
 | Change a proposed plan: another time or length for a block, or leave it out | `friday plan edit ab12 --start 2027-01-15T16:00 --minutes 60`<br>`friday plan edit ab12 --leave-out` | Work board → Plan → a change | `get_plan`, `edit_plan` |
 | Approve or decline a proposed plan | `friday plan approve ab12-1`<br>`friday plan decline ab12-1` | Work board → Plan → Approve, Decline | `approve_plan`, `decline_plan` |
 | Take back the last plan you approved | `friday plan undo` | Work board → Plan → Undo last plan | `undo_plan` |
@@ -74,10 +76,14 @@ Only in one client, on purpose:
 
 ### Planning your work
 
-*FR-14, FR-31, FR-32.* Friday works out when to do the tasks that have an estimate, around your
+*FR-14, FR-30, FR-31, FR-32.* Friday works out when to do the tasks that have an estimate, around your
 events, routines and sleep, and proposes it. Ask her in a chat, press **Plan my work** on the work
 board, or run `friday plan make`. Nothing is planned until you approve it.
 
+- **From an exam to a plan**: open a goal and press **Suggest tasks**, an event and **Prepare for this**, or a
+  task without an estimate and **Suggest an estimate** (`friday plan prepare <id>`). Friday suggests steps and
+  how long they take, as part of the plan. Change them or leave them out; the rest become tasks when you
+  approve. When an exam moves, its tasks move with it.
 - **You decide**: move a block in the proposal, leave one out, then approve or decline the rest. You
   can undo the last plan.
 - **What doesn't fit is said**, with what would help: working longer each day, finishing closer to the
@@ -379,7 +385,7 @@ Service; `friday auth remove <name>` deletes it.
 
 | Feature | Phase | Requirements |
 | --- | --- | --- |
-| **Planner**: turning goals and exams into tasks, planning again by herself, copying the plan to a calendar | 5 | FR-30–FR-33 |
+| **Planner**: planning again by herself, copying the plan to a calendar | 5 | FR-31–FR-33 |
 | **Suggestions**: what to consult before a quiz or test; milestones and concrete steps for yearly and abstract goals | 5 | FR-35, FR-36 |
 | **iPhone access**: chats, work board and approvals from anywhere, through the daemon on the Mac over a private network (Tailscale); device pairing and revocation | 10 | FR-60, FR-61, NFR-14 |
 | **Automatic backups**: nightly copies to a folder you choose; `friday backup` and `friday restore` | 10 | FR-62, NFR-15 |

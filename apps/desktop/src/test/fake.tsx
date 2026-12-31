@@ -20,6 +20,7 @@ import type {
   Proposal,
   Routine,
   Settings,
+  Suggestion,
   Task,
   TranscriptItem,
 } from "../protocol";
@@ -105,6 +106,7 @@ export const BLOCK: Block = {
 export const PROPOSAL: Proposal = {
   id: "88888888-cdcd",
   version: 3,
+  suggestions: [],
   changes: [
     { block: BLOCK.id, task_id: TASK.id, title: TASK.title, to: { start: BLOCK.start, end: BLOCK.end } },
   ],
@@ -114,6 +116,14 @@ export const PROPOSAL: Proposal = {
   overdue: [],
   limits: {},
   created_at: AT,
+};
+
+export const SUGGESTION: Suggestion = {
+  task_id: "99999999-abab",
+  title: "Review limits",
+  minutes: 90,
+  is_new: true,
+  serves: GOAL.title,
 };
 
 /** An assignment, copied from Moodle. */
@@ -264,6 +274,8 @@ export class FakeFriday implements Transport, Host {
         return this.conflict ?? { type: "plan", plan: this.plan };
       case "get_plan":
       case "make_plan":
+      case "prepare":
+      case "edit_suggestion":
       case "approve_plan":
       case "decline_plan":
       case "undo_plan":

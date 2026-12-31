@@ -9,6 +9,9 @@ use anyhow::{Context, Result, bail};
 use async_trait::async_trait;
 use chrono::{NaiveDate, NaiveDateTime};
 
+use crate::conversations::PrivateSources;
+use crate::planning::{Suggestion, Target};
+use crate::schedule::EventId;
 use crate::shared::{Change, Timestamp, Title, aggregate, named_enum, typed_id};
 
 typed_id!(GoalId);
@@ -45,6 +48,12 @@ impl GoalStatus {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Priority(u8);
 
+impl Default for Priority {
+    fn default() -> Self {
+        Self::NORMAL
+    }
+}
+
 impl Priority {
     pub const HIGH: Self = Self(1);
     pub const NORMAL: Self = Self(2);
@@ -67,6 +76,10 @@ impl Priority {
 pub struct TargetDate(NaiveDate);
 
 impl TargetDate {
+    pub fn day(self) -> NaiveDate {
+        self.0
+    }
+
     pub fn parse(text: &str) -> Result<Self> {
         Ok(Self(parse_date(text)?))
     }
@@ -163,6 +176,8 @@ pub struct GoalState {
     pub status: GoalStatus,
     pub priority: Priority,
     pub target_date: Option<TargetDate>,
+    /// Whose private content it may hold: what a private conversation or a private item left in it.
+    pub private: PrivateSources,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
@@ -176,6 +191,8 @@ pub struct GoalChanges {
     pub status: Option<GoalStatus>,
     pub priority: Option<Priority>,
     pub target_date: Change<TargetDate>,
+    /// Added to what it has.
+    pub private: PrivateSources,
 }
 
 impl Goal {
@@ -188,6 +205,7 @@ impl Goal {
                 status: GoalStatus::Active,
                 priority: Priority::NORMAL,
                 target_date: None,
+                private: PrivateSources::default(),
                 created_at: now,
                 updated_at: now,
             },
@@ -205,6 +223,7 @@ impl Goal {
         state.status = changes.status.unwrap_or(state.status);
         state.priority = changes.priority.unwrap_or(state.priority);
         changes.target_date.apply(&mut state.target_date);
+        state.private.add(&changes.private);
         state.updated_at = now;
     }
 }
@@ -228,6 +247,14 @@ impl Origin {
 
     pub fn is_imported(&self) -> bool {
         self.external_id.is_some()
+    }
+
+    /// An imported item is private content of the account it comes from.
+    pub fn private(&self) -> PrivateSources {
+        match self.is_imported() {
+            true => PrivateSources::from(&self.source),
+            false => PrivateSources::default(),
+        }
     }
 }
 
@@ -261,6 +288,10 @@ pub struct TaskState {
     pub goal: Option<GoalId>,
     pub origin: Origin,
     pub details: SourceDetails,
+    /// The event it prepares for, whose start is its due date.
+    pub event: Option<EventId>,
+    /// Whose private content it may hold: what a private conversation or a private item left in it.
+    pub private: PrivateSources,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
@@ -354,9 +385,18 @@ pub struct TaskChanges {
     pub due: Change<DueDate>,
     pub estimate: Change<Estimate>,
     pub goal: Change<GoalId>,
+    /// Added to what it has.
+    pub private: PrivateSources,
 }
 
 impl Task {
+    /// Whose private content is in it.
+    pub fn private(&self) -> PrivateSources {
+        let mut private = self.origin.private();
+        private.add(&self.state.private);
+        private
+    }
+
     pub fn create(mut changes: TaskChanges, now: Timestamp) -> Result<Self> {
         let mut task = Self {
             state: TaskState {
@@ -370,12 +410,74 @@ impl Task {
                 goal: None,
                 origin: Origin::user(),
                 details: SourceDetails::default(),
+                event: None,
+                private: PrivateSources::default(),
                 created_at: now,
                 updated_at: now,
             },
         };
         task.edit(changes, now)?;
         Ok(task)
+    }
+
+    /// A task that Friday suggested and the user approved. `None` when the suggestion is an
+    /// estimate for one that's there.
+    pub fn suggested(suggestion: &Suggestion, now: Timestamp) -> Option<Self> {
+        let new = suggestion.new.clone()?;
+        let (goal, event) = match suggestion.target {
+            Target::Goal(goal) => (Some(goal), None),
+            Target::Event(event) => (None, Some(event)),
+            Target::Task(_) => (None, None),
+        };
+        Some(Self {
+            state: TaskState {
+                id: suggestion.task,
+                title: new.title,
+                notes: None,
+                status: TaskStatus::Todo,
+                priority: new.priority,
+                due: new.due,
+                estimate: suggestion.estimated(),
+                goal,
+                origin: Origin::user(),
+                details: SourceDetails::default(),
+                event,
+                private: new.private,
+                created_at: now,
+                updated_at: now,
+            },
+        })
+    }
+
+    /// Takes over an estimate that the user approved.
+    pub fn accept(&mut self, suggestion: &Suggestion, now: Timestamp) {
+        if self.state.estimate.is_none() {
+            self.state.estimate = suggestion.estimated();
+            self.state.updated_at = now;
+        }
+    }
+
+    /// Undoes a suggestion that was approved, unless the user has changed the task since.
+    pub fn take_back(&mut self, suggestion: &Suggestion, now: Timestamp) {
+        let state = &mut self.state;
+        match suggestion.new {
+            Some(_) if state.created_at == state.updated_at => state.status = TaskStatus::Dropped,
+            None if state.estimate == suggestion.estimated() => state.estimate = None,
+            _ => return,
+        }
+        state.updated_at = now;
+    }
+
+    /// Due when the event that it prepares for begins. Returns whether that's news.
+    pub fn follow_event(&mut self, begins: DueDate) -> bool {
+        let state = &mut self.state;
+        let news = state.event.is_some() && state.due != Some(begins);
+        if news {
+            // `updated_at` stays: the user changed nothing, so undoing the plan still takes the
+            // task back.
+            state.due = Some(begins);
+        }
+        news
     }
 
     fn import(source: &str, item: &ImportedTask, now: Timestamp) -> Self {
@@ -399,6 +501,8 @@ impl Task {
                     submitted: item.submitted.unwrap_or_default(),
                     gone: false,
                 },
+                event: None,
+                private: PrivateSources::default(),
                 created_at: now,
                 updated_at: now,
             },
@@ -455,9 +559,15 @@ impl Task {
         changes.notes.apply(&mut state.notes);
         state.status = changes.status.unwrap_or(state.status);
         state.priority = changes.priority.unwrap_or(state.priority);
+        let due = state.due;
         changes.due.apply(&mut state.due);
+        if state.due != due {
+            // The user's own date. It doesn't follow the event any more.
+            state.event = None;
+        }
         changes.estimate.apply(&mut state.estimate);
         changes.goal.apply(&mut state.goal);
+        state.private.add(&changes.private);
         state.updated_at = now;
         Ok(())
     }

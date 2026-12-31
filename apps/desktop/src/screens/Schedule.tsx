@@ -6,8 +6,9 @@ import { Button, Dialog, DialogTrigger, Popover } from "react-aria-components";
 import { addDays, isoDate, startOfDay, time, words } from "../format";
 import type { Block, BlockStatus, CalendarEvent, Routine } from "../protocol";
 import { useChange, useFriday, useRead } from "../state/friday";
+import { go } from "../state/route";
 import { Action, Badge, Choice, IconAction, Problem, ScreenHeader, Toggle } from "../ui/parts";
-import { hours, TimeForm } from "./Plan";
+import { hours, Prepare, TimeForm } from "./Plan";
 import { eventsOn, monday, place, routinesOn } from "./week";
 
 const HOURS = Array.from({ length: 24 }, (_, hour) => hour);
@@ -196,6 +197,10 @@ function EventButton({ event }: { event: CalendarEvent }) {
           {imported?.description && <p className="description">{imported.description}</p>}
           {imported && <p className="mono hint">{words(event.source)}</p>}
           {!isCancelled && <TakesTime event={event} />}
+          {!isCancelled && start.getTime() > Date.now() && (
+            // The plan that it proposes is on the work board.
+            <Prepare item={event.id} label="Prepare for this" onDone={() => go("work")} />
+          )}
           {link && host && (
             <Action onPress={() => run(() => host.openLink(link))}>Open in {words(event.source)}</Action>
           )}

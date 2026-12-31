@@ -112,6 +112,23 @@ pub enum ClientMessage {
     },
     /// Work out a plan and propose it, in place of the one that's open.
     MakePlan(PlanLimits),
+    /// Have the model suggest the tasks that lead to a goal or an event, or how long a task takes,
+    /// and propose a plan with them. `item` is the id of one of those, or a unique prefix.
+    Prepare {
+        item: String,
+    },
+    /// Change a task that the open proposal suggests. Without `title` and `minutes`, it's left out.
+    EditSuggestion {
+        plan: String,
+        version: u32,
+        task: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        title: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        minutes: Option<u32>,
+    },
     /// Change one block of the open proposal. Without `start` and `minutes`, it's left out. Like
     /// `move_block`, replies `conflict` when something else is at that time.
     EditPlan {

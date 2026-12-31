@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
 use chrono::Duration;
+use friday_domain::conversations::PrivateSources;
 use friday_domain::events::DomainEvent;
 use friday_domain::schedule::{
     CalendarEvent, CalendarEventChanges, EventId, EventRepository, Routine, RoutineChanges, RoutineId,
@@ -96,6 +97,12 @@ impl ScheduleService {
             .with_context(|| format!("no event `{id}`"))?;
         self.events.publish(DomainEvent::EventSaved(event.clone()));
         Ok(event)
+    }
+
+    /// Whose private content an event may hold.
+    pub async fn private_in_event(&self, id: &str) -> Result<PrivateSources> {
+        let event = self.calendar.find(self.resolve_event(id).await?).await?;
+        Ok(event.map(|event| event.private()).unwrap_or_default())
     }
 
     /// The event as it would be saved, if that takes up time that it doesn't take up now.

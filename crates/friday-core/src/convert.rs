@@ -11,7 +11,7 @@ use friday_application::schedule::ScheduleService;
 use friday_application::time::{parse_local_datetime, to_local};
 use friday_application::work::WorkService;
 use friday_domain::audit as domain_audit;
-use friday_domain::conversations::{Conversation, StoredMessage};
+use friday_domain::conversations::{Conversation, PrivateSources, StoredMessage};
 use friday_domain::integrations::{self as domain_integrations, Integration as DomainIntegration};
 use friday_domain::messages::{ContentBlock, Role, is_runtime_context};
 use friday_domain::schedule::{self as domain_schedule, Availability, ClockTime, Weekdays};
@@ -353,7 +353,7 @@ fn title(text: Option<String>) -> Result<Option<Title>> {
     text.map(|text| Title::new(&text)).transpose()
 }
 
-pub async fn save_goal(work: &WorkService, wire: GoalChanges) -> Result<Goal> {
+pub async fn save_goal(work: &WorkService, wire: GoalChanges, private: &PrivateSources) -> Result<Goal> {
     let id = match &wire.id {
         Some(id) => Some(work.resolve_goal(id).await?),
         None => None,
@@ -364,6 +364,7 @@ pub async fn save_goal(work: &WorkService, wire: GoalChanges) -> Result<Goal> {
         status: wire.status.map(to_goal_status),
         priority: wire.priority.map(Priority::new).transpose()?,
         target_date: change(wire.target_date, TargetDate::parse)?,
+        private: private.clone(),
     };
     let saved = match id {
         Some(id) => work.edit_goal(id, changes).await?,
@@ -372,7 +373,7 @@ pub async fn save_goal(work: &WorkService, wire: GoalChanges) -> Result<Goal> {
     Ok(goal(&saved))
 }
 
-pub async fn save_task(work: &WorkService, wire: TaskChanges) -> Result<Task> {
+pub async fn save_task(work: &WorkService, wire: TaskChanges, private: &PrivateSources) -> Result<Task> {
     let id = match &wire.id {
         Some(id) => Some(work.resolve_task(id).await?),
         None => None,
@@ -392,6 +393,7 @@ pub async fn save_task(work: &WorkService, wire: TaskChanges) -> Result<Task> {
             Some(id) if id.trim().is_empty() => Change::Clear,
             Some(id) => Change::Set(work.resolve_goal(&id).await?),
         },
+        private: private.clone(),
     };
     let saved = match id {
         Some(id) => work.edit_task(id, changes).await?,
@@ -405,6 +407,7 @@ pub async fn save_event(
     schedule: &ScheduleService,
     plans: Option<&PlanService>,
     wire: CalendarEventChanges,
+    private: &PrivateSources,
 ) -> Result<CalendarEvent> {
     let id = match &wire.id {
         Some(id) => Some(schedule.resolve_event(id).await?),
@@ -419,6 +422,7 @@ pub async fn save_event(
         notes: text_change(wire.notes),
         status: wire.status.map(to_event_status),
         availability: wire.busy.map_or(Change::Keep, |busy| Change::Set(availability(busy))),
+        private: private.clone(),
     };
     if let Some(plans) = plans
         && let Some(event) = schedule.takes_time_anew(id, &changes).await?
@@ -445,7 +449,11 @@ pub async fn set_event_busy(schedule: &ScheduleService, given: &str, busy: Optio
     Ok(event(&schedule.edit_event(id, changes).await?))
 }
 
-pub async fn save_routine(schedule: &ScheduleService, wire: RoutineChanges) -> Result<Routine> {
+pub async fn save_routine(
+    schedule: &ScheduleService,
+    wire: RoutineChanges,
+    private: &PrivateSources,
+) -> Result<Routine> {
     let id = match &wire.id {
         Some(id) => Some(schedule.resolve_routine(id).await?),
         None => None,
@@ -458,6 +466,7 @@ pub async fn save_routine(schedule: &ScheduleService, wire: RoutineChanges) -> R
         end: wire.end_time.as_deref().map(ClockTime::parse).transpose()?,
         active: wire.active,
         notes: text_change(wire.notes),
+        private: private.clone(),
     };
     let saved = match id {
         Some(id) => schedule.edit_routine(id, changes).await?,

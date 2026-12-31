@@ -15,6 +15,7 @@ import {
   GOAL,
   MOODLE,
   PROPOSAL,
+  SUGGESTION,
   start,
   TASK,
   WEATHER,
@@ -306,6 +307,43 @@ const WAYS: Record<keyof typeof CAPABILITIES, Way> = {
         { type: "make_plan", daily_minutes: 240 },
         { type: "make_plan", buffer_hours: 6 },
       ]);
+    },
+  },
+  PrepareWork: {
+    at: "/work",
+    given: (friday) => {
+      friday.goals = [GOAL];
+      friday.tasks = [{ ...TASK, estimate_minutes: null }];
+      const start = new Date(Date.now() + 60_000);
+      friday.events = [{ ...EVENT, start: start.toISOString(), end: start.toISOString() }];
+    },
+    do: async ({ user, friday }) => {
+      await user.click(await button(GOAL.title));
+      await user.click(await button("Suggest tasks"));
+      await user.click(await button(TASK.title));
+      await user.click(await button("Suggest an estimate"));
+      await user.click(screen.getByRole("link", { name: "Schedule" }));
+      await user.click(await button(new RegExp(EVENT.title)));
+      await user.click(await button("Prepare for this"));
+      // Where the proposal is.
+      await screen.findByRole("region", { name: "Work board" });
+      expect(friday.all("prepare").map(({ item }) => item)).toEqual([GOAL.id, TASK.id, EVENT.id]);
+    },
+  },
+  EditSuggestion: {
+    at: "/work",
+    given: (friday) => {
+      friday.plan = { ...friday.plan, proposal: { ...PROPOSAL, suggestions: [SUGGESTION] } };
+    },
+    do: async ({ user, friday }) => {
+      await user.click(await button(/Review limits/));
+      const dialog = within(await screen.findByRole("dialog", { name: "Review limits" }));
+      await user.clear(dialog.getByLabelText("Minutes"));
+      await user.type(dialog.getByLabelText("Minutes"), "60");
+      await user.click(dialog.getByRole("button", { name: "Change" }));
+      await user.click(dialog.getByRole("button", { name: "Leave out" }));
+      const task = { type: "edit_suggestion", plan: PROPOSAL.id, version: 3, task: SUGGESTION.task_id };
+      expect(friday.all("edit_suggestion")).toEqual([{ ...task, minutes: 60 }, task]);
     },
   },
   EditPlan: {

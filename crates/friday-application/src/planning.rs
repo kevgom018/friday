@@ -1,6 +1,8 @@
 //! Use cases for the plan: Friday proposes when to work on what, and the user edits, approves or
 //! declines it. Whoever asks, a proposal changes nothing until the user approves it.
 
+mod suggest;
+
 use std::collections::HashMap;
 use std::fmt;
 use std::sync::Arc;
@@ -8,18 +10,21 @@ use std::sync::Arc;
 use anyhow::{Context, Result, bail};
 use chrono::{DateTime, Local, TimeDelta, Utc};
 use friday_domain::audit::{AuditLog, AuditOutcome, ToolRecord};
+use friday_domain::conversations::PrivateSources;
 use friday_domain::events::DomainEvent;
 use friday_domain::planning::{
     Block, BlockChange, BlockEdit, BlockId, Clash, Draft, Limits, Plan, PlanRepository, Preferences, Proposal,
-    ProposalEdit, ProposalId, Situation, Todo, after,
+    ProposalEdit, ProposalId, Situation, Suggestion, Target, Todo, after,
 };
-use friday_domain::schedule::{Availability, CalendarEvent, EventRepository, Routine, RoutineRepository, TimeSpan};
+use friday_domain::schedule::{
+    Availability, CalendarEvent, EventRepository, EventStatus, Routine, RoutineRepository, TimeSpan,
+};
 use friday_domain::settings::SettingsRepository;
-use friday_domain::work::{GoalRepository, GoalStatus, Origin, Task, TaskId, TaskRepository};
+use friday_domain::work::{GoalId, GoalRepository, GoalStatus, Task, TaskId, TaskRepository, TaskStatus};
 use serde_json::{Value, json};
 
 use crate::ports::{Clock, EventPublisher};
-use crate::time::{local_midnight, parse_local_datetime, to_local};
+use crate::time::{local_midnight, parse_local_datetime, to_due, to_local};
 
 /// Blocks from this many days ago are shown, so that the user can say what became of them.
 const DAYS_BACK: i64 = 7;
@@ -56,15 +61,17 @@ pub struct PlanView {
     pub proposal: Option<Proposal>,
     /// There's an approved plan to take back.
     pub can_undo: bool,
-    /// Every task that the plan mentions.
+    /// Every task that the plan mentions, those that are only suggested included.
     pub tasks: HashMap<TaskId, TaskName>,
+    /// What each suggested task is for.
+    pub serves: HashMap<TaskId, String>,
     /// Open tasks that can't be planned because nobody said how long they take.
     pub without_estimate: usize,
 }
 
 pub struct TaskName {
     pub title: String,
-    pub origin: Origin,
+    pub private: PrivateSources,
 }
 
 /// Something is there already. Nothing was changed, and the user can pick what to do.
@@ -74,8 +81,8 @@ pub struct Conflict {
     pub with: Vec<String>,
     /// Other times that are free, the closest first.
     pub free: Vec<TimeSpan>,
-    /// Whose private content `with` is from.
-    pub origins: Vec<Origin>,
+    /// Whose private content is in `with`.
+    pub private: PrivateSources,
 }
 
 impl fmt::Display for Conflict {
@@ -116,6 +123,7 @@ impl NewTime {
 }
 
 /// What a plan depends on, as it is now.
+#[derive(Clone)]
 struct Facts {
     now: DateTime<Utc>,
     preferences: Preferences,
@@ -123,6 +131,10 @@ struct Facts {
     routines: Vec<Routine>,
     todo: Vec<Todo>,
     tasks: Vec<Task>,
+    /// Goals that aren't being worked on.
+    waiting: Vec<GoalId>,
+    /// Those that `todo` includes.
+    suggestions: Vec<Suggestion>,
 }
 
 impl Facts {
@@ -133,6 +145,7 @@ impl Facts {
             events: &self.events,
             routines: &self.routines,
             todo: &self.todo,
+            suggestions: &self.suggestions,
             blocks,
         }
     }
@@ -144,20 +157,21 @@ impl Facts {
         if clashes.is_empty() {
             return Ok(());
         }
-        let mut origins = Vec::new();
+        let mut private = PrivateSources::default();
         let with = clashes.iter().map(|clash| match clash {
             Clash::Event(id) => {
                 let event = self.events.iter().find(|event| event.id == *id);
-                origins.extend(event.map(|event| event.origin.clone()));
+                let event = event.inspect(|event| private.add(&event.private()));
                 event.map(|event| event.title.to_string())
             }
             Clash::Routine(id) => {
                 let routine = self.routines.iter().find(|routine| routine.id == *id);
+                let routine = routine.inspect(|routine| private.add(&routine.private));
                 routine.map(|routine| routine.title.to_string())
             }
             Clash::Block(id) => {
                 let task = self.tasks.iter().find(|task| task.id == *id);
-                origins.extend(task.map(|task| task.origin.clone()));
+                let task = task.inspect(|task| private.add(&task.private()));
                 task.map(|task| format!("the block for {}", task.title))
             }
         });
@@ -167,7 +181,7 @@ impl Facts {
         let conflict = Conflict {
             with,
             free: situation.alternatives(&Local, block, span, ALTERNATIVES),
-            origins,
+            private,
         };
         Err(conflict.into())
     }
@@ -183,17 +197,49 @@ impl Facts {
         self.check(blocks, Some(block), span)
     }
 
-    fn allowing(mut self, limits: Limits) -> Self {
-        self.preferences = self.preferences.with(limits);
-        self
+    /// As it would be with these suggestions, those that still make sense, and these limits.
+    fn with(&self, suggestions: &[Suggestion], limits: Limits) -> Self {
+        let mut facts = self.clone();
+        facts.preferences = self.preferences.with(limits);
+        for suggestion in suggestions {
+            let todo = match suggestion.target {
+                Target::Goal(goal) if self.waiting.contains(&goal) => None,
+                Target::Goal(_) => Some(suggestion.todo(Default::default(), None)),
+                Target::Event(id) => {
+                    let mut events = self.events.iter();
+                    let event = events.find(|event| event.id == id && event.span.start() > self.now);
+                    event.map(|event| Todo {
+                        due: Some(to_due(event.span.start())),
+                        ..suggestion.todo(Default::default(), None)
+                    })
+                }
+                Target::Task(id) => {
+                    let mut tasks = self.tasks.iter();
+                    let task = tasks.find(|task| task.id == id && self.wants_estimate(task));
+                    task.map(|task| suggestion.todo(task.priority, task.due))
+                }
+            };
+            if let Some(todo) = todo {
+                facts.todo.push(todo);
+                facts.suggestions.push(suggestion.clone());
+            }
+        }
+        facts
     }
 
-    fn propose(&self, plan: &mut Plan, limits: Limits, draft: Draft) {
-        let ways_out = match draft.short.is_empty() {
+    fn wants_estimate(&self, task: &Task) -> bool {
+        matches!(task.status, TaskStatus::Todo | TaskStatus::InProgress)
+            && task.estimate.is_none()
+            && !task.details.submitted
+            && !task.details.gone
+            && task.goal.is_none_or(|goal| !self.waiting.contains(&goal))
+    }
+
+    fn ways_out(&self, plan: &Plan, draft: &Draft) -> Vec<Limits> {
+        match draft.short.is_empty() {
             true => Vec::new(),
             false => self.situation(plan.blocks()).ways_out(&Local),
-        };
-        plan.propose(draft, ways_out, limits, friday_domain::Timestamp::new(self.now));
+        }
     }
 }
 
@@ -223,10 +269,16 @@ impl PlanService {
             .filter(|goal| goal.status != GoalStatus::Active)
             .map(|goal| goal.id)
             .collect();
-        let tasks = self.tasks.list(true).await?;
+        let mut tasks = self.tasks.list(true).await?;
+        let mut called_off = Vec::new();
+        for task in &mut tasks {
+            if !self.follow_event(task, now).await? {
+                called_off.push(task.id);
+            }
+        }
         let wanted = tasks
             .iter()
-            .filter(|task| task.goal.is_none_or(|goal| !waiting.contains(&goal)));
+            .filter(|task| !called_off.contains(&task.id) && task.goal.is_none_or(|goal| !waiting.contains(&goal)));
         Ok(Facts {
             now,
             preferences: settings.planner.preferences()?,
@@ -234,7 +286,38 @@ impl PlanService {
             routines: self.routines.list(false).await?,
             todo: wanted.filter_map(Todo::of).collect(),
             tasks,
+            waiting,
+            suggestions: Vec::new(),
         })
+    }
+
+    /// A task that prepares for an event is due when that begins, also after it moved. Returns
+    /// whether the task still makes sense: not when the event was cancelled.
+    async fn follow_event(&self, task: &mut Task, now: DateTime<Utc>) -> Result<bool> {
+        let Some(event) = task.event.filter(|_| task.status.is_open()) else {
+            return Ok(true);
+        };
+        let Some(event) = self.calendar.find(event).await? else {
+            return Ok(true);
+        };
+        if event.status == EventStatus::Cancelled || event.details.gone {
+            return Ok(false);
+        }
+        let begins = to_due(event.span.start());
+        if event.span.start() > now && task.clone().follow_event(begins) {
+            let saved = self
+                .tasks
+                .update(task.id, &mut |task| {
+                    task.follow_event(begins);
+                    Ok(())
+                })
+                .await?;
+            if let Some(saved) = saved {
+                *task = saved;
+                self.events.publish(DomainEvent::TaskSaved(task.clone()));
+            }
+        }
+        Ok(true)
     }
 
     /// Blocks in the `days` (default: all to come) from `from` (default: last week), and what's
@@ -261,48 +344,44 @@ impl PlanService {
         let open = tasks
             .iter()
             .filter(|task| task.status.is_open() && !task.details.gone && !task.details.submitted);
+        let without_estimate = open.filter(|task| task.estimate.is_none()).count();
+        let name = |task: Task| {
+            let name = TaskName {
+                title: task.title.to_string(),
+                private: task.private(),
+            };
+            (task.id, name)
+        };
+        let mut names: HashMap<_, _> = tasks.into_iter().map(name).collect();
+        let mut serves = HashMap::new();
+        for suggestion in plan.open().into_iter().flat_map(|open| &open.suggestions) {
+            if let Some(new) = &suggestion.new {
+                let name = TaskName {
+                    title: new.title.to_string(),
+                    private: new.private.clone(),
+                };
+                names.insert(suggestion.task, name);
+            }
+            let title = match suggestion.target {
+                Target::Goal(id) => self.goals.find(id).await?.map(|goal| goal.title.to_string()),
+                Target::Event(id) => self.calendar.find(id).await?.map(|event| event.title.to_string()),
+                Target::Task(_) => None,
+            };
+            serves.extend(title.map(|title| (suggestion.task, title)));
+        }
         Ok(PlanView {
             blocks,
             proposal: plan.open().cloned(),
             can_undo: plan.last_approved().is_some(),
-            without_estimate: open.filter(|task| task.estimate.is_none()).count(),
-            tasks: tasks
-                .into_iter()
-                .map(|task| {
-                    let name = TaskName {
-                        title: task.title.to_string(),
-                        origin: task.origin.clone(),
-                    };
-                    (task.id, name)
-                })
-                .collect(),
+            without_estimate,
+            tasks: names,
+            serves,
         })
     }
 
     /// Works out a plan and puts it before the user, in place of one they haven't answered.
     pub async fn make(&self, limits: Limits) -> Result<PlanView> {
-        let facts = self.facts().await?.allowing(limits);
-        let mut detail = String::new();
-        let plan = self
-            .update(&mut |plan| {
-                let draft = facts.situation(plan.blocks()).draft(&Local);
-                if draft.changes.is_empty() && draft.short.is_empty() && draft.overdue.is_empty() {
-                    match draft.later.first() {
-                        Some(later) => bail!("nothing to plan yet: preparing for what's due begins on {}", later.from),
-                        None => bail!(
-                            "nothing to plan: every open task that has an estimate has its time already. Tasks without \
-                             one can't be planned"
-                        ),
-                    }
-                }
-                detail = describe(&draft.changes);
-                facts.propose(plan, limits, draft);
-                Ok(())
-            })
-            .await?;
-        let id = plan.open().map(|open| open.id.to_string());
-        self.record("propose_plan", json!({ "plan": id }), &detail).await;
-        self.show(&plan).await
+        self.propose(Some(limits), Vec::new()).await
     }
 
     /// Changes the open proposal: one block gets another time, or (`time` missing) is left out.
@@ -319,6 +398,7 @@ impl PlanService {
                     (Some(time), Some(span)) => {
                         let span = time.span(span)?;
                         let task = change.context("it was there")?.task();
+                        let facts = facts.with(&open.suggestions, open.limits);
                         facts.check_block(&after(plan.blocks(), &open.changes), block, task, span)?;
                         ProposalEdit::Move(span)
                     }
@@ -340,28 +420,24 @@ impl PlanService {
             .update(&mut |plan| {
                 let id = proposal(plan, given)?;
                 let open = plan.seen(id, revision)?.clone();
-                if !facts.situation(plan.blocks()).holds(&Local, &open) {
+                let facts = facts.with(&open.suggestions, open.limits);
+                let all_there = facts.suggestions.len() == open.suggestions.len();
+                if !all_there || !facts.situation(plan.blocks()).holds(&Local, &open) {
                     stale = true;
-                    let mut facts = facts.situation(plan.blocks());
-                    let preferences = facts.preferences.with(open.limits);
-                    facts.preferences = &preferences;
-                    let draft = facts.draft(&Local);
-                    let ways_out = match draft.short.is_empty() {
-                        true => Vec::new(),
-                        false => facts.ways_out(&Local),
-                    };
-                    match draft.changes.is_empty() && draft.short.is_empty() {
-                        true => plan.withdraw(now),
-                        false => {
-                            plan.propose(draft, ways_out, open.limits, now);
-                        }
+                    let draft = facts.situation(plan.blocks()).draft(&Local);
+                    let nothing = draft.changes.is_empty() && draft.short.is_empty();
+                    if nothing && draft.suggestions.is_empty() {
+                        plan.withdraw(now);
+                    } else {
+                        let ways_out = facts.ways_out(plan, &draft);
+                        plan.propose(draft, ways_out, open.limits, now);
                     }
                     return Ok(());
                 }
                 plan.approve(id, revision, now)?;
                 let needs = facts.situation(plan.blocks()).draft(&Local).needs;
                 plan.settle(id, needs);
-                detail = describe(&open.changes);
+                detail = describe(&open.suggestions, &open.changes);
                 Ok(())
             })
             .await?;
@@ -450,6 +526,9 @@ impl PlanService {
     async fn update(&self, edit: &mut (dyn FnMut(&mut Plan) -> Result<()> + Send)) -> Result<Plan> {
         let plan = self.plans.update(self.clock.now(), edit).await?;
         self.events.publish(DomainEvent::PlanChanged);
+        if !plan.task_changes().is_empty() {
+            self.events.publish(DomainEvent::TasksChanged);
+        }
         Ok(plan)
     }
 
@@ -463,16 +542,19 @@ impl PlanService {
     }
 }
 
-/// `5 new blocks, 1 moved, 0 taken out: 2027-01-11T16:00-04:00 (60 min), ...`
-fn describe(changes: &[BlockChange]) -> String {
+/// `2 suggested tasks, 0 estimates, 5 new blocks, 1 moved, 0 taken out: 2027-01-11T16:00-04:00
+/// (60 min), ...`
+fn describe(suggestions: &[Suggestion], changes: &[BlockChange]) -> String {
     let count = |kind: fn(&BlockChange) -> bool| changes.iter().filter(|change| kind(change)).count();
     let times: Vec<_> = changes
         .iter()
         .filter_map(BlockChange::new_span)
         .map(|span| format!("{} ({} min)", to_local(span.start()), span.length().num_minutes()))
         .collect();
+    let tasks = suggestions.iter().filter(|suggestion| suggestion.new.is_some()).count();
     format!(
-        "{} new blocks, {} moved, {} taken out: {}",
+        "{tasks} suggested tasks, {} estimates, {} new blocks, {} moved, {} taken out: {}",
+        suggestions.len() - tasks,
         count(|change| matches!(change, BlockChange::Add { .. })),
         count(|change| matches!(change, BlockChange::Move { .. })),
         count(|change| matches!(change, BlockChange::Remove { .. })),

@@ -178,6 +178,18 @@ capabilities! {
         cli: ["plan make", "plan make --daily 240 --buffer 6"],
         app: "Work board → Plan my work",
     }
+    PrepareWork {
+        title: "Have Friday suggest the tasks for a goal or an exam, or how long an assignment takes",
+        messages: ["prepare"],
+        cli: ["plan prepare ab12"],
+        app: "Work board → a goal or a task without an estimate → Suggest; Schedule → an event → Prepare for this",
+    }
+    EditSuggestion {
+        title: "Change a task that Friday suggests, or leave it out",
+        messages: ["get_plan", "edit_suggestion"],
+        cli: ["plan task ab12 --title 'Review limits' --minutes 60", "plan task ab12 --leave-out"],
+        app: "Work board → Plan → a suggested task",
+    }
     EditPlan {
         title: "Change a proposed plan: another time or length for a block, or leave it out",
         messages: ["get_plan", "edit_plan"],
@@ -317,8 +329,10 @@ pub fn of(message: &ClientMessage) -> &'static [Capability] {
         ClientMessage::SaveTask(_) => &[CreateTask, EditTask],
         ClientMessage::ListSchedule { .. } => &[ViewSchedule],
         ClientMessage::SetEventBusy { .. } => &[SetEventBusy],
-        ClientMessage::GetPlan { .. } => &[ViewPlan, EditPlan],
+        ClientMessage::GetPlan { .. } => &[ViewPlan, EditPlan, EditSuggestion],
         ClientMessage::MakePlan(_) => &[MakePlan],
+        ClientMessage::Prepare { .. } => &[PrepareWork],
+        ClientMessage::EditSuggestion { .. } => &[EditSuggestion],
         ClientMessage::EditPlan { .. } => &[EditPlan],
         ClientMessage::ApprovePlan { .. } | ClientMessage::DeclinePlan { .. } => &[AnswerPlan],
         ClientMessage::UndoPlan => &[UndoPlan],
@@ -400,7 +414,7 @@ mod tests {
     fn example(kind: &str) -> ClientMessage {
         let mut wire = json!({
             "text": "x", "conversation": "x", "title": "x", "approval": "x", "approve": true, "name": "x", "event": "x",
-            "plan": "x", "version": 1, "block": "x", "status": "done", "type": kind,
+            "plan": "x", "version": 1, "block": "x", "task": "x", "item": "x", "status": "done", "type": kind,
         });
         if kind == "update_settings" || kind == "save_goal" || kind == "save_task" {
             wire = json!({"type": kind}); // every field may be missing, and some mean something else here

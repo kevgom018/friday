@@ -17,7 +17,6 @@ use friday_application::ports::{Tool, ToolContext, ToolOutput, ToolRegistry, Too
 use friday_application::schedule::ScheduleService;
 use friday_application::work::WorkService;
 use friday_domain::conversations::PrivateSources;
-use friday_domain::work::Origin;
 use friday_protocol::{CalendarEvent, CalendarEventChanges, ImportedDetails, Task};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -66,16 +65,13 @@ fn id_property(kind: &str) -> Value {
 /// How much of an imported item's description to put in a list. Its link has the rest.
 const DESCRIPTION_IN_LIST: usize = 300;
 
-/// An answer with records in it. When some were imported, it holds private content of the
-/// accounts they came from, so the audit log keeps `summary` instead of what they say.
-fn records<'a>(text: String, origins: impl Iterator<Item = &'a Origin>, summary: String) -> ToolOutput {
-    let mut private = PrivateSources::default();
-    for origin in origins.filter(|origin| origin.is_imported()) {
-        private.add(&PrivateSources::from(origin.source.as_str()));
-    }
+/// An answer with records in it. `private` says whose private content each one holds.
+fn records(text: String, private: impl Iterator<Item = PrivateSources>, summary: String) -> ToolOutput {
+    let mut all = PrivateSources::default();
+    private.for_each(|private| all.add(&private));
     ToolOutput {
-        summary: (!private.is_empty()).then_some(summary),
-        private,
+        summary: (!all.is_empty()).then_some(summary),
+        private: all,
         ..text.into()
     }
 }
@@ -85,7 +81,7 @@ fn conflict(err: anyhow::Error) -> Result<ToolOutput> {
     let conflict = err.downcast::<Conflict>()?;
     let output = records(
         format!("Not saved: {conflict}. Ask the user which time they want, or whether to save it anyway."),
-        conflict.origins.iter(),
+        [conflict.private.clone()].into_iter(),
         "something else is at that time".into(),
     );
     Ok(ToolOutput {
@@ -148,8 +144,9 @@ impl Tool for ListWork {
             "tasks": board.tasks.iter().map(convert::task).map(shorter).collect::<Vec<_>>(),
         });
         let summary = format!("{} goals and {} tasks", board.goals.len(), board.tasks.len());
-        let origins = board.tasks.iter().map(|task| &task.origin);
-        Ok(records(text.to_string(), origins, summary))
+        let goals = board.goals.iter().map(|goal| goal.private.clone());
+        let private = board.tasks.iter().map(|task| task.private()).chain(goals);
+        Ok(records(text.to_string(), private, summary))
     }
 }
 
@@ -177,14 +174,11 @@ impl Tool for SaveTask {
         )
     }
 
-    async fn call(&self, input: Value, _context: &ToolContext) -> Result<ToolOutput> {
-        let task = convert::save_task(&self.0, parse(input)?).await?;
-        let origin = Origin {
-            source: task.source.clone(),
-            external_id: task.external_id.clone(),
-        };
+    async fn call(&self, input: Value, context: &ToolContext) -> Result<ToolOutput> {
+        let task = convert::save_task(&self.0, parse(input)?, &context.private).await?;
+        let private = self.0.private_in_task(&task.id).await?;
         let text = serde_json::to_string(&shorter(task))?;
-        Ok(records(text, [&origin].into_iter(), "saved an imported task".into()))
+        Ok(records(text, [private].into_iter(), "saved a task".into()))
     }
 }
 
@@ -209,8 +203,11 @@ impl Tool for SaveGoal {
         )
     }
 
-    async fn call(&self, input: Value, _context: &ToolContext) -> Result<ToolOutput> {
-        Ok(serde_json::to_string(&convert::save_goal(&self.0, parse(input)?).await?)?.into())
+    async fn call(&self, input: Value, context: &ToolContext) -> Result<ToolOutput> {
+        let goal = convert::save_goal(&self.0, parse(input)?, &context.private).await?;
+        let private = self.0.private_in_goal(&goal.id).await?;
+        let text = serde_json::to_string(&goal)?;
+        Ok(records(text, [private].into_iter(), "saved a goal".into()))
     }
 }
 
@@ -255,11 +252,9 @@ impl Tool for ListSchedule {
             "routines": schedule.routines.iter().map(convert::routine).collect::<Vec<_>>(),
         });
         let summary = format!("{} events and {} routines", events.len(), schedule.routines.len());
-        Ok(records(
-            text.to_string(),
-            events.iter().map(|event| &event.origin),
-            summary,
-        ))
+        let routines = schedule.routines.iter().map(|routine| routine.private.clone());
+        let private = events.iter().map(|event| event.private()).chain(routines);
+        Ok(records(text.to_string(), private, summary))
     }
 }
 
@@ -303,19 +298,16 @@ impl Tool for SaveEvent {
         )
     }
 
-    async fn call(&self, input: Value, _context: &ToolContext) -> Result<ToolOutput> {
+    async fn call(&self, input: Value, context: &ToolContext) -> Result<ToolOutput> {
         let SaveEventInput { overlap_ok, changes } = parse(input)?;
         let plans = (!overlap_ok).then_some(self.plans.as_ref());
-        let event = match convert::save_event(&self.schedule, plans, changes).await {
+        let event = match convert::save_event(&self.schedule, plans, changes, &context.private).await {
             Ok(event) => event,
             Err(err) => return conflict(err),
         };
-        let origin = Origin {
-            source: event.source.clone(),
-            external_id: event.external_id.clone(),
-        };
+        let private = self.schedule.private_in_event(&event.id).await?;
         let text = serde_json::to_string(&shorter_event(event))?;
-        Ok(records(text, [&origin].into_iter(), "saved an imported event".into()))
+        Ok(records(text, [private].into_iter(), "saved an event".into()))
     }
 }
 
@@ -346,7 +338,12 @@ impl Tool for SaveRoutine {
         )
     }
 
-    async fn call(&self, input: Value, _context: &ToolContext) -> Result<ToolOutput> {
-        Ok(serde_json::to_string(&convert::save_routine(&self.0, parse(input)?).await?)?.into())
+    async fn call(&self, input: Value, context: &ToolContext) -> Result<ToolOutput> {
+        let routine = convert::save_routine(&self.0, parse(input)?, &context.private).await?;
+        Ok(records(
+            serde_json::to_string(&routine)?,
+            [context.private.clone()].into_iter(),
+            "saved a routine".into(),
+        ))
     }
 }

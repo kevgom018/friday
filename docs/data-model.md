@@ -67,6 +67,7 @@ erDiagram
         int gone
         text shown_as
         text availability
+        text private_sources
     }
     integrations {
         text name PK
@@ -99,6 +100,7 @@ erDiagram
         int daily_minutes
         int buffer_hours
         text content "JSON"
+        text suggestions "JSON"
         text needs "JSON"
         text decided_at
     }
@@ -156,6 +158,13 @@ time. Imported tasks also have `description`, `link`, `submitted` (the source sa
 in) and `gone` (the source no longer has it). Those, `title` and `due` belong to the source; the
 rest is the user's ([ADR 0024](decisions/0024-who-owns-imported-items.md)).
 
+`event_id` is the event that a task prepares for, such as an exam. The task is due when that begins,
+also after it moved, and isn't planned once it's cancelled. A due date that the user sets clears it.
+
+`private_sources`, also in events and routines, lists whose private content a record may hold besides
+its own source's: what the conversation had read that saved it, or what it was suggested for
+([ADR 0032](decisions/0032-records-stay-private.md)). It only grows.
+
 ### events and routines (the schedule)
 
 Events are things at a fixed time. `starts_at` and `ends_at` are UTC instants
@@ -198,7 +207,9 @@ the task's estimate, minus blocks that are done or dropped, minus those still to
 A proposal is what Friday suggested to change and what the user said: `open`, `approved`,
 `declined`, `replaced` (a newer one came) or `undone`. At most one is open (a unique index says so).
 `revision` goes up with every edit. `content` holds the changes (`block`, `task`, and `from` and `to`
-as pairs of instants), what doesn't fit, ways out, and what's planned later. `daily_minutes` and
+as pairs of instants), what doesn't fit, ways out, and what's planned later. `suggestions` holds
+the tasks that Friday suggests (`kind` and `target` say for which goal, event or task). They become rows
+in `tasks`, with the same ids, in the transaction that approves the plan. `daily_minutes` and
 `buffer_hours` were allowed for that plan only. `needs` lists what it answers, or once it's decided,
 what it left open; Friday doesn't propose the same by herself again
 ([ADR 0031](decisions/0031-plans-are-proposals.md)).
@@ -255,6 +266,7 @@ in-process CLI can use the database at the same time.
 | 6 | `0006_imported_events.sql` | `events.description`, `link` and `gone`. |
 | 7 | `0007_event_availability.sql` | `events.shown_as` and `availability`. Events already here count as busy until the next import. |
 | 8 | `0008_plan.sql` | `blocks` and `proposals`. |
+| 9 | `0009_suggested_tasks.sql` | `tasks.event_id`, `proposals.suggestions`, and `private_sources` for goals, tasks, events and routines. |
 
 ## Planned
 

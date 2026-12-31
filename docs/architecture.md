@@ -204,6 +204,11 @@ All of that is arithmetic on values: no model, no clock, no database, and the ti
 parameter. So it's tested with other zones, days when the clocks change, and random schedules
 (`proptest`). The model only has `view_plan` and `make_plan`.
 
+**Suggested tasks.** For a goal, an exam or an assignment, `planning/suggest.rs` asks the model once, without
+tools, for steps with a title and minutes. The domain checks the answer (`Suggestion`): it drops what's empty
+or there already, limits each step and the total, and sets the date itself. Suggestions are part of the
+proposal, so they become tasks when the user approves it, and not before.
+
 ## Providers
 
 All providers implement one trait (`crates/friday-application/src/ports.rs`):

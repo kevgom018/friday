@@ -42,7 +42,7 @@ daemon's answers are in `crates/friday-core/src/connection.rs` and `requests.rs`
 | `save_task` | `task` |
 | `list_schedule` | `schedule` |
 | `set_event_busy` | `calendar_event` |
-| `get_plan`, `make_plan`, `approve_plan`, `decline_plan`, `undo_plan`, `set_block` | `plan` |
+| `get_plan`, `make_plan`, `prepare`, `edit_suggestion`, `approve_plan`, `decline_plan`, `undo_plan`, `set_block` | `plan` |
 | `edit_plan`, `move_block` | `plan`, or `conflict` |
 | `list_audit` | `audit` |
 | `get_settings` | `settings` |
@@ -274,6 +274,7 @@ Without `busy`, Friday decides again.
   "blocks": [{"id": "...", "task_id": "...", "title": "Read chapter 7", "start": "2027-01-11T16:00-04:00", "end": "...",
               "status": "planned", "chosen": false}],
   "proposal": {"id": "ab12...", "version": 1,
+    "suggestions": [{"task_id": "...", "title": "Review limits", "minutes": 90, "is_new": true, "serves": "Calculus exam"}],
     "changes": [{"block": "...", "task_id": "...", "title": "Read chapter 7",
                  "from": {"start": "...", "end": "..."}, "to": {"start": "...", "end": "..."}}],
     "short": [{"task_id": "...", "title": "Practice", "minutes": 60}],
@@ -301,6 +302,17 @@ Both fields of `make_plan` are optional and count for that plan only.
 new `version`. `approve_plan` names the version that the user saw: with an old one, or when a time
 isn't free any more, the reply is an `error` and nothing is planned. In the second case there's a new
 proposal to look at.
+
+```json
+{"type": "prepare", "item": "ab12"}
+{"type": "edit_suggestion", "plan": "ab12", "version": 1, "task": "cd34", "title": "Review limits", "minutes": 60}
+```
+
+`prepare` asks the model for the tasks that lead to a goal or an event, or how long a task takes that has
+no estimate, and proposes a plan with them. `item` is the id of any of those. `suggestions` are tasks
+(`is_new`), or estimates for tasks that are there; approving the plan puts them on the board.
+`edit_suggestion` changes one, or without `title` and `minutes`, leaves it out. The rest of the plan is
+worked out again, and times that the user picked in it stay.
 
 ```json
 {"type": "set_block", "block": "cd34", "status": "done"}

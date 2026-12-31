@@ -7,9 +7,10 @@ use chrono::{DateTime, Days, NaiveTime, TimeDelta, TimeZone, Utc};
 
 use super::clock::{Pick, day_of, instant};
 use super::free_time::{Commitments, FreeDay, free_days};
-use super::plan::{Block, BlockChange, BlockId, BlockStatus, Later, Limits, Proposal, when};
+use super::plan::{Block, BlockChange, BlockId, BlockStatus, Later, Limits, Proposal, after, when};
 use super::preferences::Preferences;
 use super::scheduler::{Placed, Placement, Shortage, Work, on_grid, place};
+use super::suggest::Suggestion;
 use crate::schedule::{Availability, CalendarEvent, EventId, Routine, RoutineId, TimeSpan};
 use crate::work::{DueDate, Priority, Task, TaskId, TaskStatus};
 
@@ -65,12 +66,15 @@ pub struct Situation<'a> {
     pub preferences: &'a Preferences,
     pub events: &'a [CalendarEvent],
     pub routines: &'a [Routine],
+    /// What the suggestions would add included.
     pub todo: &'a [Todo],
+    pub suggestions: &'a [Suggestion],
     pub blocks: &'a [Block],
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Draft {
+    pub suggestions: Vec<Suggestion>,
     pub changes: Vec<BlockChange>,
     pub short: Vec<Shortage>,
     pub later: Vec<Later>,
@@ -184,6 +188,17 @@ impl Situation<'_> {
         closest(days.iter().flat_map(|day| &day.free), wanted, most)
     }
 
+    /// Minutes that can still be planned before a deadline, or in the weeks to come without one.
+    pub fn room<Z: TimeZone>(&self, zone: &Z, due: Option<DueDate>) -> u32 {
+        let ahead = self.blocks.iter().filter(|block| block.is_ahead(self.now));
+        let blocks: Vec<_> = ahead.map(|block| block.span).collect();
+        let day = |at| day_of(zone, at);
+        let last = due.map_or_else(|| day(self.now + TimeDelta::days(UNDATED_DAYS)), DueDate::day);
+        let days = self.free(zone, &blocks, Self::window(self.now));
+        let before = days.iter().filter(|free| free.date < last);
+        before.map(|free| free.room(self.preferences)).sum()
+    }
+
     /// Whether every change can still be made as it says: the user approves what they saw, or
     /// nothing.
     pub fn holds<Z: TimeZone>(&self, zone: &Z, proposal: &Proposal) -> bool {
@@ -212,7 +227,10 @@ impl Situation<'_> {
 
     /// The plan that Friday would make now.
     pub fn draft<Z: TimeZone>(&self, zone: &Z) -> Draft {
-        let mut draft = Draft::default();
+        let mut draft = Draft {
+            suggestions: self.suggestions.to_vec(),
+            ..Default::default()
+        };
         let ahead: Vec<Block> = self
             .blocks
             .iter()
@@ -316,6 +334,30 @@ impl Situation<'_> {
         placed.extend(place(&self.free(zone, &there, soon), &undated, self.preferences).blocks);
         let gone: Vec<_> = ahead.iter().filter(|block| !kept.contains(block)).copied().collect();
         draft.changes = changes(gone, placed);
+        draft
+    }
+
+    /// Works a proposal out again after the user changed a suggestion in it. The times that they
+    /// picked in it stay.
+    pub fn redraft<Z: TimeZone>(&self, zone: &Z, proposed: &[BlockChange]) -> Draft {
+        let picked = proposed.iter().filter(|change| {
+            let known = self.todo.iter().any(|todo| todo.task == change.task());
+            let pinned = matches!(
+                change,
+                BlockChange::Add { pinned: true, .. } | BlockChange::Move { pinned: true, .. }
+            );
+            known && pinned
+        });
+        let picked: Vec<_> = picked.copied().collect();
+        let blocks = after(self.blocks, &picked);
+        let with_picked = Situation {
+            blocks: &blocks,
+            ..*self
+        };
+        let mut draft = with_picked.draft(zone);
+        draft.changes = between(self.blocks, &after(&blocks, &draft.changes));
+        // As a plan that's made from nothing would say it, or a declined one would come back.
+        draft.needs.extend(self.draft(zone).needs);
         draft
     }
 
@@ -479,6 +521,37 @@ fn changes(mut gone: Vec<Block>, mut placed: Vec<Placed>) -> Vec<BlockChange> {
     changes
 }
 
+/// The changes that lead from these blocks to those.
+fn between(old: &[Block], new: &[Block]) -> Vec<BlockChange> {
+    let mut changes: Vec<_> = new
+        .iter()
+        .filter_map(|new| match old.iter().find(|old| old.id == new.id) {
+            None => (new.status == BlockStatus::Planned).then_some(BlockChange::Add {
+                block: new.id,
+                task: new.task,
+                span: new.span,
+                pinned: new.pinned,
+            }),
+            Some(old) if old.status != BlockStatus::Removed && new.status == BlockStatus::Removed => {
+                Some(BlockChange::Remove {
+                    block: old.id,
+                    task: old.task,
+                    span: old.span,
+                })
+            }
+            Some(old) => (old.span != new.span).then_some(BlockChange::Move {
+                block: old.id,
+                task: old.task,
+                from: old.span,
+                to: new.span,
+                pinned: new.pinned,
+            }),
+        })
+        .collect();
+    changes.sort_by_key(when);
+    changes
+}
+
 /// Stretches as long as `wanted`, in `free`, the closest first.
 pub(super) fn closest<'a>(free: impl Iterator<Item = &'a TimeSpan>, wanted: TimeSpan, most: usize) -> Vec<TimeSpan> {
     let length = wanted.length();
@@ -574,6 +647,7 @@ mod tests {
                 events: &self.events,
                 routines: &self.routines,
                 todo: &self.todo,
+                suggestions: &[],
                 blocks: self.plan.blocks(),
             }
         }
@@ -607,6 +681,7 @@ mod tests {
                     events,
                     routines,
                     todo,
+                    suggestions: &[],
                     blocks: plan.blocks(),
                 };
                 situation.is_free(&Puerto_Rico, block, span)

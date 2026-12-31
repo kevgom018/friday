@@ -55,7 +55,7 @@ impl ImportService {
             })
             .await?;
         if tasks > 0 {
-            self.events.publish(DomainEvent::TasksImported);
+            self.events.publish(DomainEvent::TasksChanged);
         }
         let days = days(window)?;
         let events = self

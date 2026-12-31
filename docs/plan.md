@@ -201,7 +201,7 @@ Progress, by slice:
 | --- | --- | --- |
 | a | Preferences; whether an event takes up time; free time | Done |
 | b | The scheduler; proposals to approve, edit, decline and undo, in Friday's own schedule ([ADR 0031](decisions/0031-plans-are-proposals.md)) | Done |
-| c | Goals and exams into tasks with estimates; how early to start | Planned |
+| c | Goals and exams into tasks with estimates; records remember private content ([ADR 0032](decisions/0032-records-stay-private.md)) | Done |
 | d | Copying an approved plan to a calendar, switched off | Planned |
 | e | Re-planning: missed blocks, what's new, the nightly run | Planned |
 | f | Study material and milestones | Planned |

@@ -11,6 +11,7 @@ use anyhow::{Context, Result, bail};
 use async_trait::async_trait;
 use chrono::{DateTime, Duration, NaiveTime, Utc, Weekday};
 
+use crate::conversations::PrivateSources;
 use crate::shared::{Change, Timestamp, Title, aggregate, named_enum, typed_id};
 use crate::work::{Edit, Origin, Reconcile};
 
@@ -93,6 +94,8 @@ pub struct CalendarEventState {
     pub availability: Option<Availability>,
     pub origin: Origin,
     pub details: EventDetails,
+    /// Whose private content it may hold: what a private conversation or a private item left in it.
+    pub private: PrivateSources,
 }
 
 /// What the calendar an event was imported from says about it, besides its title, time and place.
@@ -189,9 +192,18 @@ pub struct CalendarEventChanges {
     pub status: Option<EventStatus>,
     /// `Clear` goes back to deciding by itself.
     pub availability: Change<Availability>,
+    /// Added to what it has.
+    pub private: PrivateSources,
 }
 
 impl CalendarEvent {
+    /// Whose private content is in it.
+    pub fn private(&self) -> PrivateSources {
+        let mut private = self.origin.private();
+        private.add(&self.state.private);
+        private
+    }
+
     /// Whether the planner has to keep this time free. Unless the user said, a timed event does,
     /// except when its calendar marks it as free. An all-day event doesn't: most are birthdays,
     /// holidays and deadlines.
@@ -223,6 +235,7 @@ impl CalendarEvent {
             availability: None,
             origin: Origin::user(),
             details: EventDetails::default(),
+            private: changes.private,
         };
         changes.location.apply(&mut state.location);
         changes.notes.apply(&mut state.notes);
@@ -246,6 +259,7 @@ impl CalendarEvent {
                     external_id: Some(item.external_id.clone()),
                 },
                 details: EventDetails::default(),
+                private: PrivateSources::default(),
             },
         };
         event.follow(item);
@@ -298,6 +312,7 @@ impl CalendarEvent {
         changes.notes.apply(&mut state.notes);
         state.status = changes.status.unwrap_or(state.status);
         changes.availability.apply(&mut state.availability);
+        state.private.add(&changes.private);
         self.state = state;
         Ok(())
     }
@@ -386,6 +401,8 @@ pub struct RoutineState {
     pub end: ClockTime,
     pub active: bool,
     pub notes: Option<String>,
+    /// Whose private content it may hold: what a private conversation or a private item left in it.
+    pub private: PrivateSources,
 }
 
 aggregate!(Routine, RoutineState);
@@ -399,6 +416,8 @@ pub struct RoutineChanges {
     pub end: Option<ClockTime>,
     pub active: Option<bool>,
     pub notes: Change<String>,
+    /// Added to what it has.
+    pub private: PrivateSources,
 }
 
 impl Routine {
@@ -416,6 +435,7 @@ impl Routine {
             end,
             active: changes.active.unwrap_or(true),
             notes: None,
+            private: changes.private,
         };
         changes.notes.apply(&mut state.notes);
         Ok(Self { state })
@@ -434,6 +454,7 @@ impl Routine {
         state.end = changes.end.unwrap_or(state.end);
         state.active = changes.active.unwrap_or(state.active);
         changes.notes.apply(&mut state.notes);
+        state.private.add(&changes.private);
     }
 }
 

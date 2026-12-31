@@ -4,7 +4,15 @@
 import { useState } from "react";
 import { Button, Dialog, DialogTrigger, Popover } from "react-aria-components";
 import { isoDate, localDate, minutes, startOfDay, time } from "../format";
-import type { DaemonMessage, Plan, PlanChange, PlanLimits, Proposal, TimeRange } from "../protocol";
+import type {
+  DaemonMessage,
+  Plan,
+  PlanChange,
+  PlanLimits,
+  Proposal,
+  Suggestion,
+  TimeRange,
+} from "../protocol";
 import { useChange, useFriday, useRead } from "../state/friday";
 import type { Request } from "../transport";
 import { Icon } from "../ui/icons";
@@ -131,6 +139,18 @@ function Proposed({ plan, proposal }: { plan: Plan; proposal: Proposal }) {
         <h2>Proposed plan</h2>
         <p className="hint">Nothing is planned until you approve it.</p>
       </header>
+      {proposal.suggestions.length > 0 && (
+        <section aria-label="Suggested tasks">
+          <h3 className="hint">Added to the board if you approve</h3>
+          <ul className="suggestions">
+            {proposal.suggestions.map((suggestion) => (
+              <li key={suggestion.task_id}>
+                <Suggested suggestion={suggestion} answer={answer} />
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       <div className="plan-days">
         {[...days].map(([date, changes]) => (
           <section key={date} aria-label={day(new Date(date))}>
@@ -177,7 +197,81 @@ function Proposed({ plan, proposal }: { plan: Plan; proposal: Proposal }) {
   );
 }
 
-function Change({ change, answer }: { change: PlanChange; answer: { plan: string; version: number } }) {
+/** The version of the plan that's on screen. */
+type Seen = { plan: string; version: number };
+
+/** A task that isn't on the board yet, or how long one takes that is. */
+function Suggested({ suggestion, answer }: { suggestion: Suggestion; answer: Seen }) {
+  const { title, serves, is_new } = suggestion;
+  return (
+    <DialogTrigger>
+      <Button className="event block">
+        <b>{title}</b>
+        <span className="mono">
+          {minutes(suggestion.minutes)}
+          {serves ? ` · for ${serves}` : is_new ? "" : " · estimate"}
+        </span>
+      </Button>
+      <Popover className="popover">
+        <Dialog className="event-details" aria-label={title}>
+          <h3>{title}</h3>
+          <SuggestionForm key={answer.version} suggestion={suggestion} answer={answer} />
+        </Dialog>
+      </Popover>
+    </DialogTrigger>
+  );
+}
+
+function SuggestionForm({ suggestion, answer }: { suggestion: Suggestion; answer: Seen }) {
+  const { busy, error, send } = useChange();
+  const [title, setTitle] = useState(suggestion.title);
+  const [long, setLong] = useState(String(suggestion.minutes));
+  const edit = { type: "edit_suggestion", ...answer, task: suggestion.task_id } as const;
+  return (
+    <form
+      className="time-form"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void send({
+          ...edit,
+          title: title === suggestion.title ? undefined : title,
+          minutes: Math.round(Number(long)),
+        });
+      }}
+    >
+      {suggestion.is_new && <Field label="Title" value={title} onChange={setTitle} />}
+      <Field label="Minutes" type="number" value={long} onChange={setLong} />
+      <Action type="submit" isDisabled={busy || !title.trim() || !Number(long)}>
+        Change
+      </Action>
+      <Action isDisabled={busy} onPress={() => send(edit)}>
+        Leave out
+      </Action>
+      <p className="hint">Friday then works out the times again. Those you picked stay.</p>
+      <Problem>{error}</Problem>
+    </form>
+  );
+}
+
+/** Asks Friday for the tasks that something needs, which come as a proposed plan. */
+export function Prepare({ item, label, onDone }: { item: string; label: string; onDone: () => void }) {
+  const { busy, error, send } = useChange();
+  return (
+    <>
+      <Action
+        isDisabled={busy}
+        onPress={async () => {
+          if (await send({ type: "prepare", item })) onDone();
+        }}
+      >
+        {busy ? "Friday is thinking…" : label}
+      </Action>
+      <Problem>{error}</Problem>
+    </>
+  );
+}
+
+function Change({ change, answer }: { change: PlanChange; answer: Seen }) {
   const { busy, error, send } = useChange();
   const range = change.to ?? change.from;
   if (!range) return null;

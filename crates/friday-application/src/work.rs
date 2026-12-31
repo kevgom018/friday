@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
 use friday_domain::Change;
+use friday_domain::conversations::PrivateSources;
 use friday_domain::events::DomainEvent;
 use friday_domain::work::{Goal, GoalChanges, GoalId, GoalRepository, Task, TaskChanges, TaskId, TaskRepository};
 
@@ -101,6 +102,17 @@ impl WorkService {
             .with_context(|| format!("no task `{id}`"))?;
         self.events.publish(DomainEvent::TaskSaved(task.clone()));
         Ok(task)
+    }
+
+    /// Whose private content a goal may hold.
+    pub async fn private_in_goal(&self, id: &str) -> Result<PrivateSources> {
+        let goal = self.goals.find(self.resolve_goal(id).await?).await?;
+        Ok(goal.map(|goal| goal.private.clone()).unwrap_or_default())
+    }
+
+    pub async fn private_in_task(&self, id: &str) -> Result<PrivateSources> {
+        let task = self.tasks.find(self.resolve_task(id).await?).await?;
+        Ok(task.map(|task| task.private()).unwrap_or_default())
     }
 
     /// A task can only serve a goal that exists. That spans two aggregates, so the use case

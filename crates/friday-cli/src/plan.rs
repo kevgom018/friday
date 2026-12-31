@@ -1,9 +1,9 @@
 //! The plan: when Friday means the user to work on what, and their answers to it.
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use chrono::DateTime;
 use friday_protocol::{
-    Block, BlockStatus, ClientMessage, DaemonMessage, Plan, PlanChange, PlanLimits, Proposal, TimeRange,
+    Block, BlockStatus, ClientMessage, DaemonMessage, Plan, PlanChange, PlanLimits, Proposal, Suggestion, TimeRange,
 };
 
 use crate::args::{PlanCommand, PlanVersion};
@@ -19,19 +19,29 @@ pub async fn plan(place: &Place, command: Option<PlanCommand>) -> Result<()> {
             daily_minutes: daily,
             buffer_hours: buffer,
         }),
+        Some(PlanCommand::Prepare { item }) => ClientMessage::Prepare { item },
+        Some(PlanCommand::Task {
+            task,
+            title,
+            minutes,
+            leave_out: _,
+        }) => {
+            let open = proposed(&mut link).await?;
+            ClientMessage::EditSuggestion {
+                plan: open.id,
+                version: open.version,
+                task,
+                title,
+                minutes,
+            }
+        }
         Some(PlanCommand::Edit {
             block,
             start,
             minutes,
             leave_out: _,
         }) => {
-            let now = ClientMessage::GetPlan { from: None, days: None };
-            let DaemonMessage::Plan { plan } = link.request(now).await? else {
-                bail!("fridayd didn't answer with the plan");
-            };
-            let Some(open) = plan.proposal else {
-                bail!("there's no proposed plan; make one with `friday plan make`");
-            };
+            let open = proposed(&mut link).await?;
             ClientMessage::EditPlan {
                 plan: open.id,
                 version: open.version,
@@ -58,6 +68,15 @@ pub async fn plan(place: &Place, command: Option<PlanCommand>) -> Result<()> {
         DaemonMessage::Conflict { with, free } => bail!("{}", conflict(&with, &free)),
         other => unexpected(other),
     }
+}
+
+async fn proposed(link: &mut Link) -> Result<Proposal> {
+    let now = ClientMessage::GetPlan { from: None, days: None };
+    let DaemonMessage::Plan { plan } = link.request(now).await? else {
+        bail!("fridayd didn't answer with the plan");
+    };
+    plan.proposal
+        .context("there's no proposed plan; make one with `friday plan make`")
 }
 
 fn conflict(with: &[String], free: &[TimeRange]) -> String {
@@ -159,8 +178,29 @@ fn change_line(change: &PlanChange) -> String {
     }
 }
 
+fn suggestion_line(suggestion: &Suggestion) -> String {
+    let what = match (&suggestion.serves, suggestion.is_new) {
+        (Some(serves), _) => format!("new task for {serves}"),
+        (None, true) => "new task".into(),
+        (None, false) => "estimate".into(),
+    };
+    format!(
+        "{}  {}  {}  {}",
+        short(&suggestion.task_id),
+        duration(suggestion.minutes),
+        suggestion.title,
+        dim(&what)
+    )
+}
+
 fn proposal_lines(proposal: &Proposal, lines: &mut Vec<String>) {
     lines.push(dim("Proposed (nothing happens until you approve it)"));
+    lines.extend(proposal.suggestions.iter().map(suggestion_line));
+    if !proposal.suggestions.is_empty() {
+        lines.push(dim(
+            "  change one with: friday plan task <id> --minutes N, --title T or --leave-out",
+        ));
+    }
     lines.extend(proposal.changes.iter().map(change_line));
     for short in &proposal.short {
         lines.push(format!(
@@ -219,6 +259,13 @@ mod tests {
         let proposal = Proposal {
             id: "ab12cd34-0000".into(),
             version: 2,
+            suggestions: vec![Suggestion {
+                task_id: "cd34ef56-0000".into(),
+                title: "Review".into(),
+                minutes: 150,
+                is_new: true,
+                serves: Some("Calculus exam".into()),
+            }],
             changes: vec![PlanChange {
                 block: "ef56ab78-0000".into(),
                 task_id: "t".into(),
@@ -246,6 +293,8 @@ mod tests {
         };
         let text = text(&plan);
         for expected in [
+            "cd34ef56  2 h 30 min  Review",
+            "new task for Calculus exam",
             "Mon 2027-01-11  16:00–17:30  Review",
             "no time for 1 h of Review",
             "friday plan make --daily 210",

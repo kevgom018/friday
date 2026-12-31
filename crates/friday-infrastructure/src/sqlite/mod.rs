@@ -18,6 +18,7 @@ use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
 
 use anyhow::{Context, Result, bail};
+use friday_domain::conversations::PrivateSources;
 use friday_domain::{Timestamp, Title};
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 
@@ -31,6 +32,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0006_imported_events.sql"),
     include_str!("migrations/0007_event_availability.sql"),
     include_str!("migrations/0008_plan.sql"),
+    include_str!("migrations/0009_suggested_tasks.sql"),
 ];
 
 pub struct Database {
@@ -128,6 +130,10 @@ fn read_optional<T>(text: Option<String>, parse: impl FnOnce(&str) -> Result<T>)
 
 fn timestamp(text: String) -> rusqlite::Result<Timestamp> {
     read(text, Timestamp::parse)
+}
+
+fn private(text: String) -> PrivateSources {
+    PrivateSources::parse(&text)
 }
 
 fn title(text: String) -> rusqlite::Result<Title> {

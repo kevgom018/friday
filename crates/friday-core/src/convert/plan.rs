@@ -7,7 +7,8 @@ use friday_domain::planning as domain;
 use friday_domain::schedule::TimeSpan;
 use friday_domain::work::TaskId;
 use friday_protocol::{
-    Block, BlockStatus, DaemonMessage, Plan, PlanChange, PlanLimits, PlannedLater, Proposal, Shortage, TimeRange,
+    Block, BlockStatus, DaemonMessage, Plan, PlanChange, PlanLimits, PlannedLater, Proposal, Shortage, Suggestion,
+    TimeRange,
 };
 
 pub fn plan(view: &PlanView) -> Plan {
@@ -32,6 +33,17 @@ pub fn plan(view: &PlanView) -> Plan {
         proposal: view.proposal.as_ref().map(|proposal| Proposal {
             id: proposal.id.to_string(),
             version: proposal.revision,
+            suggestions: proposal
+                .suggestions
+                .iter()
+                .map(|suggestion| Suggestion {
+                    task_id: suggestion.task.to_string(),
+                    title: title(suggestion.task),
+                    minutes: suggestion.minutes,
+                    is_new: suggestion.new.is_some(),
+                    serves: view.serves.get(&suggestion.task).cloned(),
+                })
+                .collect(),
             changes: proposal
                 .changes
                 .iter()

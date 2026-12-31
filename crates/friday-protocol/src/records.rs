@@ -332,6 +332,9 @@ pub struct Proposal {
     pub id: String,
     /// Goes up with every edit. Approving names the version that the user saw.
     pub version: u32,
+    /// Tasks and estimates that aren't on the board until the user approves the plan.
+    #[serde(default)]
+    pub suggestions: Vec<Suggestion>,
     pub changes: Vec<PlanChange>,
     /// What there's no time for before its deadline.
     pub short: Vec<Shortage>,
@@ -344,6 +347,20 @@ pub struct Proposal {
     /// What was allowed for this plan only.
     pub limits: PlanLimits,
     pub created_at: String,
+}
+
+/// A new task, or how long one takes that's on the board already.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Suggestion {
+    pub task_id: String,
+    pub title: String,
+    pub minutes: u32,
+    pub is_new: bool,
+    /// The goal or event that a new one is for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub serves: Option<String>,
 }
 
 /// A block that's added (no `from`), moved, or taken out (no `to`).

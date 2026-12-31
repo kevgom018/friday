@@ -10,8 +10,9 @@ use chrono::{DateTime, Utc};
 
 use super::draft::Draft;
 use super::scheduler::Shortage;
+use super::suggest::Suggestion;
 use crate::schedule::TimeSpan;
-use crate::shared::{Timestamp, named_enum, typed_id};
+use crate::shared::{Timestamp, Title, named_enum, typed_id};
 use crate::work::{Edit, TaskId};
 
 typed_id!(BlockId);
@@ -143,6 +144,8 @@ pub struct Proposal {
     pub revision: u32,
     pub status: ProposalStatus,
     pub limits: Limits,
+    /// Tasks and estimates that aren't on the board until the user approves this.
+    pub suggestions: Vec<Suggestion>,
     /// In order of time.
     pub changes: Vec<BlockChange>,
     /// What there's no time for before its deadline...
@@ -175,17 +178,32 @@ pub enum ProposalEdit {
     LeaveOut,
 }
 
+/// What an answer means for the tasks on the board. Saved together with the plan.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TaskChange {
+    /// Add the task, or give it the estimate.
+    Accept(Suggestion),
+    /// Take that back, unless the user has changed it since.
+    TakeBack(Suggestion),
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Plan {
     blocks: Vec<Block>,
     /// Oldest first. At most one is open.
     proposals: Vec<Proposal>,
+    /// Since loading, for the repository to save.
+    tasks: Vec<TaskChange>,
 }
 
 impl Plan {
     /// Rebuilds a saved plan. Only repositories should call this.
     pub fn restore(blocks: Vec<Block>, proposals: Vec<Proposal>) -> Self {
-        Self { blocks, proposals }
+        Self {
+            blocks,
+            proposals,
+            tasks: Vec::new(),
+        }
     }
 
     pub fn blocks(&self) -> &[Block] {
@@ -194,6 +212,10 @@ impl Plan {
 
     pub fn proposals(&self) -> &[Proposal] {
         &self.proposals
+    }
+
+    pub fn task_changes(&self) -> &[TaskChange] {
+        &self.tasks
     }
 
     /// What's waiting for the user's answer.
@@ -231,6 +253,7 @@ impl Plan {
             revision: 1,
             status: ProposalStatus::Open,
             limits,
+            suggestions: draft.suggestions,
             changes: draft.changes,
             short: draft.short,
             ways_out,
@@ -299,14 +322,54 @@ impl Plan {
         Ok(())
     }
 
+    /// Changes a suggested task, or (`change` missing) leaves it out. The rest is worked out again
+    /// with [`Plan::redraft`].
+    pub fn edit_suggestion(
+        &mut self,
+        id: ProposalId,
+        revision: u32,
+        task: TaskId,
+        change: Option<(Option<Title>, Option<u32>)>,
+    ) -> Result<()> {
+        let proposal = self.seen_mut(id, revision)?;
+        let index = proposal
+            .suggestions
+            .iter()
+            .position(|suggestion| suggestion.task == task)
+            .with_context(|| format!("the plan suggests no task `{task}`"))?;
+        match change {
+            Some((title, minutes)) => proposal.suggestions[index].edit(title, minutes)?,
+            None => {
+                proposal.suggestions.remove(index);
+                proposal.changes.retain(|change| change.task() != task);
+            }
+        }
+        proposal.revision += 1;
+        Ok(())
+    }
+
+    /// The same proposal with other changes in it.
+    pub fn redraft(&mut self, id: ProposalId, revision: u32, draft: Draft, ways_out: Vec<Limits>) -> Result<()> {
+        let proposal = self.seen_mut(id, revision)?;
+        proposal.suggestions = draft.suggestions;
+        proposal.changes = draft.changes;
+        proposal.short = draft.short;
+        proposal.ways_out = ways_out;
+        proposal.later = draft.later;
+        proposal.overdue = draft.overdue;
+        proposal.needs = draft.needs;
+        Ok(())
+    }
+
     /// Makes the proposal's changes. Whoever calls this has checked that its times are still
     /// free (`Situation::holds`).
     pub fn approve(&mut self, id: ProposalId, revision: u32, now: Timestamp) -> Result<()> {
         let proposal = self.seen_mut(id, revision)?;
         proposal.status = ProposalStatus::Approved;
         proposal.decided_at = Some(now);
-        let changes = proposal.changes.clone();
+        let (changes, suggestions) = (proposal.changes.clone(), proposal.suggestions.clone());
         self.blocks = after(&self.blocks, &changes);
+        self.tasks.extend(suggestions.into_iter().map(TaskChange::Accept));
         Ok(())
     }
 
@@ -334,7 +397,7 @@ impl Plan {
         let proposal = proposal.context("there's no plan to undo")?;
         proposal.status = ProposalStatus::Undone;
         proposal.decided_at = Some(now);
-        let changes = proposal.changes.clone();
+        let (changes, suggestions) = (proposal.changes.clone(), proposal.suggestions.clone());
         // What was added goes first, which makes room for what returns.
         for change in &changes {
             if let BlockChange::Add {
@@ -368,6 +431,13 @@ impl Plan {
                 _ => {}
             }
         }
+        // A task that the user has begun, or planned themselves since, stays.
+        let in_use = |task| {
+            let mut blocks = self.blocks.iter();
+            blocks.any(|block| block.task == task && block.status != BlockStatus::Removed)
+        };
+        let unused: Vec<_> = suggestions.into_iter().filter(|it| !in_use(it.task)).collect();
+        self.tasks.extend(unused.into_iter().map(TaskChange::TakeBack));
         Ok(id)
     }
 

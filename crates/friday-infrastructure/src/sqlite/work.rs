@@ -2,17 +2,18 @@
 
 use anyhow::Result;
 use async_trait::async_trait;
+use friday_domain::schedule::EventId;
 use friday_domain::work::{
     DueDate, Edit, Estimate, Goal, GoalId, GoalRepository, GoalState, GoalStatus, Origin, Priority, Reconcile,
     SourceDetails, TargetDate, Task, TaskId, TaskRepository, TaskState, TaskStatus,
 };
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
-use super::{Database, read, read_optional, timestamp, title};
+use super::{Database, private, read, read_optional, timestamp, title};
 
-const GOAL_COLUMNS: &str = "id, title, notes, status, priority, target_date, created_at, updated_at";
+const GOAL_COLUMNS: &str = "id, title, notes, status, priority, target_date, created_at, updated_at, private_sources";
 const TASK_COLUMNS: &str = "id, title, notes, status, priority, due, estimate_minutes, goal_id, source, external_id, created_at, updated_at, \
-     description, link, submitted, gone";
+     description, link, submitted, gone, event_id, private_sources";
 
 fn priority(value: u8) -> rusqlite::Result<Priority> {
     read(value.to_string(), |_| Priority::new(value))
@@ -28,6 +29,7 @@ fn goal_row(row: &Row<'_>) -> rusqlite::Result<Goal> {
         target_date: read_optional(row.get(5)?, TargetDate::parse)?,
         created_at: timestamp(row.get(6)?)?,
         updated_at: timestamp(row.get(7)?)?,
+        private: private(row.get(8)?),
     }))
 }
 
@@ -53,6 +55,8 @@ fn task_row(row: &Row<'_>) -> rusqlite::Result<Task> {
             submitted: row.get(14)?,
             gone: row.get(15)?,
         },
+        event: read_optional(row.get(16)?, EventId::parse)?,
+        private: private(row.get(17)?),
     }))
 }
 
@@ -63,10 +67,11 @@ fn find_goal(db: &Connection, id: GoalId) -> Result<Option<Goal>> {
 
 fn save_goal(db: &Connection, goal: &Goal) -> Result<()> {
     db.execute(
-        "INSERT INTO goals (id, title, notes, status, priority, target_date, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+        "INSERT INTO goals (id, title, notes, status, priority, target_date, created_at, updated_at,
+                            private_sources)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
          ON CONFLICT (id) DO UPDATE SET title = ?2, notes = ?3, status = ?4, priority = ?5,
-             target_date = ?6, updated_at = ?8",
+             target_date = ?6, updated_at = ?8, private_sources = ?9",
         params![
             goal.id.to_string(),
             goal.title.as_str(),
@@ -76,24 +81,26 @@ fn save_goal(db: &Connection, goal: &Goal) -> Result<()> {
             goal.target_date.map(|date| date.to_string()),
             goal.created_at.to_string(),
             goal.updated_at.to_string(),
+            goal.private.to_string(),
         ],
     )?;
     Ok(())
 }
 
-fn find_task(db: &Connection, id: TaskId) -> Result<Option<Task>> {
+pub(super) fn find_task(db: &Connection, id: TaskId) -> Result<Option<Task>> {
     let sql = format!("SELECT {TASK_COLUMNS} FROM tasks WHERE id = ?1");
     Ok(db.query_row(&sql, [id.to_string()], task_row).optional()?)
 }
 
-fn save_task(db: &Connection, task: &Task) -> Result<()> {
+pub(super) fn save_task(db: &Connection, task: &Task) -> Result<()> {
     db.execute(
         "INSERT INTO tasks (id, title, notes, status, priority, due, estimate_minutes, goal_id, source,
-                            external_id, created_at, updated_at, description, link, submitted, gone)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
+                            external_id, created_at, updated_at, description, link, submitted, gone, event_id,
+                            private_sources)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
          ON CONFLICT (id) DO UPDATE SET title = ?2, notes = ?3, status = ?4, priority = ?5, due = ?6,
              estimate_minutes = ?7, goal_id = ?8, updated_at = ?12, description = ?13, link = ?14,
-             submitted = ?15, gone = ?16",
+             submitted = ?15, gone = ?16, event_id = ?17, private_sources = ?18",
         params![
             task.id.to_string(),
             task.title.as_str(),
@@ -111,6 +118,8 @@ fn save_task(db: &Connection, task: &Task) -> Result<()> {
             task.details.link,
             task.details.submitted,
             task.details.gone,
+            task.event.map(|id| id.to_string()),
+            task.private.to_string(),
         ],
     )?;
     Ok(())

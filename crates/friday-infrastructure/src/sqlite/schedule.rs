@@ -11,11 +11,11 @@ use friday_domain::schedule::{
 use friday_domain::work::{Edit, Origin, Reconcile};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
-use super::{Database, read, read_optional, timestamp, title};
+use super::{Database, private, read, read_optional, timestamp, title};
 
 const EVENT_COLUMNS: &str = "id, title, starts_at, ends_at, all_day, location, notes, status, source, external_id, \
-                             description, link, gone, shown_as, availability";
-const ROUTINE_COLUMNS: &str = "id, title, kind, days, start_time, end_time, active, notes";
+                             description, link, gone, shown_as, availability, private_sources";
+const ROUTINE_COLUMNS: &str = "id, title, kind, days, start_time, end_time, active, notes, private_sources";
 
 fn utc(instant: DateTime<Utc>) -> String {
     instant.to_rfc3339_opts(SecondsFormat::Secs, true)
@@ -42,6 +42,7 @@ fn event_row(row: &Row<'_>) -> rusqlite::Result<CalendarEvent> {
             availability: read(row.get(13)?, Availability::parse)?,
         },
         availability: read_optional(row.get(14)?, Availability::parse)?,
+        private: private(row.get(15)?),
     }))
 }
 
@@ -55,6 +56,7 @@ fn routine_row(row: &Row<'_>) -> rusqlite::Result<Routine> {
         end: read(row.get(5)?, ClockTime::parse)?,
         active: row.get(6)?,
         notes: row.get(7)?,
+        private: private(row.get(8)?),
     }))
 }
 
@@ -67,11 +69,11 @@ fn save_event(db: &Connection, event: &CalendarEvent, now: Timestamp) -> Result<
     db.execute(
         "INSERT INTO events (id, title, starts_at, ends_at, all_day, location, notes, status, source,
                              external_id, created_at, updated_at, description, link, gone, shown_as,
-                             availability)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11, ?12, ?13, ?14, ?15, ?16)
+                             availability, private_sources)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
          ON CONFLICT (id) DO UPDATE SET title = ?2, starts_at = ?3, ends_at = ?4, all_day = ?5,
              location = ?6, notes = ?7, status = ?8, updated_at = ?11, description = ?12, link = ?13,
-             gone = ?14, shown_as = ?15, availability = ?16",
+             gone = ?14, shown_as = ?15, availability = ?16, private_sources = ?17",
         params![
             event.id.to_string(),
             event.title.as_str(),
@@ -89,6 +91,7 @@ fn save_event(db: &Connection, event: &CalendarEvent, now: Timestamp) -> Result<
             event.details.gone,
             event.details.availability.as_str(),
             event.availability.map(Availability::as_str),
+            event.private.to_string(),
         ],
     )?;
     Ok(())
@@ -101,10 +104,11 @@ fn find_routine(db: &Connection, id: RoutineId) -> Result<Option<Routine>> {
 
 fn save_routine(db: &Connection, routine: &Routine, now: Timestamp) -> Result<()> {
     db.execute(
-        "INSERT INTO routines (id, title, kind, days, start_time, end_time, active, notes, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9)
+        "INSERT INTO routines (id, title, kind, days, start_time, end_time, active, notes, created_at, updated_at,
+                               private_sources)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9, ?10)
          ON CONFLICT (id) DO UPDATE SET title = ?2, kind = ?3, days = ?4, start_time = ?5, end_time = ?6,
-             active = ?7, notes = ?8, updated_at = ?9",
+             active = ?7, notes = ?8, updated_at = ?9, private_sources = ?10",
         params![
             routine.id.to_string(),
             routine.title.as_str(),
@@ -115,6 +119,7 @@ fn save_routine(db: &Connection, routine: &Routine, now: Timestamp) -> Result<()
             routine.active,
             routine.notes,
             now.to_string(),
+            routine.private.to_string(),
         ],
     )?;
     Ok(())
