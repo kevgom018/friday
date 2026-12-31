@@ -45,6 +45,15 @@ export interface Phone {
   pair(code: string): Promise<void>;
   /** Whether Friday was updated after this page was opened. */
   isOutdated(): Promise<boolean>;
+  notifications: Notifications;
+}
+
+export interface Notifications {
+  /** `refused` by the user, in what iOS asked them or in its settings. */
+  state(): Promise<"on" | "off" | "refused" | "unsupported">;
+  /** Only right after a tap: iOS asks the user then. The first notification comes at once. */
+  turnOn(): Promise<void>;
+  turnOff(): Promise<void>;
 }
 
 /** What's in a backup that was opened. */

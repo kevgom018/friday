@@ -88,6 +88,7 @@ to be good, **Could** if time allows. **Status** words are defined in
 | FR-62 | Friday backs up its data automatically to a location the user chooses, keeps several copies, and can restore from one. | Should | 10 | Implemented ([ADR 0041](decisions/0041-encrypted-backups.md)); iCloud Drive from the service not tried yet |
 | FR-63 | Friday's data can be stored in a hosted PostgreSQL database (Supabase) instead of a local file, and one command moves existing data between the two. | Should | 11 | Planned ([ADR 0015](decisions/0015-supabase-postgres-storage.md)) |
 | FR-64 | The daemon can move to another machine without losing chats, records or history. | Should | 11 | Planned |
+| FR-65 | A paired phone is told when an approval waits, without saying what it's about. | Should | 10 | Implemented ([ADR 0044](decisions/0044-notifications.md)); not tried on an iPhone yet |
 
 ## Non-functional requirements
 

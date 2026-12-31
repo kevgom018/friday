@@ -60,12 +60,15 @@ impl SecretStore for Keychain {
     }
 }
 
+pub fn from_environment(variable: Option<&str>) -> Option<String> {
+    variable
+        .and_then(|name| std::env::var(name).ok())
+        .filter(|key| !key.trim().is_empty())
+}
+
 /// A service's key: from the environment variable its settings name, else from the keychain.
 pub fn find_key(account: &str, variable: Option<&str>, secrets: &dyn SecretStore) -> (Option<String>, KeySource) {
-    let from_environment = variable
-        .and_then(|name| std::env::var(name).ok())
-        .filter(|key| !key.trim().is_empty());
-    match from_environment {
+    match from_environment(variable) {
         Some(key) => (Some(key), KeySource::Environment),
         None => match secrets.get_or_none(account) {
             Some(key) => (Some(key), KeySource::Keychain),

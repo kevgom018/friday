@@ -11,7 +11,7 @@ use friday_domain::ClientSource;
 use friday_domain::approvals::{Approval, ApprovalId, Decision};
 use friday_domain::conversations::ConversationId;
 use serde_json::Value;
-use tokio::sync::oneshot;
+use tokio::sync::{Notify, oneshot};
 
 use crate::ports::Clock;
 
@@ -24,6 +24,7 @@ struct Pending {
 pub struct ApprovalService {
     pending: Mutex<HashMap<ApprovalId, Pending>>,
     clock: Arc<dyn Clock>,
+    asked: Notify,
 }
 
 /// A request being waited on. Dropping it (the turn was stopped) withdraws the request.
@@ -53,7 +54,13 @@ impl ApprovalService {
         Self {
             pending: Mutex::new(HashMap::new()),
             clock,
+            asked: Notify::new(),
         }
+    }
+
+    /// Returns when there's another request, also if it came since the last time.
+    pub async fn asked(&self) {
+        self.asked.notified().await;
     }
 
     fn lock(&self) -> MutexGuard<'_, HashMap<ApprovalId, Pending>> {
@@ -70,6 +77,7 @@ impl ApprovalService {
                 answer: sender,
             },
         );
+        self.asked.notify_one();
         Waiting {
             approval,
             answer: receiver,

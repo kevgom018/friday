@@ -6,6 +6,7 @@
 
 mod app;
 mod door;
+mod push;
 mod socket;
 
 use std::net::Ipv4Addr;
@@ -37,8 +38,8 @@ const COOKIE: &str = "__Host-friday";
 const COOKIE_DAYS: u32 = 400;
 /// For a port that's in use.
 const RETRY: Duration = Duration::from_secs(30);
-/// A code and its name.
-const LONGEST_BODY: usize = 1024;
+/// Where a phone's notifications go, with their keys.
+const LONGEST_BODY: usize = 2048;
 
 #[derive(Clone)]
 struct Server {
@@ -113,6 +114,7 @@ fn router(server: Server) -> Router {
         .route("/pair", post(pair))
         .route("/session", get(session))
         .route("/ws", get(open_socket))
+        .route("/push", get(push::show).put(push::turn_on).delete(push::turn_off))
         .fallback(get(app::file))
         .layer(DefaultBodyLimit::max(LONGEST_BODY))
         .layer(middleware::from_fn_with_state(server.clone(), check))

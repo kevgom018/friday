@@ -103,6 +103,7 @@ keep = 14
 enabled = false
 port = 7433                       # on this computer only
 # address = "https://desk.example.ts.net"
+notify_after_seconds = 20          # how long an approval waits before your phone is told
 
 # An integration: an MCP server Friday may use after you connect it, with
 # `friday integrations connect weather` or in Settings. It's a program that runs as you.

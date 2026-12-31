@@ -115,7 +115,11 @@ title: string | null,
  */
 source: string, created_at: string, updated_at: string, archived: boolean, message_count: number, };
 
-export type Device = { name: string, paired_at: string, last_seen: string, is_connected: boolean, };
+export type Device = { name: string, paired_at: string, last_seen: string, is_connected: boolean, 
+/**
+ * It gets a notification when an approval waits.
+ */
+is_notified: boolean, };
 
 export type EventStatus = "confirmed" | "cancelled";
 

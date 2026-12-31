@@ -46,6 +46,17 @@ pub struct Script {
     service_requests: Arc<Mutex<Vec<String>>>,
     agenda: Arc<Mutex<Agenda>>,
     letters: Arc<Mutex<Letters>>,
+    pushed: Arc<Mutex<Vec<Pushed>>>,
+    /// The status that the push service answers with, if not that it's fine.
+    push_status: Arc<Mutex<Option<u16>>>,
+}
+
+/// A notification that the push service got, still encrypted.
+#[derive(Clone)]
+pub struct Pushed {
+    pub path: String,
+    pub headers: BTreeMap<String, String>,
+    pub body: Vec<u8>,
 }
 
 /// A reply in pieces, a moment apart. The others arrive whole even if a stream was asked for.
@@ -197,14 +208,23 @@ impl Script {
         self.letters.lock().unwrap()
     }
 
+    /// What the push service got.
+    pub fn pushed(&self) -> Vec<Pushed> {
+        self.pushed.lock().unwrap().clone()
+    }
+
+    pub fn answer_pushes_with(&self, status: u16) {
+        *self.push_status.lock().unwrap() = Some(status);
+    }
+
     /// How many replies are left.
     pub fn left(&self) -> usize {
         self.replies.lock().unwrap().len()
     }
 }
 
-/// A model at `/v1`, a search service at `/search`, a Moodle site at `/moodle`, Google at `/google`
-/// and Microsoft at `/outlook`. Returns the port they're on.
+/// A model at `/v1`, a search service at `/search`, a Moodle site at `/moodle`, Google at `/google`,
+/// Microsoft at `/outlook` and a push service at `/push`. Returns the port they're on.
 pub async fn fake_services(script: Script) -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -240,6 +260,16 @@ pub async fn fake_services(script: Script) -> u16 {
                     }
                     let mut body = vec![0; length];
                     stream.read_exact(&mut body).await.unwrap();
+                    if head.starts_with("POST /push/") {
+                        script.pushed.lock().unwrap().push(Pushed {
+                            path: head.split(' ').nth(1).unwrap().to_string(),
+                            headers,
+                            body,
+                        });
+                        let status = script.push_status.lock().unwrap().unwrap_or(201);
+                        send(&mut stream, &format!("{status} Answer"), r#"{"reason": "Pretend"}"#).await;
+                        continue;
+                    }
                     if head.contains(" /moodle/") {
                         let answer = script.answer_as_moodle(&head, &String::from_utf8(body).unwrap());
                         send(&mut stream, "200 OK", &answer.to_string()).await;
@@ -389,6 +419,9 @@ fn build(name: &str) -> PathBuf {
 const SIGN_IN: &str =
     r#"{"client": {"id": "test-client", "secret": "not-a-real-secret"}, "refresh_token": "not-a-real-token"}"#;
 
+/// What signs the notifications of a scratch instance: thirty-two sevens.
+const PUSH_KEY: &str = "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc";
+
 /// What the backups of a scratch instance are encrypted with.
 pub const PASSPHRASE: &str = "seven lazy otters sing";
 
@@ -430,6 +463,13 @@ impl Scratch {
         }
     }
 
+    /// Where the pretend services are.
+    pub fn services(&self) -> String {
+        let config = std::fs::read_to_string(self.dir.path().join("friday.toml")).unwrap();
+        let model = config.split('"').find_map(|part| part.strip_suffix("/v1"));
+        model.unwrap().to_string()
+    }
+
     /// Adds to `friday.toml`.
     pub fn configure(&self, more: &str) {
         let file = self.dir.path().join("friday.toml");
@@ -460,6 +500,7 @@ impl Scratch {
             // Set, so the keychain is never consulted.
             .env("FRIDAY_TEST_KEY", "not-a-real-key")
             .env("FRIDAY_TEST_PASSPHRASE", PASSPHRASE)
+            .env("FRIDAY_TEST_PUSH_KEY", PUSH_KEY)
             .env("FRIDAY_TEST_SIGN_IN", SIGN_IN)
             .env("FRIDAY_TEST_OUTLOOK", self.outlook.as_deref().unwrap_or(SIGN_IN));
         command

@@ -68,6 +68,8 @@ pub struct Device {
     pub name: DeviceName,
     pub paired_at: Timestamp,
     pub last_seen: Timestamp,
+    /// Whether it gets notifications.
+    pub is_notified: bool,
 }
 
 impl Device {
@@ -80,6 +82,7 @@ impl Device {
             name,
             paired_at: now,
             last_seen: now,
+            is_notified: false,
         }
     }
 
@@ -220,6 +223,12 @@ pub struct RemoteSettings {
     /// On this computer only. Tailscale brings the devices there.
     pub port: u16,
     pub address: Option<String>,
+    /// How long an approval waits before the devices are told.
+    pub notify_after_seconds: u32,
+    /// An environment variable with the key that signs notifications, instead of the keychain's.
+    pub push_key_env: Option<String>,
+    /// For Friday's own tests: a pretend push service on this computer.
+    pub test_push_server: Option<String>,
 }
 
 impl Default for RemoteSettings {
@@ -228,6 +237,9 @@ impl Default for RemoteSettings {
             enabled: false,
             port: 7433,
             address: None,
+            notify_after_seconds: 20,
+            push_key_env: Some("FRIDAY_PUSH_KEY".into()),
+            test_push_server: None,
         }
     }
 }
@@ -244,6 +256,9 @@ impl RemoteSettings {
     pub fn check(&self) -> Result<()> {
         if self.port < 1024 {
             bail!("choose a port from 1024 up for remote access");
+        }
+        if self.notify_after_seconds > 3600 {
+            bail!("`notify_after_seconds` is an hour at most");
         }
         match &self.address {
             Some(address) => drop(RemoteAddress::parse(address)?),

@@ -270,7 +270,7 @@ account; it may answer Google's questions about old events, which don't send a n
 | B | Paired devices, the listener, and what a device may do ([ADR 0042](decisions/0042-paired-devices.md)) | Done; not tried over Tailscale yet |
 | C1 | The web app: connecting, pairing, chats and approvals ([ADR 0043](decisions/0043-web-app-for-the-iphone.md)) | Done; tried in WebKit, not on an iPhone |
 | C2 | The rest of the screens on a phone, opening without the Mac, and updates | Done; tried in WebKit, not on an iPhone |
-| D | Notifications | Planned |
+| D | Notifications ([ADR 0044](decisions/0044-notifications.md)) | Done; tried with a pretend push service, not with Apple's |
 | E | The Mac as a server, the end-to-end check and the security review | Planned |
 
 - **To find out first**: whether a program started by launchd may write to iCloud Drive (macOS

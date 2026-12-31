@@ -19,6 +19,7 @@ pub mod integrations;
 pub mod mail;
 pub mod messages;
 pub mod models;
+pub mod notifications;
 pub mod planning;
 pub mod schedule;
 pub mod settings;

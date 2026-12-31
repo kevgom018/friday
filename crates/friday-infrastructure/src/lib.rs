@@ -10,6 +10,7 @@ pub mod launch;
 pub mod llm;
 pub mod mcp;
 pub mod paths;
+pub mod push;
 pub mod secrets;
 pub mod settings;
 pub mod sqlite;

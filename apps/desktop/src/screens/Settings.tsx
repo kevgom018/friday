@@ -12,6 +12,7 @@ import { Action, Badge, Choice, Field, Problem, ScreenHeader, Toggle } from "../
 import { Backups } from "./Backups";
 import { Connections } from "./Connections";
 import { Devices } from "./Devices";
+import { Notifications } from "./Notifications";
 
 type Props = { appearance: Appearance; onAppearance: (appearance: Appearance) => void };
 
@@ -28,6 +29,7 @@ export function Settings({ appearance, onAppearance }: Props) {
         {settings && !host && (
           <>
             <Elsewhere settings={settings} />
+            <Notifications />
             <Connections />
           </>
         )}

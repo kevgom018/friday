@@ -26,6 +26,7 @@ use friday_application::devices::DeviceService;
 use friday_application::imports::ImportService;
 use friday_application::integrations::{IntegrationService, Toolbox};
 use friday_application::mail::MailService;
+use friday_application::notifications::NotificationService;
 use friday_application::planning::{CopyService, ModelSource, PlanService, Records};
 use friday_application::ports::{Clock, EventPublisher, Models, SecretStore, SystemClock, ToolRegistry};
 use friday_application::schedule::ScheduleService;
@@ -42,6 +43,7 @@ use friday_infrastructure::accounts::google::GooglePlan;
 use friday_infrastructure::backups::{Files, FolderVault, restore};
 use friday_infrastructure::devices::OsCredentials;
 use friday_infrastructure::mcp::{Limits, McpHost};
+use friday_infrastructure::push::WebPush;
 use friday_infrastructure::secrets::Keychain;
 use friday_infrastructure::settings::TomlSettings;
 use friday_infrastructure::sqlite::Database;
@@ -71,6 +73,7 @@ pub struct Friday {
     is_running: AtomicBool,
     backups: Arc<BackupService>,
     devices: Arc<DeviceService>,
+    notifications: Arc<NotificationService>,
     sent: SentMessages,
     files: Files,
     /// Says that Friday has to start again, to put a backup in place.
@@ -94,15 +97,20 @@ impl Friday {
     /// Opens the user's database and settings. `config` overrides where `friday.toml` is.
     pub fn open(config: Option<&Path>) -> Result<Arc<Self>> {
         let database = Database::open(&paths::database_file()?)?;
-        Ok(Self::new(
+        Self::new(
             database,
             TomlSettings::locate(config)?,
             Arc::new(Keychain::open()),
             Files::locate(config)?,
-        ))
+        )
     }
 
-    pub fn new(database: Database, settings: TomlSettings, secrets: Arc<dyn SecretStore>, files: Files) -> Arc<Self> {
+    pub fn new(
+        database: Database,
+        settings: TomlSettings,
+        secrets: Arc<dyn SecretStore>,
+        files: Files,
+    ) -> Result<Arc<Self>> {
         let database = Arc::new(database);
         let clock: Arc<dyn Clock> = Arc::new(SystemClock);
         let (sender, _) = broadcast::channel(EVENT_BUFFER);
@@ -132,7 +140,15 @@ impl Friday {
             events.clone(),
             clock.clone(),
         ));
-        Arc::new(Self {
+        let devices = Arc::new(DeviceService::new(
+            database.clone(),
+            settings.clone(),
+            Arc::new(OsCredentials),
+            events.clone(),
+            clock.clone(),
+        ));
+        let approvals = Arc::new(ApprovalService::new(clock.clone()));
+        Ok(Arc::new(Self {
             conversations: ConversationService::new(database.clone(), events.clone(), clock.clone()),
             advice: AdviceService::new(
                 work.clone(),
@@ -168,18 +184,19 @@ impl Friday {
                 events.clone(),
                 clock.clone(),
             )),
-            devices: Arc::new(DeviceService::new(
+            notifications: Arc::new(NotificationService::new(
                 database.clone(),
-                settings.clone(),
-                Arc::new(OsCredentials),
+                Arc::new(WebPush::new(secrets.clone(), clock.clone())?),
+                devices.clone(),
+                approvals.clone(),
                 events.clone(),
-                clock.clone(),
             )),
+            devices,
             sent: SentMessages::default(),
             files,
             restart: Notify::new(),
             audit: AuditService::new(database.clone()),
-            approvals: Arc::new(ApprovalService::new(clock.clone())),
+            approvals,
             turns: TurnService::new(database.clone(), events.clone(), clock.clone()),
             titles: TitleService::new(database.clone(), events.clone()),
             integrations: Arc::new(IntegrationService::new(
@@ -208,7 +225,7 @@ impl Friday {
             clock,
             assistant: Assistant::default(),
             events: sender,
-        })
+        }))
     }
 
     /// The assistant, loading it if needed. A failed load is tried again next time, since
@@ -278,6 +295,10 @@ impl Friday {
     /// For whoever lets devices in.
     pub fn devices(&self) -> &Arc<DeviceService> {
         &self.devices
+    }
+
+    pub fn notifications(&self) -> &Arc<NotificationService> {
+        &self.notifications
     }
 
     /// Returns when Friday has to be started again.

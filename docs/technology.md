@@ -35,6 +35,7 @@ of truth.
 | `axum` | 0.8 (`http1`, `json`, `tokio`, `ws`) | The listener for paired devices | From the Tokio project; does HTTP and WebSocket on what's already here. |
 | `getrandom` | 0.4 | Tokens and pairing codes | Random bytes from the operating system. |
 | `sha2`, `subtle` | 0.11, 2 | Keeping tokens as hashes; comparing without telling how much was right | The usual crates for it ([ADR 0042](decisions/0042-paired-devices.md)). |
+| `web-push-native`, `p256`, `base64` | 0.6 (without defaults), 0.14, 0.23 | Encrypting notifications for a phone, and signing them | The standard's encryption in little code, with the RustCrypto crates already used; its own signing would bring a second JSON web token library ([ADR 0044](decisions/0044-notifications.md)). |
 | `qrcode` | 0.15 | The address as something a phone's camera reads | Small, and draws nothing by itself. |
 | `tokio-tungstenite` (tests) | 0.29 | Being a device in tests | What `axum` uses. |
 | `tar` | 0.4 | Putting a backup's files in one | The format everybody can open. |

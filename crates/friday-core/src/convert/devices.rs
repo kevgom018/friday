@@ -38,6 +38,7 @@ fn device(device: &domain::Device, is_connected: bool) -> Device {
         paired_at: device.paired_at.to_string(),
         last_seen: device.last_seen.to_string(),
         is_connected,
+        is_notified: device.is_notified,
     }
 }
 

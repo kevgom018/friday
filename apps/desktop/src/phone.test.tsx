@@ -203,3 +203,26 @@ test("a page that Friday can't talk to any more has to be loaded again", async (
   await screen.findByRole("heading", { name: "Friday was updated" });
   screen.getByRole("button", { name: "Reload" });
 });
+
+test("notifications are turned on where they'd be missed, and off in the settings", async () => {
+  const { friday, user } = startOnPhone(undefined, "/approvals");
+  await user.click(await screen.findByRole("button", { name: "Turn on notifications" }));
+  await waitFor(() => expect(friday.notified).toBe("on"));
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Turn on notifications" })).toBeNull());
+  window.location.hash = "/settings";
+  const toggle = await screen.findByRole("switch", { name: /Tell me when Friday needs/ });
+  await waitFor(() => expect(toggle).toHaveProperty("checked", true));
+  await user.click(toggle);
+  await waitFor(() => expect(friday.notified).toBe("off"));
+});
+
+test("a phone that can't have notifications says what to do", async () => {
+  const friday = new FakeFriday();
+  friday.notified = "refused";
+  startOnPhone(friday, "/settings");
+  await screen.findByText(/iOS doesn’t allow it/);
+  friday.notified = "unsupported";
+  await friday.lose(gone());
+  window.dispatchEvent(new Event("visibilitychange"));
+  await screen.findByText(/need iOS 18.4/);
+});

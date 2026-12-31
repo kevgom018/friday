@@ -169,6 +169,7 @@ mod server {
         // Only now: clients can connect, and see "loading", while macOS asks about the key.
         friday.load_in_background();
         tokio::spawn(crate::remote::keep_listening(friday.clone()));
+        tokio::spawn(friday.notifications().clone().keep_notifying());
 
         let mut terminate = signal(SignalKind::terminate())?;
         let ended = loop {

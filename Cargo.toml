@@ -29,6 +29,7 @@ age = { version = "0.13", default-features = false }
 anthropic = "0.1"
 anyhow = "1"
 async-trait = "0.1"
+base64 = "0.23"
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio", "ws"] }
 chrono = "0.4"
 chrono-tz = "0.10"
@@ -38,6 +39,7 @@ dom_smoothie = "0.20"
 getrandom = "0.4"
 ipnet = "2"
 md-5 = "0.11"
+p256 = { version = "0.14", features = ["ecdsa"] }
 proptest = { version = "1", default-features = false, features = ["std"] }
 qrcode = { version = "0.15", default-features = false }
 oauth2 = { version = "5.1", default-features = false }
@@ -66,6 +68,7 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 ts-rs = { version = "12", features = ["serde-json-impl", "no-serde-warnings"] }
 url = "2"
+web-push-native = { version = "0.6", default-features = false }
 uuid = { version = "1", features = ["v4"] }
 tempfile = "3"
 

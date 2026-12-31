@@ -17,7 +17,7 @@ use super::{Database, MIGRATIONS, read_optional};
 /// What a backup leaves out. The plan's copy in Google Calendar has to be turned on again after
 /// restoring, or an old plan would overwrite what's there now. Devices have to be paired again, or one
 /// that was revoked since would be let in.
-const LEFT_OUT: &str = "DELETE FROM plan_calendar; DELETE FROM devices;
+const LEFT_OUT: &str = "DELETE FROM plan_calendar; DELETE FROM push_subscriptions; DELETE FROM devices;
     UPDATE backup_state SET night = NULL, made_at = NULL, problem = NULL;";
 
 /// Copies from before an upgrade that are kept.

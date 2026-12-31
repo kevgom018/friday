@@ -308,13 +308,19 @@ and doesn't let Friday read any more.
 One row: the last night with a backup, when it was made, and why the last try didn't work. The backups themselves are
 files in a folder that the user chooses ([ADR 0041](decisions/0041-encrypted-backups.md)), and `friday.toml` says which.
 
-A backup has the whole database except how the plan is copied to Google Calendar, and the paired devices.
+A backup has the whole database except how the plan is copied to Google Calendar, the paired devices and their notifications.
 
 ### devices
 
 The devices that the user has paired ([ADR 0042](decisions/0042-paired-devices.md)): the name they gave it, which is unique
 and signs what it does, when it was paired and when it was last here. `token_hash` is the SHA-256 of a random token that only the
 device has. Taking away its access deletes the row, and so does not using it for 90 days.
+
+### push_subscriptions
+
+Where the notifications of a device go ([ADR 0044](decisions/0044-notifications.md)), one row for each that wants them. `address` is at
+Apple's push service. `key` and `secret` are for encrypting, so that only the phone can read what's sent; they
+can't open anything that Friday has. The row goes with its device, and when the push service says that the phone is gone.
 
 ## Conventions
 
@@ -367,6 +373,7 @@ in-process CLI can use the database at the same time.
 | 15 | `0015_account_calendars.sql` | `account_calendars`, `integrations.held_back` and `events.calendar`. |
 | 16 | `0016_backups.sql` | `backup_state`. |
 | 17 | `0017_devices.sql` | `devices`, and `audit_log.source` and `answered_by`. |
+| 18 | `0018_push_subscriptions.sql` | `push_subscriptions`. |
 
 ## Planned
 

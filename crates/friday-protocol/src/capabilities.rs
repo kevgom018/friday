@@ -524,6 +524,11 @@ pub const EXEMPTIONS: &[Exemption] = &[
         what: "Typing the code that pairs it",
         reason: "It's how a phone gets to Friday. The clients on the computer are there already.",
     },
+    Exemption {
+        only_in: Client::Phone,
+        what: "Turning its notifications on or off",
+        reason: "Only the phone can ask its owner and its maker. The computer shows which devices have them.",
+    },
 ];
 
 #[cfg(test)]

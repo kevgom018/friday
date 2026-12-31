@@ -84,10 +84,11 @@ fn print(devices: &[Device]) {
             true => "connected now".into(),
             false => format!("last used {}", local_time(&device.last_seen)),
         };
+        let notified = if device.is_notified { ", gets notifications" } else { "" };
         println!(
             "{}  {}",
             device.name,
-            dim(&format!("{when}, paired {}", local_time(&device.paired_at)))
+            dim(&format!("{when}, paired {}{notified}", local_time(&device.paired_at)))
         );
     }
 }

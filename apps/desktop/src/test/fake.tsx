@@ -54,7 +54,13 @@ export const APPROVAL: Approval = {
   requested_at: AT,
 };
 
-export const IPAD: Device = { name: "iPad", paired_at: AT, last_seen: AT, is_connected: true };
+export const IPAD: Device = {
+  name: "iPad",
+  paired_at: AT,
+  last_seen: AT,
+  is_connected: true,
+  is_notified: false,
+};
 
 export const LEFTOVER: Leftover = {
   block: "99999999-aaaa",
@@ -435,6 +441,16 @@ export class FakeFriday implements Transport, Host, Phone {
 
   isInstalled = true;
   outdated = false;
+  notified: "on" | "off" | "refused" | "unsupported" = "off";
+  notifications = {
+    state: async () => this.notified,
+    turnOn: async () => {
+      this.notified = "on";
+    },
+    turnOff: async () => {
+      this.notified = "off";
+    },
+  };
   async isOutdated() {
     return this.outdated;
   }

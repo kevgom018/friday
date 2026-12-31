@@ -237,6 +237,9 @@ network between your own devices ([why](decisions/0014-remote-access-over-privat
 2. Tap **Share**, choose **Add to Home Screen**, leave **Open as Web App** on, and tap **Add**.
 3. Open Friday from the Home Screen, type the code, and tap **Pair**. Safari has a pairing of its own, so do it there.
 
+4. For notifications: **Approvals** → **Turn on notifications** → **Allow**. The first one comes at once. If none does, look in the
+   iPhone's Settings → Notifications → Friday, and whether a Focus is on.
+
 `friday status` says whether remote access is on, and for which devices.
 
 **To turn it off**: `friday remote off`. To stop publishing the port too:

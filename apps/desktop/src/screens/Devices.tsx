@@ -50,6 +50,7 @@ function Paired({ remote }: { remote: Remote }) {
                     last used <time dateTime={device.last_seen}>{ago(device.last_seen)}</time>
                   </span>
                 )}
+                {device.is_notified && <span className="hint"> · gets notifications</span>}
               </span>
               <Action aria-label={`Revoke ${device.name}`} onPress={() => setRevoking(device)}>
                 Revoke

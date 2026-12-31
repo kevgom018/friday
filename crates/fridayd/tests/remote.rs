@@ -7,8 +7,13 @@ use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::time::{Duration, Instant};
 
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use friday_protocol::capabilities::Capability;
-use friday_testkit::{Daemon, Scratch, text, tool};
+use friday_testkit::{Daemon, Pushed, Scratch, text, tool};
+use p256::SecretKey;
+use p256::ecdsa::signature::Verifier;
+use p256::ecdsa::{Signature, VerifyingKey};
 use serde_json::{Value, json};
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::{self, Message, WebSocket};
@@ -155,8 +160,9 @@ const HOST: &str = "mac.example.ts.net";
 async fn open_door() -> (Daemon, Browser) {
     let port = free_port();
     let scratch = Scratch::new().await;
+    let services = scratch.services();
     scratch.configure(&format!(
-        "[remote] # my phone\nenabled = true\nport = {port}\naddress = \"https://{HOST}\"\n"
+        "[remote] # my phone\nenabled = true\nport = {port}\naddress = \"https://{HOST}\"\nnotify_after_seconds = 1\npush_key_env = \"FRIDAY_TEST_PUSH_KEY\"\ntest_push_server = \"{services}/push\"\n"
     ));
     let daemon = Daemon::start_in(scratch).await;
     until_listening(port, true).await;
@@ -611,4 +617,194 @@ async fn nobody_can_ask_for_too_much() {
         assert!(since.elapsed() < Duration::from_secs(5));
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
+}
+
+/// What a phone's browser keeps to itself, and what it gives away.
+struct Receiver {
+    key: SecretKey,
+    secret: [u8; 16],
+    path: String,
+}
+
+impl Receiver {
+    fn new(seed: u8) -> Self {
+        Self {
+            key: SecretKey::from_slice(&[seed; 32]).unwrap(),
+            secret: [seed; 16],
+            path: format!("/push/phone-{seed}"),
+        }
+    }
+
+    fn subscription(&self, services: &str) -> String {
+        let key = URL_SAFE_NO_PAD.encode(self.key.public_key().to_sec1_bytes());
+        let secret = URL_SAFE_NO_PAD.encode(self.secret);
+        json!({"endpoint": format!("{services}{}", self.path), "keys": {"p256dh": key, "auth": secret}}).to_string()
+    }
+
+    fn read(&self, pushed: &Pushed) -> Value {
+        assert_eq!(pushed.path, self.path);
+        let text = web_push_native::decrypt(pushed.body.clone(), &self.key, &self.secret).unwrap();
+        serde_json::from_slice(&text).unwrap()
+    }
+}
+
+async fn until_pushed(daemon: &Daemon, wanted: usize) -> Vec<Pushed> {
+    let since = Instant::now();
+    loop {
+        let pushed = daemon.script.pushed();
+        if pushed.len() >= wanted {
+            assert_eq!(pushed.len(), wanted);
+            return pushed;
+        }
+        assert!(since.elapsed() < Duration::from_secs(10), "nothing was sent");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+/// Longer than an approval waits here before the devices are told.
+const A_WHILE: Duration = Duration::from_millis(1600);
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phone_is_told_that_friday_needs_the_user_and_nothing_more() {
+    let (daemon, browser) = open_door().await;
+    let services = daemon.scratch.services();
+    let receiver = Receiver::new(9);
+    let wish = receiver.subscription(&services);
+    for request in ["GET /push", "PUT /push", "DELETE /push"] {
+        assert_eq!(browser.send(request, &wish).status, 401, "{request}: it isn't paired");
+    }
+    let phone = paired(&daemon, &browser, "iPhone").await;
+    for request in ["GET /push", "PUT /push", "DELETE /push"] {
+        let foreign = phone.with("Origin", "https://evil.example");
+        assert_eq!(foreign.send(request, &wish).status, 403, "{request}");
+    }
+    assert_eq!(phone.without("Origin").send("PUT /push", &wish).status, 403);
+    // Friday isn't to be sent just anywhere.
+    for elsewhere in [
+        "https://evil.example/x",
+        "http://127.0.0.1:22/x",
+        "http://169.254.169.254/x",
+    ] {
+        let wish = wish.replace(&format!("{services}{}", receiver.path), elsewhere);
+        assert_eq!(phone.send("PUT /push", &wish).status, 502, "{elsewhere}");
+    }
+    assert_eq!(phone.send("PUT /push", "{}").status, 400);
+    assert!(daemon.script.pushed().is_empty());
+
+    // The first one comes at once.
+    let offer: Value = serde_json::from_str(&phone.send("GET /push", "").body).unwrap();
+    assert_eq!(offer["address"], Value::Null);
+    let on = phone.send("PUT /push", &wish);
+    assert_eq!(on.status, 200, "{}", on.body);
+    let first = until_pushed(&daemon, 1).await[0].clone();
+    assert_eq!(receiver.read(&first)["notification"]["title"], "Notifications are on");
+    let offer: Value = serde_json::from_str(&phone.send("GET /push", "").body).unwrap();
+    assert_eq!(offer["address"], format!("{services}{}", receiver.path));
+    // Signed with the key that the phone was given.
+    let signed = first.headers["authorization"].strip_prefix("vapid t=").unwrap();
+    let (token, key) = signed.split_once(", k=").unwrap();
+    assert_eq!(offer["key"], key);
+    let (claims, signature) = token.rsplit_once('.').unwrap();
+    let signature = Signature::from_slice(&URL_SAFE_NO_PAD.decode(signature).unwrap()).unwrap();
+    let key = VerifyingKey::from_sec1_bytes(&URL_SAFE_NO_PAD.decode(key).unwrap()).unwrap();
+    key.verify(claims.as_bytes(), &signature).unwrap();
+    assert_eq!(first.headers["content-encoding"], "aes128gcm");
+    assert!(first.headers.contains_key("ttl"));
+
+    let mut client = daemon.connect().await;
+    let devices = client.request(json!({"type": "list_devices"})).await;
+    assert_eq!(devices["remote"]["devices"][0]["is_notified"], true);
+
+    // One that's answered in time isn't worth a notification.
+    let note = tool("save_note", json!({"text": "A secret plan"}));
+    daemon
+        .script
+        .push([note.clone(), text("Saved."), note.clone(), text("Saved.")]);
+    let mut asking = daemon.connect().await;
+    asking.send(json!({"type": "chat", "text": "Write it down"})).await;
+    let request = asking.until("confirm_request").await;
+    client
+        .request(json!({"type": "answer_approval", "approval": request["approval"], "approve": true, "source": "app"}))
+        .await;
+    asking.until("done").await;
+    tokio::time::sleep(A_WHILE).await;
+    until_pushed(&daemon, 1).await;
+
+    // One that waits is, once.
+    asking.send(json!({"type": "chat", "text": "Again"})).await;
+    let request = asking.until("confirm_request").await;
+    let second = until_pushed(&daemon, 2).await[1].clone();
+    let said = receiver.read(&second);
+    assert_eq!(said["web_push"], 8030);
+    assert_eq!(said["notification"]["title"], "Friday needs you");
+    assert_eq!(said["notification"]["navigate"], format!("https://{HOST}/#/approvals"));
+    for private in ["secret plan", "note", "Again", "Write", "iPhone"] {
+        assert!(!said.to_string().contains(private), "{said}");
+    }
+    tokio::time::sleep(A_WHILE).await;
+    until_pushed(&daemon, 2).await;
+    client
+        .request(json!({"type": "answer_approval", "approval": request["approval"], "approve": false, "source": "app"}))
+        .await;
+    asking.until("done").await;
+
+    // The address could be used to reach the phone, so it isn't in the log.
+    assert!(!daemon.log().contains(&receiver.path));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn notifications_end_with_the_device_and_with_what_waited() {
+    let (mut daemon, browser) = open_door().await;
+    let services = daemon.scratch.services();
+    let (lost, kept) = (
+        paired(&daemon, &browser, "Lost iPhone").await,
+        paired(&daemon, &browser, "iPad").await,
+    );
+    let (first, second) = (Receiver::new(8), Receiver::new(9));
+    for (device, receiver) in [(&lost, &first), (&kept, &second)] {
+        let on = device.send("PUT /push", &receiver.subscription(&services));
+        assert_eq!(on.status, 200, "{}", on.body);
+    }
+    until_pushed(&daemon, 2).await;
+    let note = tool("save_note", json!({"text": "x"}));
+
+    // What waited is lost when Friday stops, so nobody is told.
+    daemon.script.push([note.clone()]);
+    let mut asking = daemon.connect().await;
+    asking.send(json!({"type": "chat", "text": "Write"})).await;
+    asking.until("confirm_request").await;
+    daemon.restart().await;
+    until_listening(browser.port, true).await;
+    tokio::time::sleep(A_WHILE).await;
+    until_pushed(&daemon, 2).await;
+
+    // A device that was revoked isn't told.
+    let mut client = daemon.connect().await;
+    client
+        .request(json!({"type": "revoke_device", "device": "Lost iPhone"}))
+        .await;
+    daemon.script.push([note.clone(), text("Fine."), note, text("Fine.")]);
+    let mut asking = daemon.connect().await;
+    asking.send(json!({"type": "chat", "text": "Write"})).await;
+    let request = asking.until("confirm_request").await;
+    let pushed = until_pushed(&daemon, 3).await;
+    second.read(&pushed[2]);
+    let no = |request: &Value| json!({"type": "answer_approval", "approval": request["approval"], "approve": false, "source": "app"});
+    client.request(no(&request)).await;
+    asking.until("done").await;
+
+    // Nor is one that doesn't take them any more, after the first time.
+    daemon.script.answer_pushes_with(410);
+    asking.send(json!({"type": "chat", "text": "Write"})).await;
+    let request = asking.until("confirm_request").await;
+    until_pushed(&daemon, 4).await;
+    for _ in 0..100 {
+        let devices = client.request(json!({"type": "list_devices"})).await["remote"]["devices"].clone();
+        if devices[0]["is_notified"] == false {
+            client.request(no(&request)).await;
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("it still counts as one that gets notifications");
 }

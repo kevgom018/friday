@@ -8,7 +8,8 @@ use rusqlite::{OptionalExtension, Row, params};
 
 use super::{Database, read, timestamp};
 
-const COLUMNS: &str = "id, name, paired_at, last_seen";
+const COLUMNS: &str = "id, name, paired_at, last_seen,
+    EXISTS (SELECT 1 FROM push_subscriptions WHERE device_id = devices.id)";
 
 fn device(row: &Row<'_>) -> rusqlite::Result<Device> {
     Ok(Device {
@@ -16,6 +17,7 @@ fn device(row: &Row<'_>) -> rusqlite::Result<Device> {
         name: read(row.get(1)?, DeviceName::new)?,
         paired_at: timestamp(row.get(2)?)?,
         last_seen: timestamp(row.get(3)?)?,
+        is_notified: row.get(4)?,
     })
 }
 

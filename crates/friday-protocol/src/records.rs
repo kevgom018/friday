@@ -928,6 +928,9 @@ pub struct Device {
     pub paired_at: String,
     pub last_seen: String,
     pub is_connected: bool,
+    /// It gets a notification when an approval waits.
+    #[serde(default)]
+    pub is_notified: bool,
 }
 
 /// An invitation for one device.

@@ -12,6 +12,7 @@ pub mod devices;
 pub mod imports;
 pub mod integrations;
 pub mod mail;
+pub mod notifications;
 pub mod planning;
 pub mod ports;
 pub mod refresh;

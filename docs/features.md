@@ -86,6 +86,7 @@ Only in one client, on purpose:
 | App | Hiding the sidebar (⌘B) | A terminal has no sidebar. |
 | App | Asking before a link in an answer opens, if neither you nor a search gave it | A terminal shows the whole address of every link, and the app only its words. |
 | Phone | Typing the code that pairs it | It's how a phone gets to Friday. The clients on the computer are there already. |
+| Phone | Turning its notifications on or off | Only the phone can ask its owner and its maker. The computer shows which devices have them. |
 
 <!-- end of parity table -->
 
@@ -493,7 +494,7 @@ In the app it's under **Settings → Devices**.
 
 ### Friday on the iPhone
 
-*FR-60.* A web app that Friday serves and you put on the Home Screen ([ADR 0043](decisions/0043-web-app-for-the-iphone.md)): your
+*FR-60, FR-65.* A web app that Friday serves and you put on the Home Screen ([ADR 0043](decisions/0043-web-app-for-the-iphone.md)): your
 chats, live as they're written, the work board, the schedule, plans, and the approvals that wait for you, with the same memory
 as on the computer. It needs a [paired device](#devices), and the computer has to be on.
 
@@ -501,6 +502,8 @@ as on the computer. It needs a [paired device](#devices), and the computer has t
   can't be reached and what to check.
 - After an update of Friday, a page that was still open says so and offers to reload.
 - The schedule shows three days at a time. The menus and forms do everything that dragging does.
+- **Notifications**: turn them on in the phone's Approvals or Settings. When an approval has waited for 20 seconds, your phone says
+  that Friday needs you, and not why. Tapping it opens the approvals ([ADR 0044](decisions/0044-notifications.md)).
 - Nothing you say or read is kept on the phone.
 - What only the computer may change isn't offered. Settings has the state of your accounts, and what Friday did.
 
@@ -513,7 +516,6 @@ Service; `friday auth remove <name>` deletes it.
 
 | Feature | Phase | Requirements |
 | --- | --- | --- |
-| **iPhone**: a notification when an approval waits | 10 | FR-60 |
 | **Cloud storage** on Supabase Postgres, with a one-command migration; move the daemon to another machine without losing anything | 11 | FR-63, FR-64, NFR-15 |
 | **Voice**: wake word, local speech-to-text and text-to-speech, female voice | 6 | FR-42, NFR-4 |
 | Morning briefing, reminders, menu-bar icon, Today view | 7 | FR-34, FR-43 |

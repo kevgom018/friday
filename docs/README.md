@@ -146,6 +146,7 @@ The words Friday's code, docs and interfaces use, each with one meaning
 
 | Term | Meaning |
 | --- | --- |
+| **Notification** | What a paired phone shows when Friday needs the user. It never says why. |
 | **Remote access** | Letting devices reach Friday over a private network. Off until the user turns it on. |
 | **Device** | Something of the user's that was paired, such as a phone. It has a name, and may do less than the clients on the computer. |
 | **Pair** | Give a device its token, by typing a code on it that the computer shows. |

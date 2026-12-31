@@ -531,7 +531,7 @@ a moment later. With nothing ready it replies `error`.
 ```json
 {"type": "set_remote", "enabled": true, "address": "https://desk.example.ts.net"}
 {"type": "devices", "remote": {"enabled": true, "address": "https://desk.example.ts.net", "port": 7433, "is_listening": true,
- "devices": [{"name": "iPhone", "paired_at": "2027-01-12T15:00:00Z", "last_seen": "2027-01-12T18:00:00Z", "is_connected": true}]}}
+ "devices": [{"name": "iPhone", "paired_at": "2027-01-12T15:00:00Z", "last_seen": "2027-01-12T18:00:00Z", "is_connected": true, "is_notified": true}]}}
 {"type": "pair_device", "name": "iPhone"}
 {"type": "pairing", "pairing": {"name": "iPhone", "code": "ABCD-EFGH", "expires_at": "2027-01-12T15:10:00Z",
  "address": "https://desk.example.ts.net", "qr": ["1110...", "..."]}}
@@ -618,6 +618,9 @@ other end.
 | `POST /pair` with `{"code": "ABCD-EFGH"}` | 200 with the cookie, or 403 with `{"problem": "wrong"}`, or `"over"` when the code doesn't work any more |
 | `GET /session` | 200 with `{"device": "iPhone", "protocol": 3}`, or 401 if it isn't paired |
 | `GET /ws` | A WebSocket, or 401 |
+| `GET /push` | `{"key": "BA8x...", "address": null}`: the key that notifications are signed with, and where this device's go now |
+| `PUT /push` with `{"endpoint": "https://web.push.apple.com/...", "keys": {"p256dh": "...", "auth": "..."}}` | 200 once the first notification is on its way, or 502 with a `problem` to show ([ADR 0044](decisions/0044-notifications.md)) |
+| `DELETE /push` | 200, and there are no more notifications |
 | Any other `GET` | A file of the web app ([ADR 0043](decisions/0043-web-app-for-the-iphone.md)). These need no pairing, and have nothing of the user's |
 
 Everything has to ask for exactly that address (`Host`, or 421) and come from its own pages (`Origin`, or 403).

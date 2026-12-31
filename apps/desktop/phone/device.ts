@@ -2,6 +2,7 @@
 // read, so there's nothing to keep here.
 
 import { Failure, type Phone } from "../src/transport";
+import { notifications } from "./notifications";
 
 const isIos = "standalone" in navigator;
 
@@ -17,6 +18,7 @@ const partsOf = (html: string) => (html.match(/\/assets\/[\w.-]+/g) ?? []).sort(
 const parts = partsOf(document.head.innerHTML + document.body.innerHTML);
 
 export const phone: Phone = {
+  notifications,
   isInstalled:
     // Only iOS keeps the two apart.
     !isIos || (navigator as { standalone?: boolean }).standalone === true,

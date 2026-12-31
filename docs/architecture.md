@@ -64,7 +64,7 @@ flowchart TD
 
 | Crate | Role |
 | --- | --- |
-| `friday-domain` | The model and its rules, one module per bounded context: `conversations`, `work`, `schedule`, `approvals`, `audit`, `settings`, `backups`, `devices`, `integrations`, `web`, `planning`, `assistant` (a turn). Repository traits. |
+| `friday-domain` | The model and its rules, one module per bounded context: `conversations`, `work`, `schedule`, `approvals`, `audit`, `settings`, `backups`, `devices`, `notifications`, `integrations`, `web`, `planning`, `assistant` (a turn). Repository traits. |
 | `friday-application` | Use cases, one service per context, plus the agent loop (`agent.rs`), turns (`turns.rs`), naming conversations (`titles.rs`) and web access (`web.rs`). Ports (`ports.rs`): `Provider`, `Tool`, `IntegrationHost`, `WebSearch`, `PageReader`, `SecretStore`, `EventPublisher`, `Clock`. |
 | `friday-infrastructure` | Adapters: `sqlite/`, `llm/`, `mcp/` (integrations), `web/` (search and reading pages), `tools/`, `secrets.rs` (keychain), `settings.rs` (`friday.toml`), `paths.rs`. |
 | `friday-protocol` | The messages between `fridayd` and clients, their framing, and a socket client. Depends on none of the others. |
@@ -373,8 +373,9 @@ moves them in before it opens the database.
 | Integrations | They run as the user, so only `friday.toml` can add one, never a client. None starts until the user connects it. |
 | The app's webview | It may call only Friday's own commands and move its window (`capabilities/main.json`), and its content policy allows no network. Replies can't run HTML or load images. Only web links open, when clicked, and one that neither the user nor a search gave shows its whole address first ([ADR 0029](decisions/0029-links-show-where-they-go.md)). |
 | The page on the phone | Only `fridayd`'s own files run in it, and it can talk only to its own address. It keeps nothing of the user's ([ADR 0043](decisions/0043-web-app-for-the-iphone.md)). |
+| Notifications | They say only that Friday needs the user, and are encrypted for the phone. The phone gives the address, so only Apple's push service counts, and redirects aren't followed ([ADR 0044](decisions/0044-notifications.md)). |
 | Backups | Encrypted with a passphrase before anything is written. Keys and sign-ins aren't in them. |
-| Data leaving the machine | To the model provider the user configured, and what is searched for to Tavily. The default (Gemini free tier) lets Google use content to improve its products; see [ADR 0004](decisions/0004-gemini-free-tier-default.md). |
+| Data leaving the machine | To Apple, that a phone gets a notification, if the user turned them on. To the model provider the user configured, and what is searched for to Tavily. The default (Gemini free tier) lets Google use content to improve its products; see [ADR 0004](decisions/0004-gemini-free-tier-default.md). |
 
 ## Platform support
 
@@ -384,7 +385,6 @@ Windows support is Phase 9.
 
 ## Planned changes to this architecture
 
-- **Phase 10**: notifications on the iPhone.
 - **Phase 11**: PostgreSQL implementations of the repositories beside the SQLite ones;
   Supabase Postgres becomes the main store
   ([ADR 0015](decisions/0015-supabase-postgres-storage.md)).

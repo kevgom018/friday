@@ -169,6 +169,8 @@ takes more than this.
 | `enabled` | `false` | Listen for devices that you've paired. |
 | `address` | none | Where they find this computer: `https://` and a name, without anything after it. Needed to turn it on. |
 | `port` | `7433` | Where Friday listens, on `127.0.0.1` only. Your private network has to publish this one. |
+| `notify_after_seconds` | `20` | How long an approval waits before your phone is told. An hour at most. |
+| `push_key_env` | `FRIDAY_PUSH_KEY` | An environment variable that has the key for signing notifications, instead of the keychain. Friday makes the key herself, so you don't need this. |
 
 ### [integrations.NAME]
 

@@ -63,6 +63,7 @@ accident.
 | [0041](0041-encrypted-backups.md) | Backups are ordinary encrypted files, and restoring happens before Friday starts | Accepted |
 | [0042](0042-paired-devices.md) | A paired device signs in with a cookie, and the daemon decides what it may do | Accepted |
 | [0043](0043-web-app-for-the-iphone.md) | The iPhone gets a web app, made from the desktop app's screens | Accepted |
+| [0044](0044-notifications.md) | A notification says only that Friday needs the user | Accepted |
 
 ## Template
 
