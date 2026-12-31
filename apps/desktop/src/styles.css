@@ -545,7 +545,7 @@ kbd {
 .field-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: 0 12px;
+  gap: 10px 12px;
   align-items: end;
 }
 
@@ -750,6 +750,10 @@ kbd {
 form {
   display: grid;
   gap: 14px;
+}
+
+form > .action {
+  justify-self: start;
 }
 
 form footer,
@@ -1434,6 +1438,11 @@ details pre {
   gap: 8px;
 }
 
+/* The title has a line of its own. */
+.time-form.titled .field:first-child:not(:only-of-type) {
+  flex-basis: 100%;
+}
+
 .time-form {
   max-width: 400px;
   padding-top: 8px;
@@ -1481,10 +1490,17 @@ details pre {
   font-size: 15px;
 }
 
+/* A long plan scrolls, and the answer to it stays in view. */
 .plan > footer {
+  position: sticky;
+  bottom: -14px;
   display: flex;
   justify-content: flex-end;
   gap: 8px;
+  margin: 0 -16px -14px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
 }
 
 .plan-days {
@@ -1722,6 +1738,7 @@ details pre {
 .advice .field,
 .advice section {
   width: 100%;
+  padding: 0;
 }
 
 .advice h3 {
@@ -1750,6 +1767,17 @@ details pre {
 .pages p {
   margin: 0 0 6px;
   overflow-wrap: anywhere;
+}
+
+.pages .action {
+  padding: 2px 0;
+  color: var(--accent);
+  text-align: left;
+}
+
+.pages .action:hover {
+  background: none;
+  text-decoration: underline;
 }
 
 .card.below {

@@ -229,7 +229,7 @@ function SuggestionForm({ suggestion, answer }: { suggestion: Suggestion; answer
   const edit = { type: "edit_suggestion", ...answer, task: suggestion.task_id } as const;
   return (
     <form
-      className="time-form"
+      className="time-form titled"
       onSubmit={(event) => {
         event.preventDefault();
         void send({

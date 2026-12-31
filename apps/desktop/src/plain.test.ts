@@ -40,6 +40,8 @@ test("dates are local and read like a person wrote them", () => {
   expect(isoDate(new Date("2026-12-29T23:00:00-04:00"))).toBe("2026-12-29");
   expect(due("2026-12-29", NOW)).toEqual({ label: "Today", late: false });
   expect(due("2026-12-28", NOW)).toEqual({ label: "Yesterday", late: true });
+  expect(due("2027-01-20", NOW).label).toBe("Wed, Jan 20");
+  expect(due("2027-12-20", NOW).label).toBe("Dec 20, 2027");
   expect(due("2026-12-29T13:00", NOW).late).toBe(true);
   expect(due("2026-12-30T09:00", NOW).label).toMatch(/^Tomorrow, 9:00/);
   expect(ago("2026-12-29T17:55:00Z", NOW)).toBe("5 min");

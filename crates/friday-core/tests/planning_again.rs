@@ -249,3 +249,21 @@ async fn a_proposal_that_nobody_answers_is_not_made_again_all_the_time() {
     assert_ne!(second.id, first.id);
     assert!(second.changes[0].new_span().unwrap().start() > begins);
 }
+
+#[tokio::test]
+async fn a_skipped_block_gets_another_time_also_when_the_deadline_is_far() {
+    let planner = Planner::new();
+    planner.go_to(15, 8);
+    planner.task("Study for the final", 20 * 60, "2027-01-29").await;
+    let blocks = planner.approve(&planner.make().await).await.unwrap().blocks;
+    let skipped = blocks[2].id.to_string();
+    planner.plans.edit_block(&skipped, BlockEdit::Skip).await.unwrap();
+    planner.review().await;
+    let open = planner.view().await.proposal.expect("preparing goes on");
+    let minutes: i64 = open
+        .changes
+        .iter()
+        .map(|change| change.new_span().unwrap().length().num_minutes())
+        .sum();
+    assert_eq!(minutes, blocks[2].span.length().num_minutes());
+}

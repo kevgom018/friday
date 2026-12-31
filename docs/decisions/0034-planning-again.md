@@ -42,7 +42,8 @@ passes while the computer sleeps, it's made up for once, after waking.
 
 - The first time, Friday looks at everything that was imported already, five items a night.
 - An exam with an unusual title isn't noticed. **Prepare for this** works for any event.
-- Skipping a block brings a proposal with another time moments later.
+- Skipping a block brings a proposal with another time moments later, also when the deadline is still far away:
+  work that has begun goes on.
 - The audit log says which plans Friday proposed by herself (`by_herself`).
 - Exams with the same title count as one per night, so a weekly quiz is prepared for one at a time.
 

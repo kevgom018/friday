@@ -2,8 +2,9 @@
 
 A personal AI assistant that runs on your own computers. Friday keeps your goals, tasks
 and schedule, and turns them into concrete next steps: what is due, what to do today,
-how to prepare for an exam. She searches the web, and reads your Moodle, calendars and email.
-A planner and voice are on the way.
+how to prepare for an exam. She plans when to work on what around your calendar, and nothing
+is planned until you approve it. She searches the web, and reads your Moodle, calendars and
+email. Voice is on the way.
 
 ## Where it comes from
 
@@ -13,10 +14,10 @@ Friday's goals:
 | Blue Drop's goal | In Friday |
 | --- | --- |
 | Gather what's due from Moodle, Outlook, Gmail and their calendars into one to-do list | Here: Moodle, Google and Outlook fill the work board and the schedule. Email is read when you ask |
-| Judge how hard and how long each task is, and plan its preparation, work and review before the deadline | Phase 5, the planner |
-| A to-do list that develops itself over the coming day, week and month | Phase 5 |
-| Recommend what to consult, for theory and practice, before a quiz or test | Phase 5, using the web access that's here |
-| Yearly goals with milestones, and concrete steps toward abstract ones such as "be healthy" | Goals are here; suggested milestones and steps come in Phase 5 |
+| Judge how hard and how long each task is, and plan its preparation, work and review before the deadline | Here: Friday estimates each task and proposes when to prepare, with time to spare before the deadline |
+| A to-do list that develops itself over the coming day, week and month | Here: she plans again every night, when something arrives and when you miss a block, and you approve |
+| Recommend what to consult, for theory and practice, before a quiz or test | Here: pages to understand it and to practice, with links |
+| Yearly goals with milestones, and concrete steps toward abstract ones such as "be healthy" | Here: Friday suggests milestones and steps, and you choose which to keep |
 
 Friday expands on that idea: from a student's organizer to a personal assistant you talk to,
 by text and later by voice. She works with the model you choose, runs on your own computers,
@@ -26,10 +27,12 @@ The code is new, in Rust. The original Python code is kept at the `blue-drop-arc
 
 ## Status
 
-Phases 0–4 are built: a background daemon, and a CLI and a desktop app that can both do
+Phases 0–5 are built: a background daemon, and a CLI and a desktop app that can both do
 everything: chat with tools on Gemini (default), Claude, Ollama or vLLM, saved conversations, a
-work board, a schedule, approvals and an audit log; web access; and Moodle, Google and Outlook,
-read-only. Next is Phase 5, the planner. See [docs/plan.md](docs/plan.md).
+work board, a schedule, approvals and an audit log; web access; Moodle, Google and Outlook,
+read-only; and the planner, which can copy the plan to a Google calendar of its own. That copy is
+off by default and hasn't been tried on a real account yet. Next is Phase 10, access from the
+iPhone. See [docs/plan.md](docs/plan.md).
 
 ## Quick start
 

@@ -1,7 +1,7 @@
 # Friday documentation
 
 Friday is a personal AI assistant that runs on your own computers. It keeps your goals,
-tasks and schedule, reads your email, calendars and Moodle (later phases), and turns
+tasks and schedule, reads your email, calendars and Moodle, and turns
 them into concrete next steps: what is due, what to do today, how to prepare for an exam.
 
 These docs are written for two readers: people working on Friday, and AI coding agents

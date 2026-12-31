@@ -20,7 +20,7 @@ the reasons behind major choices are in [decisions/](decisions/README.md).
 | 2 | Database: saved conversations, work board, schedule, audit log, event stream | Done |
 | 3 | Desktop app v1 | Done |
 | 4 | Web access and read-only integrations: calendars, email, Moodle | Done |
-| 5 | Planner and calendar writes | In progress |
+| 5 | Planner and calendar writes | Built; to be checked with real accounts |
 | 10 | Remote access and iPhone, with the Mac as the server; automatic backups | Planned |
 | 11 | Cloud storage on Supabase Postgres | Planned |
 | 6 | Voice | Planned |
@@ -205,7 +205,7 @@ Progress, by slice:
 | d | Copying an approved plan to Google Calendar, switched off ([ADR 0033](decisions/0033-the-plan-in-google-calendar.md)) | Done; not tried on a real account |
 | e | Re-planning: missed blocks, what's new, the nightly run ([ADR 0034](decisions/0034-planning-again.md)) | Done |
 | f | Study material and milestones ([ADR 0035](decisions/0035-milestones-and-material.md)) | Done |
-| g | Docs and an end-to-end run | Planned |
+| g | Docs and an end-to-end run, on a test instance with a pretend model | Done; not run with a real model or real accounts |
 
 ### 10. Remote access and iPhone
 

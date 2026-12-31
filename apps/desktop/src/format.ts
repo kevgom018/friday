@@ -50,8 +50,10 @@ export function due(text: string, now = new Date()): { label: string; late: bool
   // Rounded: a day is 23 or 25 hours long when the clocks change.
   const days = Math.round((startOfDay(date).getTime() - startOfDay(now).getTime()) / DAY);
   const names: Record<number, string> = { [-1]: "Yesterday", 0: "Today", 1: "Tomorrow" };
-  const day =
-    names[days] ?? date.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+  // Half a year away or more, the day of the week says little and the year a lot.
+  const far = Math.abs(days) > 180;
+  const parts = far ? ({ year: "numeric" } as const) : ({ weekday: "short" } as const);
+  const day = names[days] ?? date.toLocaleDateString(undefined, { ...parts, month: "short", day: "numeric" });
   return {
     label: hasTime ? `${day}, ${time(date)}` : day,
     late: hasTime ? date.getTime() < now.getTime() : days < 0,

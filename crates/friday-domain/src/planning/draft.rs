@@ -286,8 +286,14 @@ impl Situation<'_> {
                 None => undated.push(work),
             }
         }
+        // Once preparing has begun it goes on, however little is left.
+        let has_begun = |task| {
+            let mut blocks = self.blocks.iter();
+            blocks.any(|block| block.task == task && block.status != BlockStatus::Removed)
+        };
         let far: Vec<_> = dated
             .iter()
+            .filter(|work| !has_begun(work.task))
             .filter_map(|work| {
                 let from = self.begins(zone, &days, &dated, work.deadline?);
                 (from > self.now).then(|| Later {
