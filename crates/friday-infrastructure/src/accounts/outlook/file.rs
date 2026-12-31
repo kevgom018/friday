@@ -490,6 +490,7 @@ impl Planned {
             // The file has none.
             link: None,
             free: self.is_free,
+            calendar: None,
         })
     }
 }

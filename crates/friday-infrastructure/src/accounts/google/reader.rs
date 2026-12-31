@@ -1,27 +1,28 @@
-//! What Friday reads from Google: the events in the user's calendars, and mail when it's asked for.
+//! What Friday reads from Google: the events in the user's calendars ([`super::events`]), and mail when
+//! it's asked for.
 
 use std::sync::Arc;
 
 use anyhow::{Result, anyhow, bail};
 use async_trait::async_trait;
-use chrono::{DateTime, SecondsFormat, TimeDelta, Utc};
-use friday_application::imports;
+use chrono::{DateTime, TimeDelta};
 use friday_application::time::start_of;
 use friday_domain::Timestamp;
-use friday_domain::work::{ImportWindow, parse_date};
+use friday_domain::integrations::Account;
+use friday_domain::work::parse_date;
 use serde::Deserialize;
 use serde_json::Value;
 use tokio::task::JoinSet;
 
 use super::client::client;
+use super::events::{self, Calendars};
+use super::tools::Server;
 use crate::accounts::api::{Api, NotThere};
 use crate::accounts::from_base64;
-use crate::accounts::items::{EventItem, Items, LONGEST_DESCRIPTION, MOST_EVENTS, MailItem, MailSearch, one_line};
-use crate::accounts::serve::{FIND_MAIL, IMPORT, READ_MAIL, Reader, window};
+use crate::accounts::items::{MailItem, MailSearch, MissingItem, one_line};
+use crate::accounts::serve::{FIND_MAIL, IMPORT, LOOK_FOR, READ_MAIL, Reader, window};
 use crate::web::text::{decode, plain};
 
-const EVENTS_PER_PAGE: &str = "2500";
-const MOST_PAGES: usize = 10;
 const AT_ONCE: usize = 5;
 /// Emails nest their parts, usually two or three deep.
 const DEEPEST_PART: usize = 20;
@@ -36,78 +37,8 @@ struct Credential {
 #[derive(Clone)]
 pub struct GoogleReader {
     client: Arc<Api>,
-    calendar: String,
+    calendars: Calendars,
     mail: String,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Calendars {
-    #[serde(default)]
-    items: Vec<Calendar>,
-    next_page_token: Option<String>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Calendar {
-    id: String,
-    #[serde(default)]
-    primary: bool,
-    /// Shown in Google Calendar.
-    #[serde(default)]
-    selected: bool,
-    #[serde(default)]
-    access_role: String,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Events {
-    #[serde(default)]
-    items: Vec<Event>,
-    next_page_token: Option<String>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Event {
-    id: String,
-    #[serde(default)]
-    status: String,
-    #[serde(default)]
-    summary: String,
-    #[serde(default)]
-    description: String,
-    #[serde(default)]
-    location: String,
-    html_link: Option<String>,
-    start: Option<When>,
-    end: Option<When>,
-    #[serde(default)]
-    event_type: String,
-    /// `transparent` for events that are shown as free. Usually left out.
-    #[serde(default)]
-    transparency: String,
-    #[serde(default)]
-    attendees: Vec<Attendee>,
-}
-
-/// One or the other.
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct When {
-    date: Option<String>,
-    date_time: Option<String>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Attendee {
-    #[serde(default, rename = "self")]
-    is_user: bool,
-    #[serde(default)]
-    response_status: String,
 }
 
 #[derive(Deserialize)]
@@ -162,95 +93,15 @@ impl GoogleReader {
         let credential: Credential =
             serde_json::from_value(credential).map_err(|_| anyhow!("started without a credential"))?;
         Ok(Self {
+            calendars: Calendars::new(Server {
+                address: credential.calendar,
+                token: credential.token.clone(),
+                product: "Google Calendar",
+                purpose: Account::Google.into(),
+            }),
             client: Arc::new(client(credential.token)?),
-            calendar: credential.calendar,
             mail: credential.mail,
         })
-    }
-
-    /// The calendars the user keeps visible, their own first.
-    async fn calendars(&self) -> Result<Vec<Calendar>> {
-        let address = format!("{}/users/me/calendarList", self.calendar);
-        let mut all = Vec::new();
-        let mut next = String::new();
-        for _ in 0..MOST_PAGES {
-            let mut query = vec![
-                ("maxResults", "250"),
-                ("fields", "nextPageToken,items(id,primary,selected,accessRole)"),
-            ];
-            if !next.is_empty() {
-                query.push(("pageToken", &next));
-            }
-            let page: Calendars = self.client.get(&address, &query).await?;
-            all.extend(page.items);
-            match page.next_page_token {
-                Some(token) => next = token,
-                None => break,
-            }
-        }
-        // Some only say when the user is busy, not with what.
-        all.retain(|calendar| (calendar.selected || calendar.primary) && calendar.access_role != "freeBusyReader");
-        all.sort_by_key(|calendar| !calendar.primary);
-        Ok(all)
-    }
-
-    /// Everything in the window, from every visible calendar. Google writes out each occurrence of
-    /// a repeating event, with its own changes.
-    async fn import(&self, window: ImportWindow) -> Result<Items> {
-        let days = imports::days(window)?;
-        let instant = |at: DateTime<Utc>| at.to_rfc3339_opts(SecondsFormat::Secs, true);
-        let (from, to) = (instant(days.start()), instant(days.end()));
-        let mut items = Items {
-            events_complete: true,
-            ..Items::default()
-        };
-        for calendar in self.calendars().await? {
-            let mut address = url::Url::parse(&self.calendar)?;
-            if let Ok(mut path) = address.path_segments_mut() {
-                path.extend(["calendars", &calendar.id, "events"]);
-            }
-            let mut next: Option<String> = None;
-            for page_number in 1.. {
-                let mut query = vec![
-                    ("timeMin", from.as_str()),
-                    ("timeMax", to.as_str()),
-                    ("singleEvents", "true"),
-                    ("maxResults", EVENTS_PER_PAGE),
-                    (
-                        "fields",
-                        "nextPageToken,items(id,status,summary,description,location,htmlLink,start,end,eventType,\
-                         transparency,\
-                         attendees(self,responseStatus))",
-                    ),
-                ];
-                if let Some(token) = &next {
-                    query.push(("pageToken", token));
-                }
-                let page: Events = match self.client.get(address.as_str(), &query).await {
-                    Ok(page) => page,
-                    // One that was shared and no longer is shouldn't keep the others from arriving.
-                    Err(err) if err.is::<NotThere>() => {
-                        items.events_complete = false;
-                        break;
-                    }
-                    Err(err) => return Err(err),
-                };
-                items.events.extend(page.items.into_iter().filter_map(Event::item));
-                next = page.next_page_token;
-                if next.is_none() {
-                    break;
-                }
-                if page_number == MOST_PAGES {
-                    items.events_complete = false;
-                    break;
-                }
-            }
-        }
-        if items.events.len() > MOST_EVENTS {
-            items.events.truncate(MOST_EVENTS);
-            items.events_complete = false;
-        }
-        Ok(items)
     }
 
     async fn find(&self, search: &MailSearch) -> Result<Vec<MailItem>> {
@@ -324,29 +175,6 @@ impl GoogleReader {
     }
 }
 
-impl Event {
-    /// `None` for what isn't in the user's day: cancelled, declined, or only saying where they work.
-    fn item(self) -> Option<EventItem> {
-        let declined = |attendee: &Attendee| attendee.is_user && attendee.response_status == "declined";
-        if self.status == "cancelled" || self.event_type == "workingLocation" || self.attendees.iter().any(declined) {
-            return None;
-        }
-        let (start, end) = (self.start?, self.end?);
-        let title = one_line(&self.summary);
-        Some(EventItem {
-            external_id: format!("event:{}", self.id),
-            title: if title.is_empty() { "(no title)".into() } else { title },
-            all_day: start.date.is_some(),
-            start: start.date.or(start.date_time)?,
-            end: end.date.or(end.date_time)?,
-            location: Some(one_line(&self.location)),
-            description: Some(plain(&self.description).chars().take(LONGEST_DESCRIPTION).collect()),
-            link: self.html_link,
-            free: self.transparency == "transparent" || self.event_type == "birthday",
-        })
-    }
-}
-
 /// In Gmail's search language. The words are only words already, and quoted they stay that way.
 fn gmail_query(search: &MailSearch) -> Result<String> {
     let mut parts: Vec<String> = search.words.iter().map(|word| format!("\"{word}\"")).collect();
@@ -415,7 +243,15 @@ impl Reader for GoogleReader {
     async fn call(&self, tool: &str, input: &Value) -> Result<Value> {
         let text = |field: &str| input[field].as_str().unwrap_or_default();
         Ok(match tool {
-            IMPORT => serde_json::to_value(self.import(window(input)?).await?)?,
+            IMPORT => {
+                let found = self.calendars.import(window(input)?, events::chosen(input)?);
+                serde_json::to_value(found.await?)?
+            }
+            LOOK_FOR => {
+                let missing: Vec<MissingItem> = serde_json::from_value(input["events"].clone())?;
+                let calendars = events::chosen(input)?.unwrap_or_default();
+                serde_json::to_value(self.calendars.look_for(&missing, &calendars).await?)?
+            }
             FIND_MAIL => {
                 let search = serde_json::from_value(input.clone())?;
                 serde_json::to_value(self.find(&search).await?)?

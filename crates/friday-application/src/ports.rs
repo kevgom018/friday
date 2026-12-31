@@ -11,11 +11,11 @@ use friday_domain::approvals::Permission;
 use friday_domain::assistant::{StopReason, Usage};
 use friday_domain::conversations::{ConversationId, PrivateSources};
 use friday_domain::events::DomainEvent;
-use friday_domain::integrations::{Account, IntegrationName};
+use friday_domain::integrations::{Account, FoundCalendar, IntegrationName};
 use friday_domain::messages::{ContentBlock, Message};
 use friday_domain::models::UsedUp;
 use friday_domain::planning::{Leftover, Seen, Watch, Write};
-use friday_domain::schedule::EventImport;
+use friday_domain::schedule::{EventImport, ImportedEvent};
 use friday_domain::settings::IntegrationSettings;
 use friday_domain::web::{Page, SearchQuery, SearchResult, WebAddress};
 use friday_domain::work::{ImportWindow, TaskImport};
@@ -237,14 +237,44 @@ pub trait IntegrationHost: Send + Sync {
 pub struct FoundItems {
     pub tasks: TaskImport,
     pub events: EventImport,
+    /// Every calendar it has, if the user can choose which ones are read.
+    pub calendars: Option<Vec<FoundCalendar>>,
+}
+
+/// An event that's here and wasn't in what the account answered.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MissingEvent {
+    pub external_id: String,
+    /// `None` if nobody knows which one it's in.
+    pub calendar: Option<String>,
+}
+
+/// What the account says about one of those.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Whereabouts {
+    /// Deleted, cancelled or declined.
+    Gone,
+    /// At another time, or anything else that kept it out of the answer.
+    There(Box<ImportedEvent>),
+    /// The account has it, and doesn't let programs like Friday read it.
+    HeldBack,
+    /// It couldn't say this time.
+    Unknown,
 }
 
 /// Reads an account's items.
 #[async_trait]
 pub trait AccountItems: Send + Sync {
     /// Everything it has. `window` says which days matter: there may be more tasks, but calendars
-    /// are only read within it.
-    async fn fetch(&self, window: ImportWindow) -> Result<FoundItems>;
+    /// are only read within it. `calendars` are the ids of those to read: `None` means all of them,
+    /// and accounts without a choice of calendars ignore it.
+    async fn fetch(&self, window: ImportWindow, calendars: Option<&[String]>) -> Result<FoundItems>;
+
+    /// Asks about events that a complete answer didn't have. One answer for each, in the same order.
+    /// Most accounts don't leave anything out, so what's missing there is gone.
+    async fn look_for(&self, missing: &[MissingEvent], _calendars: &[String]) -> Result<Vec<Whereabouts>> {
+        Ok(vec![Whereabouts::Gone; missing.len()])
+    }
 }
 
 /// The calendar that the plan is copied to, if the user turned that on. This is the only thing in

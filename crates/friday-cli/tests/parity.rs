@@ -58,6 +58,14 @@ async fn pretend_daemon(listener: UnixListener, seen: Seen) {
                         "options": [{"value": "ALLOW_ONCE", "label": "Allow once"}]}}),
                     "suggest_milestones" => json!({"type": "milestones",
                         "milestones": [{"title": "Midterm", "target_date": "2027-03-01"}]}),
+                    "preview_disconnect" => {
+                        json!({"type": "disconnect_preview", "events": 2, "with_notes": 1, "chats": []})
+                    }
+                    "list_integrations" => json!({"type": "integrations", "items": [{
+                        "name": "google", "account": true, "state": "connected", "problem": null, "last_refresh": null, "tools": 0,
+                        "calendars": [
+                            {"id": "1", "name": "Classes", "chosen": false, "busy_only": false},
+                            {"id": "2", "name": "Holidays", "chosen": true, "busy_only": false}]}]}),
                     _ => json!({"type": "error", "message": "only pretending"}),
                 };
                 if greeted {

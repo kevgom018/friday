@@ -108,6 +108,8 @@ pub struct EventDetails {
     pub availability: Availability,
     /// Cancelled, removed or declined there.
     pub gone: bool,
+    /// The id of the one of the account's calendars that it's in, if the account says.
+    pub calendar: Option<String>,
 }
 
 impl Default for EventDetails {
@@ -117,6 +119,7 @@ impl Default for EventDetails {
             link: None,
             availability: Availability::Busy,
             gone: false,
+            calendar: None,
         }
     }
 }
@@ -135,6 +138,8 @@ pub struct ImportedEvent {
     pub description: Option<String>,
     pub link: Option<String>,
     pub availability: Availability,
+    /// See [`EventDetails::calendar`].
+    pub calendar: Option<String>,
 }
 
 impl ImportedEvent {
@@ -150,6 +155,50 @@ pub struct EventImport {
     pub events: Vec<ImportedEvent>,
     /// Whether that's every event in the window. Only then does a missing one mean that it's gone.
     pub complete: bool,
+    /// The calendars that they come from, if the account says. The user doesn't want what's in the
+    /// others.
+    pub calendars: Option<HashSet<String>>,
+    /// The `external_id`s of events that are missing here and still in their calendar: the account
+    /// doesn't let Friday read them any more, or couldn't say.
+    pub kept: HashSet<String>,
+}
+
+impl EventImport {
+    /// Whether it's in a calendar that the user doesn't want read.
+    fn is_unwanted(&self, event: &CalendarEvent) -> bool {
+        let calendars = self.calendars.as_ref().zip(event.details.calendar.as_ref());
+        calendars.is_some_and(|(wanted, calendar)| !wanted.contains(calendar))
+    }
+
+    /// The events here that a complete import should have had and didn't. An account that leaves
+    /// things out can be asked about them before they count as gone.
+    pub fn missing<'a>(&self, here: &'a [CalendarEvent], window: TimeSpan) -> Vec<&'a CalendarEvent> {
+        if !self.complete {
+            return Vec::new();
+        }
+        let found: HashSet<_> = self.events.iter().map(|event| event.external_id.as_str()).collect();
+        let is_missing = |event: &&CalendarEvent| {
+            let id = event.origin.external_id.as_deref();
+            id.is_some_and(|id| !found.contains(id))
+                && !event.details.gone
+                && event.span.overlaps(window)
+                && !self.is_unwanted(event)
+        };
+        here.iter().filter(is_missing).collect()
+    }
+
+    /// The calendars that the events already here come from.
+    pub fn calendars_in_use(&self, here: &[CalendarEvent]) -> HashSet<String> {
+        let known = here.iter().filter(|event| !event.details.gone);
+        let known: HashSet<_> = known.filter_map(|event| event.origin.external_id.as_deref()).collect();
+        // One event can be in two calendars. As everywhere, the first one counts.
+        let mut seen = HashSet::new();
+        let first = self.events.iter().filter(|event| seen.insert(&event.external_id));
+        first
+            .filter(|event| known.contains(event.external_id.as_str()))
+            .filter_map(|event| event.calendar.clone())
+            .collect()
+    }
 }
 
 /// Compares what's here from `source` with what it has now in `window`, and returns the events to
@@ -182,10 +231,12 @@ pub fn reconcile_events(
             None => {}
         }
     }
-    if import.complete {
-        let missing = here.into_values().filter(|event| event.span.overlaps(window));
-        changed.extend(missing.filter_map(CalendarEvent::lose));
-    }
+    let is_lost = |(id, event): &(String, CalendarEvent)| {
+        let is_gone = import.complete && event.span.overlaps(window) && !import.kept.contains(id);
+        is_gone || import.is_unwanted(event)
+    };
+    let lost = here.into_iter().filter(is_lost);
+    changed.extend(lost.filter_map(|(_, event)| event.lose()));
     changed
 }
 
@@ -287,6 +338,7 @@ impl CalendarEvent {
             link: item.link.clone(),
             availability: item.availability,
             gone: false,
+            calendar: item.calendar.clone(),
         };
         self.state != before
     }
@@ -481,6 +533,10 @@ pub trait EventRepository: Send + Sync {
     /// Hands `reconcile` every event from `source` and saves the ones it returns, all or none.
     /// Returns how many.
     async fn import(&self, source: &str, now: Timestamp, reconcile: Reconcile<'_, CalendarEvent>) -> Result<usize>;
+    /// Every event from `source`, also those that are gone there.
+    async fn imported(&self, source: &str) -> Result<Vec<CalendarEvent>>;
+    /// Deletes every event from `source`, with the user's notes on them. Returns how many.
+    async fn forget(&self, source: &str) -> Result<usize>;
 }
 
 /// Where routines are kept.
@@ -560,6 +616,7 @@ mod tests {
             description: None,
             link: None,
             availability: Availability::Busy,
+            calendar: None,
         }
     }
 
@@ -567,6 +624,7 @@ mod tests {
         EventImport {
             events: events.to_vec(),
             complete: true,
+            ..Default::default()
         }
     }
 
@@ -594,6 +652,42 @@ mod tests {
         assert!(lost.details.gone);
         assert_eq!(import(vec![lost.clone()], &all(&[])), []);
         assert!(!import(vec![lost], &all(&[meeting(14)]))[0].details.gone);
+    }
+
+    #[test]
+    fn an_event_that_is_held_back_stays_and_one_the_user_left_out_goes() {
+        let day = TimeSpan::new(hour(0), hour(23)).unwrap();
+        let in_calendar = |id: &str, calendar: &str| ImportedEvent {
+            external_id: format!("event:{id}"),
+            calendar: Some(calendar.into()),
+            ..meeting(9)
+        };
+        let found = all(&[
+            in_calendar("1", "me"),
+            in_calendar("2", "class"),
+            in_calendar("1", "class"),
+        ]);
+        let here = reconcile_events("google", vec![], &found, day);
+        assert_eq!(found.calendars_in_use(&here[..1]), HashSet::from(["me".to_string()]));
+
+        let mut next = EventImport {
+            calendars: Some(HashSet::from(["me".to_string()])),
+            ..all(&[])
+        };
+        let missing = next.missing(&here, day);
+        assert_eq!(missing.len(), 1, "nobody asks about a calendar that isn't read");
+        assert_eq!(missing[0].origin.external_id.as_deref(), Some("event:1"));
+        next.kept.insert("event:1".into());
+        let changed = reconcile_events("google", here.clone(), &next, day);
+        assert_eq!(changed.len(), 1);
+        assert_eq!(changed[0].details.calendar.as_deref(), Some("class"));
+        assert!(changed[0].details.gone);
+
+        // Half an answer says nothing about what's missing, but the user's choice still counts.
+        next.complete = false;
+        next.kept.clear();
+        assert!(next.missing(&here, day).is_empty());
+        assert_eq!(reconcile_events("google", here, &next, day).len(), 1);
     }
 
     #[test]

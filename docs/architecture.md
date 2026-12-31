@@ -178,6 +178,10 @@ sequenceDiagram
   variable. Google's and Microsoft's only get an access token, and are started again before it ends.
 - **Their tools need no confirmation**: they only make requests that read. What writes the plan to
   Google Calendar is apart from them, with a sign-in of its own ([below](#planning)).
+- **Google's calendar comes through Google's MCP server** (`accounts/google/events.rs`), which can leave events
+  out without saying so. So `ImportService` asks about what's missing (`AccountItems::look_for`) before it counts as
+  gone, and the user chooses the calendars. Disconnecting Google deletes what was copied from it
+  ([ADR 0039](decisions/0039-reading-google-calendar-over-mcp.md)).
 - **Mail goes through a use case**, `MailService`, and Friday's own tools `search_mail` and
   `read_mail`. An `Email` hides sign-in codes when it's created, so nothing beyond the adapter ever
   has one ([ADR 0027](decisions/0027-mail-hides-sign-ins.md)).
@@ -225,7 +229,8 @@ each before and after. The rules are in `planning/copy.rs` (`Plan::observe`, `Pl
 The event of a block that went out of the plan is marked, and then deleted (`Plan::leftovers`, `CopyService::clear`).
 Google may answer with a question instead. It waits until a client asks for it, and `CopyService::answer`, which
 only the clients' messages reach, passes on what the user picked
-([ADR 0038](decisions/0038-friday-deletes-her-own-events.md)). `accounts/google/tools.rs` speaks Google's protocol.
+([ADR 0038](decisions/0038-friday-deletes-her-own-events.md)). `accounts/google/tools.rs` speaks Google's protocol, for
+reading too.
 
 **Planning again.** `PlanService::keep_reviewing` runs in the daemon and wakes every night, when something arrives
 or the plan changes (`Broadcast` tells it), and when a block turns out to be missed. Timers stand still while a

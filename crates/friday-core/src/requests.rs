@@ -286,6 +286,23 @@ pub async fn answer(friday: &Arc<Friday>, request: ClientMessage) -> Result<Daem
             integration: convert::integration_view(&friday.integrations.connect(&name).await?),
             plan_calendar: None,
         },
+        ClientMessage::ChooseCalendars { name, calendars } => DaemonMessage::Integration {
+            integration: convert::integration_view(&friday.integrations.choose_calendars(&name, &calendars).await?),
+            plan_calendar: None,
+        },
+        ClientMessage::PreviewDisconnect { name } => {
+            let copied = friday.integrations.before_disconnecting(&name).await?;
+            let chats = match copied {
+                Some(_) => friday.conversations.with_content_of(&name).await?,
+                None => Vec::new(),
+            };
+            let copied = copied.unwrap_or_default();
+            DaemonMessage::DisconnectPreview {
+                events: copied.events as u32,
+                with_notes: copied.with_notes as u32,
+                chats: chats.iter().map(convert::summary).collect(),
+            }
+        }
         ClientMessage::DisconnectIntegration { name } => DaemonMessage::Integration {
             integration: convert::integration_view(&friday.integrations.disconnect(&name).await?),
             plan_calendar: None,

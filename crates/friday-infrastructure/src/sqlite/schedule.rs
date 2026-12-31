@@ -14,7 +14,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use super::{Database, private, read, read_optional, timestamp, title};
 
 const EVENT_COLUMNS: &str = "id, title, starts_at, ends_at, all_day, location, notes, status, source, external_id, \
-                             description, link, gone, shown_as, availability, private_sources";
+                             description, link, gone, shown_as, availability, private_sources, calendar";
 const ROUTINE_COLUMNS: &str = "id, title, kind, days, start_time, end_time, active, notes, private_sources";
 
 fn utc(instant: DateTime<Utc>) -> String {
@@ -40,6 +40,7 @@ fn event_row(row: &Row<'_>) -> rusqlite::Result<CalendarEvent> {
             link: row.get(11)?,
             gone: row.get(12)?,
             availability: read(row.get(13)?, Availability::parse)?,
+            calendar: row.get(16)?,
         },
         availability: read_optional(row.get(14)?, Availability::parse)?,
         private: private(row.get(15)?),
@@ -69,11 +70,11 @@ fn save_event(db: &Connection, event: &CalendarEvent, now: Timestamp) -> Result<
     db.execute(
         "INSERT INTO events (id, title, starts_at, ends_at, all_day, location, notes, status, source,
                              external_id, created_at, updated_at, description, link, gone, shown_as,
-                             availability, private_sources)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
+                             availability, private_sources, calendar)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
          ON CONFLICT (id) DO UPDATE SET title = ?2, starts_at = ?3, ends_at = ?4, all_day = ?5,
              location = ?6, notes = ?7, status = ?8, updated_at = ?11, description = ?12, link = ?13,
-             gone = ?14, shown_as = ?15, availability = ?16, private_sources = ?17",
+             gone = ?14, shown_as = ?15, availability = ?16, private_sources = ?17, calendar = ?18",
         params![
             event.id.to_string(),
             event.title.as_str(),
@@ -92,9 +93,17 @@ fn save_event(db: &Connection, event: &CalendarEvent, now: Timestamp) -> Result<
             event.details.availability.as_str(),
             event.availability.map(Availability::as_str),
             event.private.to_string(),
+            event.details.calendar,
         ],
     )?;
     Ok(())
+}
+
+fn imported(db: &Connection, source: &str) -> Result<Vec<CalendarEvent>> {
+    let sql = format!("SELECT {EVENT_COLUMNS} FROM events WHERE source = ?1 AND external_id IS NOT NULL");
+    let mut statement = db.prepare(&sql)?;
+    let rows = statement.query_map([source], event_row)?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
 fn find_routine(db: &Connection, id: RoutineId) -> Result<Option<Routine>> {
@@ -173,17 +182,21 @@ impl EventRepository for Database {
 
     async fn import(&self, source: &str, now: Timestamp, reconcile: Reconcile<'_, CalendarEvent>) -> Result<usize> {
         self.write(|tx| {
-            let sql = format!("SELECT {EVENT_COLUMNS} FROM events WHERE source = ?1 AND external_id IS NOT NULL");
-            let here = tx
-                .prepare(&sql)?
-                .query_map([source], event_row)?
-                .collect::<rusqlite::Result<_>>()?;
-            let changed = reconcile(here);
+            let changed = reconcile(imported(tx, source)?);
             for event in &changed {
                 save_event(tx, event, now)?;
             }
             Ok(changed.len())
         })
+    }
+
+    async fn imported(&self, source: &str) -> Result<Vec<CalendarEvent>> {
+        imported(&self.db(), source)
+    }
+
+    async fn forget(&self, source: &str) -> Result<usize> {
+        let sql = "DELETE FROM events WHERE source = ?1 AND external_id IS NOT NULL";
+        Ok(self.db().execute(sql, [source])?)
     }
 }
 
@@ -284,9 +297,14 @@ mod tests {
             description: Some("Bring the form".into()),
             link: Some("https://calendar.example/1".into()),
             availability: Availability::Free,
+            calendar: Some("me".into()),
         };
         let import = async |events: Vec<ImportedEvent>| {
-            let found = EventImport { events, complete: true };
+            let found = EventImport {
+                events,
+                complete: true,
+                ..Default::default()
+            };
             let reconcile = &mut |here| reconcile_events("google", here, &found, day);
             EventRepository::import(&database, "google", now(), reconcile)
                 .await

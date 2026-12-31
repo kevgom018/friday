@@ -295,6 +295,7 @@ impl Event {
             description: Some(description.chars().take(LONGEST_DESCRIPTION).collect()),
             link: self.web_link,
             free: matches!(self.show_as.as_deref(), Some("free" | "workingElsewhere")),
+            calendar: None,
         })
     }
 }

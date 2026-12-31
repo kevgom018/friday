@@ -1,8 +1,9 @@
 //! Google's calendar server for AI agents, as far as Friday uses it. It keeps what's written, so
 //! tests can look at it, and change it as the user would.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
+use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
 use serde_json::{Value, json};
 
 use crate::Headers;
@@ -20,11 +21,95 @@ pub struct Agenda {
     /// A person has to confirm every change.
     pub confirm: bool,
     pub refuse_sign_in: bool,
+    /// A tool or the id of a calendar that isn't working right now.
+    pub broken: Option<String>,
     /// What happens when Friday wants to delete something.
     pub deleting: Deleting,
     /// The questions that wait for an answer, by their state: what they were asked about.
     pub questions: HashMap<String, Value>,
+    /// The ids of events that programs can't read, as when somebody outside the user's school wrote
+    /// them. Lists leave them out without a word.
+    pub held_back: HashSet<String>,
     made: usize,
+}
+
+/// What the public tool list says that each tool takes. Google refuses anything else.
+fn takes(tool: &str) -> &'static [&'static str] {
+    match tool {
+        "list_calendars" => &["pageSize", "pageToken"],
+        "list_events" => &[
+            "calendarId",
+            "startTime",
+            "endTime",
+            "timeZone",
+            "eventType",
+            "fullText",
+            "orderBy",
+            "pageSize",
+            "pageToken",
+        ],
+        "get_event" => &["calendarId", "eventId"],
+        // As far as Friday could need them.
+        "create_event" => &[
+            "calendarId",
+            "summary",
+            "description",
+            "location",
+            "startTime",
+            "endTime",
+            "timeZone",
+            "allDay",
+            "availability",
+            "eventType",
+            "notificationLevel",
+        ],
+        "update_event" => &[
+            "calendarId",
+            "eventId",
+            "summary",
+            "description",
+            "location",
+            "startTime",
+            "endTime",
+            "timeZone",
+            "allDay",
+            "availability",
+            "notificationLevel",
+        ],
+        other => panic!("Friday called {other}"),
+    }
+}
+
+/// What a list has when nobody says which kinds.
+const USUAL_KINDS: &[&str] = &["DEFAULT", "OUT_OF_OFFICE", "FOCUS_TIME", "FROM_GMAIL"];
+const OTHER_KINDS: &[&str] = &["WORKING_LOCATION", "BIRTHDAY"];
+
+/// The instant that something starts or ends. A whole day counts in UTC here.
+fn instant(when: &Value) -> DateTime<Utc> {
+    if let Some(day) = when["date"].as_str() {
+        let day: NaiveDate = day.parse().unwrap();
+        return day.and_hms_opt(0, 0, 0).unwrap().and_utc();
+    }
+    let text = when["dateTime"].as_str().unwrap();
+    match DateTime::parse_from_rfc3339(text) {
+        Ok(at) => at.to_utc(),
+        Err(_) => text.parse::<NaiveDateTime>().unwrap().and_utc(),
+    }
+}
+
+/// A bound of the time that's asked for, which has no offset.
+fn bound(given: &Value, field: &str) -> Option<DateTime<Utc>> {
+    let text = given[field].as_str()?;
+    assert_eq!(given["timeZone"], "UTC");
+    Some(
+        text.parse::<NaiveDateTime>()
+            .unwrap_or_else(|_| panic!("{field} has an offset: {text}"))
+            .and_utc(),
+    )
+}
+
+fn has_good_page(given: &Value) {
+    assert!(given["pageSize"].as_u64().is_none_or(|size| (1..=250).contains(&size)));
 }
 
 /// Google decides for each call.
@@ -50,8 +135,10 @@ impl Default for Agenda {
             lose_answers: 0,
             confirm: false,
             refuse_sign_in: false,
+            broken: None,
             deleting: Deleting::Works,
             questions: HashMap::new(),
+            held_back: HashSet::new(),
             made: 0,
         }
     }
@@ -67,6 +154,21 @@ impl Agenda {
             .collect();
         shown.sort_by(|one, other| one.1.cmp(&other.1));
         shown
+    }
+
+    /// Puts an event in the calendar that the account comes with, or changes it there.
+    pub fn meet(&mut self, mut event: Value) {
+        self.events.retain(|known| known["id"] != event["id"]);
+        if event["calendar"].is_null() {
+            event["calendar"] = json!("me@example.com");
+        }
+        self.events.push(event);
+    }
+
+    /// The events in the calendar that the user made for Friday.
+    pub fn planned(&mut self) -> Vec<&mut Value> {
+        let events = self.events.iter_mut();
+        events.filter(|event| event["calendar"] == FRIDAY).collect()
     }
 
     pub(crate) fn answer(&mut self, head: &str, headers: &Headers, request: &Value) -> (String, String) {
@@ -109,10 +211,22 @@ impl Agenda {
             request["params"]["name"].as_str().unwrap(),
             &request["params"]["arguments"],
         );
+        for name in given.as_object().unwrap().keys() {
+            assert!(takes(tool).contains(&name.as_str()), "{tool} doesn't take {name}");
+        }
         let is_change = tool == "create_event" || tool == "update_event";
         let reply = |body: Value| ("200 OK".to_string(), with_id(request, body).to_string());
         if is_change && self.confirm {
             return reply(json!({ "error": { "code": -32021, "message": "needs elicitation" } }));
+        }
+        if let Some(broken) = &self.broken
+            && (tool == broken || given["calendarId"] == json!(broken))
+        {
+            return ("503 Service Unavailable".into(), "a private detail".into());
+        }
+        let is_held_back = given["eventId"].as_str().is_some_and(|id| self.held_back.contains(id));
+        if is_held_back {
+            return reply(json!({ "error": { "code": -32021, "message": "needs elicitation for: secret title" } }));
         }
         let result = self.run(tool, given);
         if is_change && self.lose_answers > 0 {
@@ -210,32 +324,55 @@ impl Agenda {
 
     fn run(&mut self, tool: &str, given: &Value) -> Option<Value> {
         let calendar = given["calendarId"].as_str().unwrap_or("me@example.com").to_string();
-        let role = self.calendars.iter().find(|known| known["id"] == calendar)?["accessRole"].clone();
+        let known = self.calendars.iter().find(|known| known["id"] == calendar);
+        let role = match tool {
+            "list_calendars" => Value::Null,
+            _ => known?["accessRole"].clone(),
+        };
         match tool {
             "list_calendars" => {
-                let shown = self
-                    .calendars
-                    .iter()
-                    .map(|known| json!({ "id": known["id"], "summary": known["summary"] }));
+                // Neither which ones are visible, nor which is the main one, nor what the user can do.
+                has_good_page(given);
+                let shown = self.calendars.iter().map(|known| {
+                    json!({ "id": known["id"], "summary": known["summary"], "timeZone": "America/Puerto_Rico" })
+                });
                 Some(json!({ "calendars": shown.collect::<Vec<_>>() }))
             }
             "list_events" => {
-                let text = |value: &Value| value.as_str().map(str::to_string);
-                let (from, to) = (text(&given["startTime"]), text(&given["endTime"]));
+                has_good_page(given);
+                let (from, to) = (bound(given, "startTime"), bound(given, "endTime"));
+                let kinds: Vec<String> = match &given["eventType"] {
+                    Value::Null => USUAL_KINDS.iter().map(|kind| kind.to_string()).collect(),
+                    kinds => serde_json::from_value(kinds.clone()).unwrap(),
+                };
+                for kind in &kinds {
+                    assert!(
+                        USUAL_KINDS.contains(&kind.as_str()) || OTHER_KINDS.contains(&kind.as_str()),
+                        "{kind}"
+                    );
+                }
                 let is_in = |event: &&Value| {
-                    let before = to
-                        .as_ref()
-                        .is_none_or(|to| text(&event["start"]["dateTime"]).as_ref() < Some(to));
-                    let after = from
-                        .as_ref()
-                        .is_none_or(|from| text(&event["end"]["dateTime"]).as_ref() > Some(from));
-                    event["calendar"] == calendar && event["status"] != "cancelled" && before && after
+                    let before = to.is_none_or(|to| instant(&event["start"]) < to);
+                    let after = from.is_none_or(|from| instant(&event["end"]) > from);
+                    let kind = event["eventType"].as_str().unwrap_or("DEFAULT");
+                    let id = event["id"].as_str().unwrap();
+                    event["calendar"] == calendar
+                        && event["status"] != "cancelled"
+                        && before
+                        && after
+                        && kinds.iter().any(|known| known == kind)
+                        && !self.held_back.contains(id)
                 };
                 // A page at a time.
                 let mut found: Vec<_> = self.events.iter().filter(is_in).cloned().collect();
                 found.sort_by_key(|event| event["id"].to_string());
                 let skipped = given["pageToken"].as_str().map_or(0, |token| token.parse().unwrap());
-                let page: Vec<_> = found.iter().skip(skipped).take(3).cloned().collect();
+                let mut page: Vec<_> = found.iter().skip(skipped).take(3).cloned().collect();
+                if role == "freeBusyReader" {
+                    for event in &mut page {
+                        *event = json!({ "id": event["id"], "start": event["start"], "end": event["end"] });
+                    }
+                }
                 let mut answer = json!({ "events": page, "accessRole": role });
                 if skipped + 3 < found.len() {
                     answer["nextPageToken"] = json!((skipped + 3).to_string());

@@ -22,6 +22,10 @@ use super::{google, moodle, outlook};
 pub const CREDENTIAL: &str = "friday/credential";
 /// The tool that returns [`Items`](super::Items). Only the daemon knows it.
 pub const IMPORT: &str = "import";
+/// The same, for accounts that may leave events out: takes [`MissingItem`](super::MissingItem)s as
+/// `events` and the ids of the `calendars` that are read, and returns
+/// [`WhereaboutsItem`](super::WhereaboutsItem)s.
+pub const LOOK_FOR: &str = "look_for";
 /// The same, for accounts with mail: takes a [`MailSearch`](super::MailSearch) and returns
 /// [`MailItem`](super::MailItem)s.
 pub const FIND_MAIL: &str = "find_mail";

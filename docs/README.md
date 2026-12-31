@@ -126,6 +126,7 @@ The words Friday's code, docs and interfaces use, each with one meaning
 | **Integration** | An outside service that Friday can read, through a program of its own (an MCP server). Nothing starts until the user connects it. |
 | **Account** | An integration that Friday comes with a server for: Moodle, Google, Outlook. The user signs in to it. |
 | **Connect**, **disconnect** | Let Friday use an integration, and stop letting her. Disconnecting an account forgets its sign-in. |
+| **Held back** | An event that Google has and doesn't let Friday read any more. It stays as she last saw it. |
 | **Refresh** | Ask an integration again, now. |
 | **Import** | Copying an account's tasks and events to Friday's records. Repeating it changes only what's different. |
 | **Imported** | Said of a task or event that comes from an account, its **source**. The source owns what it is and when; the user owns the rest. |

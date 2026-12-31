@@ -5,7 +5,8 @@ use std::sync::Arc;
 use anyhow::{Result, anyhow, bail};
 use async_trait::async_trait;
 use friday_application::ports::{
-    AccountItems, FoundItems, IntegrationKind, Mailbox, Tool, ToolContext, ToolOutput, ToolSpec,
+    AccountItems, FoundItems, IntegrationKind, Mailbox, MissingEvent, Tool, ToolContext, ToolOutput, ToolSpec,
+    Whereabouts,
 };
 use friday_domain::approvals::Permission;
 use friday_domain::conversations::PrivateSources;
@@ -16,7 +17,9 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 use super::server::Server;
-use crate::accounts::{FIND_MAIL, IMPORT, Items, MailItem, MailSearch, READ_MAIL};
+use crate::accounts::{
+    FIND_MAIL, IMPORT, Items, LOOK_FOR, MailItem, MailSearch, MissingItem, READ_MAIL, WhereaboutsItem,
+};
 
 /// Every tool costs the model attention, so a server can't add hundreds.
 const MOST_TOOLS: usize = 50;
@@ -147,10 +150,21 @@ pub struct Importer(pub Arc<Server>);
 
 #[async_trait]
 impl AccountItems for Importer {
-    async fn fetch(&self, window: ImportWindow) -> Result<FoundItems> {
-        let input = json!({ "from": window.from.to_string(), "to": window.to.to_string() });
+    async fn fetch(&self, window: ImportWindow, calendars: Option<&[String]>) -> Result<FoundItems> {
+        let input = json!({
+            "from": window.from.to_string(), "to": window.to.to_string(), "calendars": calendars,
+        });
         let Value::Object(input) = input else { unreachable!() };
         ask::<Items>(&self.0, IMPORT, input).await?.found()
+    }
+
+    async fn look_for(&self, missing: &[MissingEvent], calendars: &[String]) -> Result<Vec<Whereabouts>> {
+        let events: Vec<_> = missing.iter().map(MissingItem::from).collect();
+        let Value::Object(input) = json!({ "events": events, "calendars": calendars }) else {
+            unreachable!()
+        };
+        let answers: Vec<WhereaboutsItem> = ask(&self.0, LOOK_FOR, input).await?;
+        Ok(answers.into_iter().map(WhereaboutsItem::answer).collect())
     }
 }
 

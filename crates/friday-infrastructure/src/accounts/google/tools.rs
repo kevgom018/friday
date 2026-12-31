@@ -50,6 +50,8 @@ pub enum Refusal {
     Declined,
     /// Programs like Friday may not do it, whatever the person says.
     Blocked,
+    /// A person has to confirm it, and Friday said that she can't ask them. With the product.
+    NeedsYou(&'static str),
 }
 
 impl std::fmt::Display for Refusal {
@@ -62,6 +64,10 @@ impl std::fmt::Display for Refusal {
             }
             Self::Declined => f.write_str("you told Google not to let Friday do that"),
             Self::Blocked => f.write_str("Google doesn't let programs like Friday do that"),
+            Self::NeedsYou(product) => write!(
+                f,
+                "{product} wants you to confirm this yourself, so Friday didn't do it"
+            ),
         }
     }
 }
@@ -79,10 +85,7 @@ impl Server {
         let params = json!({ "name": tool, "arguments": arguments });
         let mut result = self.send(tool, params, json!({})).await?;
         if result["resultType"] == "input_required" {
-            bail!(
-                "{} wants you to confirm this yourself, so Friday didn't do it",
-                self.product
-            );
+            return Err(anyhow!(Refusal::NeedsYou(self.product)));
         }
         let content = match result["structuredContent"].take() {
             Value::Null => text(&result).and_then(|text| serde_json::from_str(text).ok()),
@@ -167,7 +170,7 @@ impl Server {
     fn result(&self, status: StatusCode, mut message: Value) -> Result<Value> {
         let product = self.product;
         if message["error"]["code"] == NEEDS_CONFIRMATION {
-            bail!("{product} wants you to confirm this yourself, so Friday didn't do it");
+            return Err(anyhow!(Refusal::NeedsYou(product)));
         }
         match status {
             StatusCode::UNAUTHORIZED => return Err(anyhow!(Refusal::SignedOut(self.purpose))),

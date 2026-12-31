@@ -337,7 +337,10 @@ export class FakeFriday implements Transport, Host {
         return { type: "settings", settings: this.settings };
       case "list_integrations":
         return { type: "integrations", items: this.integrations };
+      case "preview_disconnect":
+        return { type: "disconnect_preview", events: 2, with_notes: 1, chats: this.chats };
       case "connect_integration":
+      case "choose_calendars":
       case "disconnect_integration":
       case "refresh_integration":
         return { type: "integration", integration: this.integrations[0] ?? WEATHER };

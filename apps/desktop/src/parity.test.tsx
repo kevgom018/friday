@@ -14,6 +14,7 @@ import {
   EVENT,
   FakeFriday,
   GOAL,
+  GOOGLE,
   LEFTOVER,
   MOODLE,
   PROPOSAL,
@@ -694,7 +695,45 @@ const WAYS: Record<keyof typeof CAPABILITIES, Way> = {
   },
   DisconnectIntegration: {
     at: "/settings",
-    do: async ({ user }) => user.click(await button("Disconnect Weather")),
+    given: (friday) => {
+      friday.integrations = [{ ...GOOGLE, state: "connected" }];
+    },
+    do: async ({ user, friday }) => {
+      await user.click(await button("Disconnect Google"));
+      const sheet = within(await screen.findByRole("dialog", { name: "Disconnect Google?" }));
+      await sheet.findByText(/The 2 events .* with your notes on one of them/);
+      expect(friday.all("disconnect_integration")).toEqual([]);
+      await user.click(sheet.getByRole("button", { name: "Disconnect" }));
+      expect(friday.all("disconnect_integration")).toEqual([
+        { type: "disconnect_integration", name: "google" },
+      ]);
+    },
+  },
+  ChooseCalendars: {
+    at: "/settings",
+    given: (friday) => {
+      const calendars = [
+        { id: "me", name: "Ana", chosen: true, busy_only: false },
+        { id: "classes", name: "Classes", chosen: false, busy_only: false },
+        { id: "boss", name: "Boss", chosen: false, busy_only: true },
+      ];
+      friday.integrations = [{ ...GOOGLE, state: "connected", calendars, held_back: 2 }];
+    },
+    do: async ({ user, friday }) => {
+      const google = within(await screen.findByRole("listitem", { name: "Google" }));
+      google.getByText("Reading 1 of 3 calendars.");
+      google.getByText(/no longer lets programs like Friday read 2 events/);
+      await user.click(google.getByRole("button", { name: "Choose calendars" }));
+      const sheet = within(await screen.findByRole("dialog", { name: "Calendars in Google" }));
+      expect(sheet.queryByRole("switch", { name: "Boss" })).toBeNull();
+      await user.click(sheet.getByRole("switch", { name: "Classes" }));
+      await user.click(sheet.getByRole("switch", { name: "Ana" }));
+      sheet.getByText(/leave the Schedule/);
+      await user.click(sheet.getByRole("button", { name: "Save" }));
+      expect(friday.all("choose_calendars")).toEqual([
+        { type: "choose_calendars", name: "google", calendars: ["classes"] },
+      ]);
+    },
   },
   RefreshIntegration: {
     at: "/settings",

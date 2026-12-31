@@ -29,8 +29,8 @@ use crate::launch;
 use crate::secrets::find_key;
 use oauth::{OAuthClient, SavedSignIn, Service};
 
-pub use items::{Items, MailItem, MailSearch};
-pub use serve::{CREDENTIAL, FIND_MAIL, IMPORT, READ_MAIL, run};
+pub use items::{Items, MailItem, MailSearch, MissingItem, WhereaboutsItem};
+pub use serve::{CREDENTIAL, FIND_MAIL, IMPORT, LOOK_FOR, READ_MAIL, run};
 
 /// The hidden `fridayd` command that serves an account.
 pub const SERVE: &str = "serve-account";

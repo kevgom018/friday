@@ -2,6 +2,7 @@
 //! Each runs as a separate program (an MCP server, docs/decisions/0009). The user connects
 //! one on purpose: until then, being listed in the settings starts nothing.
 
+use std::collections::HashSet;
 use std::fmt;
 
 use anyhow::{Result, bail};
@@ -73,6 +74,12 @@ impl Account {
         }
     }
 
+    /// Whether what was copied from it goes when the user disconnects it. Google's terms for
+    /// programs like Friday ask for that (docs/decisions/0039-reading-google-calendar-over-mcp.md).
+    pub fn is_forgotten_when_disconnected(self) -> bool {
+        self == Self::Google
+    }
+
     /// What it's called among the integrations.
     pub fn integration(self) -> IntegrationName {
         IntegrationName(self.as_str().to_string())
@@ -93,6 +100,27 @@ named_enum!(IntegrationState {
     Failing = "failing",
 });
 
+/// One of an account's calendars. Friday only reads those that the user chose.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AccountCalendar {
+    pub id: String,
+    pub name: String,
+    pub chosen: bool,
+    /// It only says when somebody is busy, so there's nothing to read.
+    pub busy_only: bool,
+}
+
+/// A calendar as the account lists it now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FoundCalendar {
+    pub id: String,
+    pub name: String,
+    /// The one that the account comes with.
+    pub main: bool,
+    /// `None` if it wasn't read, which is when that shows.
+    pub busy_only: Option<bool>,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct IntegrationRecord {
     pub name: IntegrationName,
@@ -101,6 +129,11 @@ pub struct IntegrationRecord {
     pub last_refresh: Option<Timestamp>,
     /// What went wrong the last time, for the user.
     pub problem: Option<String>,
+    /// Empty until the account was read, and for those where there's nothing to choose.
+    pub calendars: Vec<AccountCalendar>,
+    /// How many events the account has but doesn't let Friday read any more. They stay as she last
+    /// saw them.
+    pub held_back: u32,
 }
 
 /// One integration, and whether the user has connected it.
@@ -119,6 +152,8 @@ impl Integration {
             connected: false,
             last_refresh: None,
             problem: None,
+            calendars: Vec::new(),
+            held_back: 0,
         })
     }
 
@@ -141,6 +176,72 @@ impl Integration {
         self.state.connected = false;
         self.state.last_refresh = None;
         self.state.problem = None;
+        self.state.calendars.clear();
+        self.state.held_back = 0;
+    }
+
+    /// The ids of the calendars to read. `None` before the first time, when all have to be looked at
+    /// to know which ones the user wants.
+    pub fn chosen_calendars(&self) -> Option<Vec<String>> {
+        let chosen = self.calendars.iter().filter(|calendar| calendar.chosen);
+        (!self.calendars.is_empty()).then(|| chosen.map(|calendar| calendar.id.clone()).collect())
+    }
+
+    /// Takes over the calendars that the account lists now. The first time, Friday goes on with those
+    /// that already have events here (`in_use`), and the account's main one. After that, a new
+    /// one waits until the user chooses it.
+    pub fn see_calendars(&mut self, found: &[FoundCalendar], in_use: &HashSet<String>) {
+        let before = std::mem::take(&mut self.state.calendars);
+        let seen = |calendar: &FoundCalendar| {
+            let known = before.iter().find(|known| known.id == calendar.id);
+            let busy_only = calendar
+                .busy_only
+                .unwrap_or_else(|| known.is_some_and(|known| known.busy_only));
+            let wanted = match known {
+                Some(known) => known.chosen,
+                None => before.is_empty() && (calendar.main || in_use.contains(&calendar.id)),
+            };
+            AccountCalendar {
+                id: calendar.id.clone(),
+                name: calendar.name.clone(),
+                chosen: wanted && !busy_only,
+                busy_only,
+            }
+        };
+        self.state.calendars = found.iter().map(seen).collect();
+    }
+
+    /// The next time counts as the first.
+    pub fn disregard_calendars(&mut self) {
+        self.state.calendars.clear();
+    }
+
+    /// The user's choice: these and no others.
+    pub fn choose_calendars(&mut self, ids: &[String]) -> Result<()> {
+        self.expect_connected()?;
+        if self.calendars.is_empty() {
+            bail!("`{}` has no calendars to choose from", self.name);
+        }
+        for id in ids {
+            let known = self.calendars.iter().find(|calendar| calendar.id == *id);
+            let Some(known) = known else {
+                bail!("`{}` doesn't have that calendar any more; refresh it", self.name);
+            };
+            if known.busy_only {
+                bail!(
+                    "the calendar `{}` only shows when somebody is busy, so there's nothing to read",
+                    known.name
+                );
+            }
+        }
+        for calendar in &mut self.state.calendars {
+            calendar.chosen = ids.contains(&calendar.id);
+        }
+        Ok(())
+    }
+
+    pub fn hold_back(&mut self, events: usize) {
+        self.state.held_back = u32::try_from(events).unwrap_or(u32::MAX);
     }
 
     pub fn refreshed(&mut self, now: Timestamp) -> Result<()> {
@@ -194,6 +295,47 @@ mod tests {
         for bad in ["", "My", "a_b", "a b", "../x", "ñ", "a-name-that-is-far-too-long"] {
             assert!(IntegrationName::new(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn friday_goes_on_with_the_calendars_in_use_and_new_ones_wait_for_the_user() {
+        let found = |id: &str, main, busy_only| FoundCalendar {
+            id: id.into(),
+            name: id.to_uppercase(),
+            main,
+            busy_only,
+        };
+        let mut google = Integration::new(Account::Google.integration());
+        google.connect(Timestamp::parse("2027-01-01T00:00:00Z").unwrap());
+        assert_eq!(google.chosen_calendars(), None);
+        let in_use = HashSet::from(["class".to_string(), "boss".to_string()]);
+        let first = [
+            found("me", true, Some(false)),
+            found("class", false, Some(false)),
+            found("hidden", false, Some(false)),
+            found("boss", false, Some(true)),
+        ];
+        google.see_calendars(&first, &in_use);
+        assert_eq!(google.chosen_calendars().unwrap(), ["me", "class"]);
+
+        google.choose_calendars(&["hidden".into()]).unwrap();
+        google.see_calendars(
+            &[
+                found("me", true, None),
+                found("hidden", false, None),
+                found("new", false, None),
+            ],
+            &in_use,
+        );
+        assert_eq!(google.chosen_calendars().unwrap(), ["hidden"]);
+        google.choose_calendars(&[]).unwrap();
+        assert_eq!(google.chosen_calendars().unwrap(), Vec::<String>::new());
+        assert!(google.choose_calendars(&["class".into()]).is_err(), "it's gone");
+
+        google.see_calendars(&first, &in_use);
+        assert!(google.choose_calendars(&["boss".into()]).is_err());
+        google.disconnect();
+        assert!(google.calendars.is_empty());
     }
 
     #[test]

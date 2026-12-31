@@ -437,7 +437,7 @@ file, because pointing a provider at another server would send it the user's key
 `init_config` writes the annotated example if there's no file. `reload_credentials` reads
 keys from the keychain again, after a client changed one.
 
-### list_integrations, connect_integration, disconnect_integration, refresh_integration
+### list_integrations, connect_integration, preview_disconnect, disconnect_integration, choose_calendars, refresh_integration
 
 ```json
 {"type": "list_integrations"}
@@ -458,9 +458,28 @@ Disconnecting one removes it from the keychain.
 time; `problem` says what to do). `last_refresh` is the last time it answered, and `tools` how
 many tools it offers now.
 
-The last three reply when the server has answered or failed, which can take up to 30 seconds.
+`disconnect_integration`, `connect_integration`, `choose_calendars` and `refresh_integration` reply when the server has answered or failed, which can take up to 30 seconds.
 If connecting fails the reply is `error` and it stays as it was. If refreshing fails the reply
 is still `integration`, with the `problem`.
+
+`google` also has `calendars`, once it was read, and `held_back` if Google has events that it doesn't let Friday read
+any more. `choose_calendars` takes the ids of the calendars to read, reads them at once, and drops what came from the
+others. One that's `busy_only` can't be chosen.
+
+```json
+{"type": "choose_calendars", "name": "google", "calendars": ["me@example.com"]}
+{"type": "integration", "integration": {"name": "google", "state": "connected", "held_back": 2, "calendars": [
+  {"id": "me@example.com", "name": "Me", "chosen": true, "busy_only": false}, "..."], "...": "..."}}
+```
+
+Disconnecting `google` deletes the events that were copied from it. `preview_disconnect` says how many, for a client to
+tell the user before it disconnects, and which chats have something from Google in them. For the others, whose copies
+stay, everything is 0.
+
+```json
+{"type": "preview_disconnect", "name": "google"}
+{"type": "disconnect_preview", "events": 120, "with_notes": 3, "chats": [{"id": "...", "title": "...", "...": "..."}]}
+```
 
 Refreshing `google` also brings the plan's calendar up to date, if the plan is copied to it. How that went is in
 `plan_calendar`, as in [the plan](#the-plan). One side can fail and the other not:
@@ -543,7 +562,7 @@ Answers at once, even while loading.
 | --- | --- |
 | 1 | Phase 1: `chat` with a client-chosen session name, `reset`, `status`. |
 | 2 | Phase 2: stored conversations (`turn_started`, `list_conversations`, `get_conversation`, `rename_conversation`, `archive_conversation`), `subscribe` and events, `protocol` in `status`; `reset` removed. |
-| 3 | Phase 3: approvals have ids and can be answered from any connection (`answer_approval` replaces `confirm`); turns outlive their client; `cancel_turn`, `text_delta`, work board, schedule, audit and settings requests; `status` has a `state`; a malformed line gets `error` instead of closing the connection. Added since: `delete_conversation`, `conversation_deleted`; in Phase 4 the integration requests, `integration_updated`, an optional `reason` on approvals and `confirm_request`, `private_provider` and `keys` in the settings, and `search_key` in `status`; in Phase 5 the requests about [the plan](#the-plan), `plan_updated`, `set_event_busy`, milestones (`parent_id` on goals) and study material (`material` on tasks), `planner` in the settings, and `planning` in `status`; `fallback_models` in the settings and `used_up` in `status`; after it, `plan_calendar` in `integration`, `place_task`, `sort_tasks` and `placed` on tasks, `list_leftovers`, `delete_leftover`, `answer_leftover`, and `leftovers` and `asking` in the plan's `calendar`. |
+| 3 | Phase 3: approvals have ids and can be answered from any connection (`answer_approval` replaces `confirm`); turns outlive their client; `cancel_turn`, `text_delta`, work board, schedule, audit and settings requests; `status` has a `state`; a malformed line gets `error` instead of closing the connection. Added since: `delete_conversation`, `conversation_deleted`; in Phase 4 the integration requests, `integration_updated`, an optional `reason` on approvals and `confirm_request`, `private_provider` and `keys` in the settings, and `search_key` in `status`; in Phase 5 the requests about [the plan](#the-plan), `plan_updated`, `set_event_busy`, milestones (`parent_id` on goals) and study material (`material` on tasks), `planner` in the settings, and `planning` in `status`; `fallback_models` in the settings and `used_up` in `status`; after it, `plan_calendar` in `integration`, `place_task`, `sort_tasks` and `placed` on tasks, `list_leftovers`, `delete_leftover`, `answer_leftover`, `leftovers` and `asking` in the plan's `calendar`, `choose_calendars`, `preview_disconnect`, `disconnect_preview`, and `calendars` and `held_back` on integrations. |
 
 ## Adding a message
 

@@ -16,7 +16,7 @@ use friday_domain::integrations::{Account, Integration, IntegrationName, Integra
 use friday_domain::settings::SettingsRepository;
 use tokio::sync::watch;
 
-use crate::imports::ImportService;
+use crate::imports::{Copied, ImportService};
 use crate::ports::{
     AccountItems, Clock, EventPublisher, IntegrationHost, IntegrationKind, Mailbox, Opened, Tool, ToolRegistry,
 };
@@ -150,7 +150,7 @@ impl IntegrationService {
         let mut integration = self.find(&name).await?;
         let (tools, problem) = match self.host.open(&name, &kind).await {
             Ok(opened) => {
-                let problem = self.copy(&name, opened.items.clone()).await.err();
+                let problem = self.copy(&mut integration, opened.items.clone()).await.err();
                 (Some(opened), problem)
             }
             Err(err) => (None, Some(err)),
@@ -168,8 +168,18 @@ impl IntegrationService {
         self.keep(integration, tools).await
     }
 
+    /// What disconnecting it would delete, for the user to know before they do it. `None` for one
+    /// whose copies stay.
+    pub async fn before_disconnecting(&self, given: &str) -> Result<Option<Copied>> {
+        match Account::of(&IntegrationName::new(given)?) {
+            Some(account) if account.is_forgotten_when_disconnected() => Ok(Some(self.imports.copied(account).await?)),
+            _ => Ok(None),
+        }
+    }
+
     /// Stops it and forgets its tools, and for an account how to sign in. What was copied from it
-    /// stays. Works even if it's no longer in the settings.
+    /// stays, unless the account [doesn't allow that](Account::is_forgotten_when_disconnected). Works
+    /// even if it's no longer in the settings.
     pub async fn disconnect(&self, given: &str) -> Result<IntegrationView> {
         let name = IntegrationName::new(given)?;
         if !self.saved().await?.contains_key(&name) {
@@ -183,6 +193,9 @@ impl IntegrationService {
         let view = self.keep(integration, None).await?;
         if let Some(account) = Account::of(&name) {
             self.items().remove(&account);
+            if account.is_forgotten_when_disconnected() {
+                self.imports.forget(account).await?;
+            }
             self.host
                 .sign_out(account)
                 .await
@@ -198,9 +211,32 @@ impl IntegrationService {
         let _changing = self.change(&name).await;
         let integration = self.find(&name).await?;
         integration.expect_connected()?;
-        match self.host.open(&name, &kind).await {
+        self.reopen(integration, &kind).await
+    }
+
+    /// Reads only these calendars of an account from now on, and copies what's in them at once. What
+    /// came from the others goes.
+    pub async fn choose_calendars(&self, given: &str, ids: &[String]) -> Result<IntegrationView> {
+        let (name, kind) = self.configured(given).await?;
+        let _changing = self.change(&name).await;
+        let mut integration = self.find(&name).await?;
+        integration.choose_calendars(ids)?;
+        // The choice counts even if the account can't be read right now.
+        self.repository.save(&integration).await?;
+        let items = Account::of(&name).and_then(|account| self.items().get(&account).cloned());
+        match items {
+            Some(items) => {
+                let copied = self.copy(&mut integration, Some(items)).await;
+                self.outcome(integration, None, copied).await
+            }
+            None => self.reopen(integration, &kind).await,
+        }
+    }
+
+    async fn reopen(&self, mut integration: Integration, kind: &IntegrationKind) -> Result<IntegrationView> {
+        match self.host.open(&integration.name, kind).await {
             Ok(opened) => {
-                let copied = self.copy(&name, opened.items.clone()).await;
+                let copied = self.copy(&mut integration, opened.items.clone()).await;
                 self.outcome(integration, Some(opened), copied).await
             }
             // Its tools stay: calling one starts it again, or says what's wrong.
@@ -216,9 +252,9 @@ impl IntegrationService {
             return self.refresh(name.as_str()).await;
         };
         let _changing = self.change(&name).await;
-        let integration = self.find(&name).await?;
+        let mut integration = self.find(&name).await?;
         integration.expect_connected()?;
-        let copied = self.copy(&name, Some(items)).await;
+        let copied = self.copy(&mut integration, Some(items)).await;
         self.outcome(integration, None, copied).await
     }
 
@@ -236,10 +272,10 @@ impl IntegrationService {
     }
 
     /// Copies what an account has now. The others have nothing to copy.
-    async fn copy(&self, name: &IntegrationName, items: Option<Arc<dyn AccountItems>>) -> Result<()> {
-        match (Account::of(name), items) {
-            (Some(account), Some(items)) => self.imports.import(account, items.as_ref()).await,
-            _ => Ok(()),
+    async fn copy(&self, integration: &mut Integration, items: Option<Arc<dyn AccountItems>>) -> Result<()> {
+        match items {
+            Some(items) => self.imports.import(integration, items.as_ref()).await,
+            None => Ok(()),
         }
     }
 
@@ -449,7 +485,7 @@ mod tests {
 
     #[async_trait]
     impl AccountItems for Course {
-        async fn fetch(&self, window: ImportWindow) -> Result<FoundItems> {
+        async fn fetch(&self, window: ImportWindow, _calendars: Option<&[String]>) -> Result<FoundItems> {
             if self.expired.load(Ordering::SeqCst) {
                 bail!("sign in again");
             }

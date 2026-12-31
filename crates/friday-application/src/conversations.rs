@@ -45,6 +45,18 @@ impl ConversationService {
         self.conversations.list(&query).await
     }
 
+    /// Every conversation that something from `source` was read in, archived ones too.
+    pub async fn with_content_of(&self, source: &str) -> Result<Vec<Conversation>> {
+        let all = ConversationQuery {
+            limit: u32::MAX,
+            include_archived: true,
+            ..Default::default()
+        };
+        let mut found = self.conversations.list(&all).await?;
+        found.retain(|conversation| conversation.private.includes(source));
+        Ok(found)
+    }
+
     /// A conversation with everything said in it.
     pub async fn read(&self, given: &str) -> Result<(Conversation, Vec<StoredMessage>)> {
         let id = self.resolve(given).await?;

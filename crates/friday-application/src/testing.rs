@@ -107,6 +107,12 @@ impl EventRepository for NoCalendar {
     async fn import(&self, _source: &str, _now: Timestamp, reconcile: Reconcile<'_, CalendarEvent>) -> Result<usize> {
         Ok(reconcile(Vec::new()).len())
     }
+    async fn imported(&self, _source: &str) -> Result<Vec<CalendarEvent>> {
+        Ok(Vec::new())
+    }
+    async fn forget(&self, _source: &str) -> Result<usize> {
+        Ok(0)
+    }
 }
 
 pub struct NoPlan;

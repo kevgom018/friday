@@ -519,8 +519,24 @@ pub enum IntegrationCommand {
         #[arg(long)]
         saved: bool,
     },
-    /// Stop an integration. For an account, this also removes the saved sign-in.
-    Disconnect { name: String },
+    /// Stop an integration. For an account, this also removes the saved sign-in, and for Google what
+    /// was copied from it.
+    Disconnect {
+        name: String,
+        /// Don't ask first.
+        #[arg(long)]
+        yes: bool,
+    },
+    /// See an account's calendars, and choose which ones Friday reads.
+    Calendars {
+        name: String,
+        /// Read this one too. Can be given more than once.
+        #[arg(long, value_name = "CALENDAR")]
+        read: Vec<String>,
+        /// Don't read this one, and delete what was copied from it. Can be given more than once.
+        #[arg(long, value_name = "CALENDAR")]
+        leave_out: Vec<String>,
+    },
     /// Start an integration again, and copy what's new in an account.
     Refresh { name: String },
 }

@@ -1,6 +1,8 @@
 //! Google Calendar and Gmail (docs/decisions/0026-google-sign-in.md).
 
+mod check;
 mod client;
+mod events;
 mod plan;
 mod reader;
 mod tools;
@@ -13,6 +15,7 @@ use serde_json::{Value, json};
 use super::oauth::{self, OAuthClient, Service, SignIn};
 use super::{Purpose, on_this_computer};
 
+pub use check::check;
 pub use plan::GooglePlan;
 pub use reader::GoogleReader;
 
@@ -36,7 +39,6 @@ struct Addresses {
     sign_in: String,
     token: String,
     revoke: String,
-    calendar: String,
     mail: String,
     /// Google's calendar server for AI agents, as programs get it that can't show its questions. It
     /// has nothing that deletes.
@@ -52,7 +54,6 @@ impl Addresses {
                 sign_in: "https://accounts.google.com/o/oauth2/v2/auth".into(),
                 token: "https://oauth2.googleapis.com/token".into(),
                 revoke: "https://oauth2.googleapis.com/revoke".into(),
-                calendar: "https://www.googleapis.com/calendar/v3".into(),
                 mail: "https://gmail.googleapis.com/gmail/v1".into(),
                 calendar_tools: "https://calendarmcp.googleapis.com/mcp/v1self".into(),
                 calendar_with_questions: "https://calendarmcp.googleapis.com/mcp/v1".into(),
@@ -63,7 +64,6 @@ impl Addresses {
                     sign_in: format!("{server}/auth"),
                     token: format!("{server}/token"),
                     revoke: format!("{server}/revoke"),
-                    calendar: format!("{server}/calendar/v3"),
                     mail: format!("{server}/gmail/v1"),
                     calendar_tools: format!("{server}/calendarmcp/mcp/v1self"),
                     calendar_with_questions: format!("{server}/calendarmcp/mcp/v1"),
@@ -107,7 +107,7 @@ pub async fn sign_in(settings: &GoogleSettings, client: OAuthClient) -> Result<S
 /// What the server gets from the daemon.
 pub(super) fn credential(settings: &GoogleSettings, access: &oauth::Access) -> Result<Value> {
     let addresses = Addresses::of(settings)?;
-    Ok(json!({ "token": access.token, "calendar": addresses.calendar, "mail": addresses.mail }))
+    Ok(json!({ "token": access.token, "calendar": addresses.calendar_tools, "mail": addresses.mail }))
 }
 
 /// Tells Google that Friday won't need this any more.

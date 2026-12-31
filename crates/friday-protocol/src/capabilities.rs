@@ -316,10 +316,16 @@ capabilities! {
         app: "Settings → Connections → Connect",
     }
     DisconnectIntegration {
-        title: "Disconnect an integration",
-        messages: ["disconnect_integration"],
-        cli: ["integrations disconnect weather"],
+        title: "Disconnect an integration, and see what goes with it",
+        messages: ["preview_disconnect", "disconnect_integration"],
+        cli: ["integrations disconnect weather", "integrations disconnect google --yes"],
         app: "Settings → Connections → Disconnect",
+    }
+    ChooseCalendars {
+        title: "Choose which of an account's calendars Friday reads",
+        messages: ["list_integrations", "choose_calendars"],
+        cli: ["integrations calendars google", "integrations calendars google --read Classes --leave-out Holidays"],
+        app: "Settings → Connections → Google → Choose calendars",
     }
     RefreshIntegration {
         title: "Refresh an integration now",
@@ -387,9 +393,12 @@ pub fn of(message: &ClientMessage) -> &'static [Capability] {
         ClientMessage::UpdateSettings(_) => &[EditSettings],
         ClientMessage::InitConfig => &[InitConfig],
         ClientMessage::ReloadCredentials => &[SaveKey, RemoveKey],
-        ClientMessage::ListIntegrations => &[ViewIntegrations],
+        ClientMessage::ListIntegrations => &[ViewIntegrations, ChooseCalendars],
+        ClientMessage::ChooseCalendars { .. } => &[ChooseCalendars],
         ClientMessage::ConnectIntegration { .. } => &[SignIn, ConnectIntegration],
-        ClientMessage::DisconnectIntegration { .. } => &[DisconnectIntegration],
+        ClientMessage::PreviewDisconnect { .. } | ClientMessage::DisconnectIntegration { .. } => {
+            &[DisconnectIntegration]
+        }
         ClientMessage::RefreshIntegration { .. } => &[RefreshIntegration],
         ClientMessage::Subscribe => &[Watch],
         ClientMessage::Status => &[Status],
@@ -459,6 +468,7 @@ mod tests {
         let mut wire = json!({
             "text": "x", "conversation": "x", "title": "x", "approval": "x", "approve": true, "name": "x", "event": "x",
             "plan": "x", "version": 1, "block": "x", "task": "x", "item": "x", "status": "done", "on": true, "goal": "x", "link": "x", "question": "x",
+            "calendars": [],
             "type": kind,
         });
         if kind == "update_settings" || kind == "save_goal" || kind == "save_task" {

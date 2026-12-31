@@ -117,7 +117,16 @@ last_refresh: string | null,
 /**
  * How many tools it offers Friday now.
  */
-tools: number, };
+tools: number, 
+/**
+ * The account's calendars, if the user can choose which ones Friday reads.
+ */
+calendars?: Array<AccountCalendar>, 
+/**
+ * How many events the account has but doesn't let Friday read any more. They stay as she last saw
+ * them. Missing means none.
+ */
+held_back?: number, };
 
 export type IntegrationState = "disconnected" | "connected" | "failing";
 
@@ -180,6 +189,20 @@ leftovers: number,
  * How many of them Google has a question about, which the user hasn't answered.
  */
 asking: number, };
+
+export type AccountCalendar = { 
+/**
+ * For `choose_calendars`. Clients don't show it.
+ */
+id: string, name: string, 
+/**
+ * Whether Friday reads it.
+ */
+chosen: boolean, 
+/**
+ * It only says when somebody is busy, so it can't be chosen.
+ */
+busy_only: boolean, };
 
 export type Leftover = { 
 /**
@@ -391,7 +414,7 @@ start?: string, minutes?: number, } | { "type": "approve_plan", plan: string, ve
  * The `value` of one of the options. Missing if they closed the question: it can still be
  * asked again.
  */
-choice?: string, } | { "type": "set_block", block: string, status: BlockStatus, } | { "type": "move_block", block: string, start?: string, minutes?: number, } | { "type": "list_audit", limit?: number, before?: number, conversation?: string, outcome?: AuditOutcome, } | { "type": "get_settings" } | { "type": "update_settings" } & SettingsChanges | { "type": "init_config" } | { "type": "reload_credentials" } | { "type": "list_integrations" } | { "type": "connect_integration", name: string, } | { "type": "disconnect_integration", name: string, } | { "type": "refresh_integration", name: string, } | { "type": "subscribe" } | { "type": "status" };
+choice?: string, } | { "type": "set_block", block: string, status: BlockStatus, } | { "type": "move_block", block: string, start?: string, minutes?: number, } | { "type": "list_audit", limit?: number, before?: number, conversation?: string, outcome?: AuditOutcome, } | { "type": "get_settings" } | { "type": "update_settings" } & SettingsChanges | { "type": "init_config" } | { "type": "reload_credentials" } | { "type": "list_integrations" } | { "type": "connect_integration", name: string, } | { "type": "choose_calendars", name: string, calendars: Array<string>, } | { "type": "preview_disconnect", name: string, } | { "type": "disconnect_integration", name: string, } | { "type": "refresh_integration", name: string, } | { "type": "subscribe" } | { "type": "status" };
 
 export type Event = { "kind": "turn_started", conversation: string, text: string, source: string, } | { "kind": "text_delta", conversation: string, text: string, } | { "kind": "text", conversation: string, text: string, } | { "kind": "tool_started", conversation: string, name: string, input: JsonValue, } | { "kind": "tool_finished", conversation: string, name: string, ok: boolean, } | { "kind": "confirm_requested", approval: Approval, } | { "kind": "approval_resolved", approval: string, conversation: string, approved?: boolean, by?: string, } | { "kind": "turn_finished", conversation: string, ok: boolean, 
 /**
@@ -452,7 +475,19 @@ because?: LeftoverReason, } | { "type": "audit", items: Array<AuditEntry>, } | {
 /**
  * After refreshing Google: how the plan's calendar there went, if the plan is copied to it.
  */
-plan_calendar?: PlanCalendar, } | { "type": "event", event: Event, } | { "type": "ok" };
+plan_calendar?: PlanCalendar, } | { "type": "disconnect_preview", 
+/**
+ * Events copied from it, which are deleted.
+ */
+events: number, 
+/**
+ * How many of them have notes that the user wrote. Those go too.
+ */
+with_notes: number, 
+/**
+ * The chats that something from it was read in, which stay until the user deletes them.
+ */
+chats: Array<ConversationSummary>, } | { "type": "event", event: Event, } | { "type": "ok" };
 
 /** Everything the user can do (docs/decisions/0017). `parity.test.tsx` needs an entry for each. */
 export const CAPABILITIES = {
@@ -499,7 +534,8 @@ export const CAPABILITIES = {
   ViewIntegrations: ["list_integrations"],
   SignIn: ["connect_integration"],
   ConnectIntegration: ["connect_integration"],
-  DisconnectIntegration: ["disconnect_integration"],
+  DisconnectIntegration: ["preview_disconnect", "disconnect_integration"],
+  ChooseCalendars: ["list_integrations", "choose_calendars"],
   RefreshIntegration: ["refresh_integration"],
   Status: ["status"],
   StartDaemon: [],

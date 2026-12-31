@@ -44,6 +44,10 @@ impl PrivateSources {
         self.0.is_empty()
     }
 
+    pub fn includes(&self, source: &str) -> bool {
+        self.0.contains(source)
+    }
+
     /// These, without `source`: what would be news to it.
     pub fn except(&self, source: &str) -> Self {
         Self(self.0.iter().filter(|name| *name != source).cloned().collect())

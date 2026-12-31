@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import { ago, words } from "../format";
-import type { Integration, IntegrationState } from "../protocol";
+import type { AccountCalendar, Integration, IntegrationState } from "../protocol";
 import { useChange, useFriday, useRead } from "../state/friday";
 import type { Request } from "../transport";
-import { Action, Badge, Field, Problem, Sheet } from "../ui/parts";
+import { Action, Badge, Field, Problem, Sheet, Toggle } from "../ui/parts";
 import { OldEventsLine } from "./OldEvents";
 
 /** The user's accounts and the other services Friday can use, and how each is doing. */
@@ -112,9 +112,10 @@ const STATES: Record<IntegrationState, { tone: "ok" | "bad" | "idle"; label: str
 };
 
 function Connection({ integration }: { integration: Integration }) {
-  const { name, account, state, problem, last_refresh, tools } = integration;
+  const { name, account, state, problem, last_refresh, tools, calendars, held_back } = integration;
   const { host } = useFriday();
   const [signingIn, setSigningIn] = useState(false);
+  const [leaving, setLeaving] = useState(false);
   const { busy, error, send } = useChange();
   const title = words(name.replaceAll("-", " "));
   const { tone, label } = STATES[state];
@@ -137,6 +138,16 @@ function Connection({ integration }: { integration: Integration }) {
       </header>
       {/* What just went wrong here says more than what was wrong before. */}
       <Problem>{error ?? problem}</Problem>
+      {calendars && <CalendarsLine name={name} title={title} calendars={calendars} />}
+      {held_back && (
+        <p className="hint">
+          {title} no longer lets programs like Friday read{" "}
+          {held_back === 1
+            ? "1 event that it did before. It stays"
+            : `${held_back} events that it did before. They stay`}{" "}
+          here as Friday last saw {held_back === 1 ? "it" : "them"}, so check {title} for changes.
+        </p>
+      )}
       <footer>
         {state === "disconnected" ? (
           <Action
@@ -173,7 +184,9 @@ function Connection({ integration }: { integration: Integration }) {
               tone="danger"
               isDisabled={busy}
               aria-label={`Disconnect ${title}`}
-              onPress={() => send({ type: "disconnect_integration", name })}
+              onPress={() =>
+                name === FORGOTTEN ? setLeaving(true) : send({ type: "disconnect_integration", name })
+              }
             >
               Disconnect
             </Action>
@@ -181,7 +194,150 @@ function Connection({ integration }: { integration: Integration }) {
         )}
       </footer>
       {signingIn && <SignIn name={name} title={title} onClose={() => setSigningIn(false)} />}
+      {leaving && <Disconnect name={name} title={title} onClose={() => setLeaving(false)} />}
     </li>
+  );
+}
+
+/** The account whose copies go when it's disconnected. */
+const FORGOTTEN = "google";
+
+type SheetProps = { name: string; title: string; onClose: () => void };
+
+/** Says what goes with it first. The chats stay, so they're here to delete. */
+function Disconnect({ name, title, onClose }: SheetProps) {
+  const { data, error: unread } = useRead({ type: "preview_disconnect", name }, "disconnect_preview", {
+    onReturn: true,
+  });
+  const { busy, error, send } = useChange();
+  const [deleted, setDeleted] = useState<string[]>([]);
+  const chats = data?.chats.filter((chat) => !deleted.includes(chat.id)) ?? [];
+  return (
+    <Sheet title={`Disconnect ${title}?`} onClose={onClose}>
+      {data && (
+        <p>
+          {data.events === 1
+            ? `The event that Friday copied from ${title} is deleted from Friday`
+            : `The ${data.events} events that Friday copied from ${title} are deleted from Friday`}
+          {data.with_notes > 0 &&
+            (data.with_notes === 1
+              ? ", with your notes on one of them"
+              : `, with your notes on ${data.with_notes} of them`)}
+          . Nothing changes in {title} itself.
+        </p>
+      )}
+      {chats.length > 0 && (
+        <>
+          <p>Friday read something from {title} in these chats. They stay unless you delete them:</p>
+          <ul className="old-events" aria-label="Chats">
+            {chats.map((chat) => {
+              const called = chat.title ?? "Untitled chat";
+              return (
+                <li key={chat.id}>
+                  <span>{called}</span>
+                  <Action
+                    tone="danger"
+                    isDisabled={busy}
+                    aria-label={`Delete the chat ${called}`}
+                    onPress={async () => {
+                      if (await send({ type: "delete_conversation", conversation: chat.id }))
+                        setDeleted((before) => [...before, chat.id]);
+                    }}
+                  >
+                    Delete
+                  </Action>
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
+      <Problem>{error ?? unread?.message}</Problem>
+      <footer>
+        <Action onPress={onClose} autoFocus>
+          Cancel
+        </Action>
+        <Action
+          tone="danger"
+          isDisabled={busy || !data}
+          onPress={async () => {
+            if (await send({ type: "disconnect_integration", name })) onClose();
+          }}
+        >
+          Disconnect
+        </Action>
+      </footer>
+    </Sheet>
+  );
+}
+
+type CalendarsProps = { name: string; title: string; calendars: AccountCalendar[] };
+
+function CalendarsLine({ name, title, calendars }: CalendarsProps) {
+  const [open, setOpen] = useState(false);
+  const chosen = calendars.filter((calendar) => calendar.chosen).length;
+  return (
+    <div className="notice-line">
+      <p className="hint">
+        Reading {chosen} of {calendars.length === 1 ? "1 calendar" : `${calendars.length} calendars`}.
+      </p>
+      <Action onPress={() => setOpen(true)}>Choose calendars</Action>
+      {open && (
+        <ChooseCalendars name={name} title={title} calendars={calendars} onClose={() => setOpen(false)} />
+      )}
+    </div>
+  );
+}
+
+/** Google doesn't tell programs like Friday which calendars the user keeps visible there. */
+function ChooseCalendars({ name, title, calendars, onClose }: CalendarsProps & SheetProps) {
+  const [chosen, setChosen] = useState(() => calendars.filter((one) => one.chosen).map((one) => one.id));
+  const { busy, error, send } = useChange();
+  const leftOut = calendars.some((one) => one.chosen && !chosen.includes(one.id));
+  return (
+    <Sheet title={`Calendars in ${title}`} onClose={onClose}>
+      <p className="hint">
+        Friday reads the ones that are on. A new calendar stays off until you turn it on here.
+      </p>
+      <ul className="calendars" aria-label="Calendars">
+        {calendars.map(({ id, name: called, busy_only }) => (
+          <li key={id}>
+            {busy_only ? (
+              <span className="hint">
+                {called} only shows when somebody is busy, so there’s nothing to read.
+              </span>
+            ) : (
+              <Toggle
+                isSelected={chosen.includes(id)}
+                onChange={(on) =>
+                  setChosen((before) => (on ? [...before, id] : before.filter((one) => one !== id)))
+                }
+              >
+                {called}
+              </Toggle>
+            )}
+          </li>
+        ))}
+      </ul>
+      {leftOut && <p>The events of a calendar that you turn off leave the Schedule.</p>}
+      <p className="hint">
+        With an account from a school or a company, {title} can leave out events that somebody outside it
+        made, without telling Friday.
+      </p>
+      <Problem>{error}</Problem>
+      <footer>
+        <Action onPress={onClose}>Cancel</Action>
+        <Action
+          tone="primary"
+          isDisabled={busy}
+          onPress={async () => {
+            if (await send({ type: "choose_calendars", name, calendars: chosen })) onClose();
+          }}
+        >
+          {busy ? "Reading…" : "Save"}
+        </Action>
+      </footer>
+    </Sheet>
   );
 }
 
@@ -224,12 +380,12 @@ const CLIENTS: Record<string, { steps: React.ReactNode; page: string; hasSecret:
   },
   google: {
     hasSecret: true,
-    page: "https://console.cloud.google.com/auth/overview/personal",
+    page: "https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp,tasksmcp&clientType=desktop&isAgent=true",
     steps: (
       <>
-        Friday reads Google through a client of your own. Create one in Google Cloud for a Desktop app, and
-        copy its ID and secret here: Google shows the secret only once. Then enable the Gmail API and the
-        Google Calendar API in its API library.
+        Friday reads Google through a client of your own. On Google’s page, choose or create a project, and
+        create a client for a Desktop app, for an AI-powered agent. Copy its ID and secret here: Google shows
+        the secret only once. The page also turns on the APIs that Friday needs.
       </>
     ),
   },

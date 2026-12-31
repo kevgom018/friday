@@ -635,6 +635,28 @@ pub struct Integration {
     pub last_refresh: Option<String>,
     /// How many tools it offers Friday now.
     pub tools: u32,
+    /// The account's calendars, if the user can choose which ones Friday reads.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(test, ts(optional, as = "Option<Vec<AccountCalendar>>"))]
+    pub calendars: Vec<AccountCalendar>,
+    /// How many events the account has but doesn't let Friday read any more. They stay as she last saw
+    /// them. Missing means none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub held_back: Option<u32>,
+}
+
+/// One of the calendars in an account.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct AccountCalendar {
+    /// For `choose_calendars`. Clients don't show it.
+    pub id: String,
+    pub name: String,
+    /// Whether Friday reads it.
+    pub chosen: bool,
+    /// It only says when somebody is busy, so it can't be chosen.
+    pub busy_only: bool,
 }
 
 /// Whether Friday can answer.

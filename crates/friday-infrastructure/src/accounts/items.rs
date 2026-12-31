@@ -4,8 +4,9 @@ use std::collections::BTreeSet;
 
 use anyhow::Result;
 use chrono::TimeDelta;
-use friday_application::ports::FoundItems;
+use friday_application::ports::{FoundItems, MissingEvent, Whereabouts};
 use friday_application::time::parse_local_datetime;
+use friday_domain::integrations::FoundCalendar;
 use friday_domain::mail::{MailQuery, ReceivedEmail};
 use friday_domain::schedule::{Availability, EventImport, ImportedEvent, TimeSpan};
 use friday_domain::work::{DueDate, ImportedTask, TaskImport};
@@ -30,6 +31,58 @@ pub struct Items {
     pub events: Vec<EventItem>,
     /// See [`EventImport::complete`].
     pub events_complete: bool,
+    /// See [`FoundItems::calendars`].
+    pub calendars: Option<Vec<CalendarItem>>,
+}
+
+/// A [`FoundCalendar`].
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct CalendarItem {
+    pub id: String,
+    pub name: String,
+    pub main: bool,
+    pub busy_only: Option<bool>,
+}
+
+/// A [`MissingEvent`].
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MissingItem {
+    pub external_id: String,
+    pub calendar: Option<String>,
+}
+
+/// A [`Whereabouts`].
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WhereaboutsItem {
+    Gone,
+    There(Box<EventItem>),
+    HeldBack,
+    Unknown,
+}
+
+impl From<&MissingEvent> for MissingItem {
+    fn from(event: &MissingEvent) -> Self {
+        Self {
+            external_id: event.external_id.clone(),
+            calendar: event.calendar.clone(),
+        }
+    }
+}
+
+impl WhereaboutsItem {
+    pub fn answer(self) -> Whereabouts {
+        match self {
+            Self::Gone => Whereabouts::Gone,
+            Self::HeldBack => Whereabouts::HeldBack,
+            Self::Unknown => Whereabouts::Unknown,
+            // It's there, so one that makes no sense isn't gone.
+            Self::There(event) => match event.imported() {
+                Ok(event) => Whereabouts::There(Box::new(event)),
+                Err(_) => Whereabouts::Unknown,
+            },
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -48,6 +101,9 @@ pub struct EventItem {
     /// Marked as not taking up the user's time.
     #[serde(default)]
     pub free: bool,
+    /// The id of the calendar it's in, for accounts with a choice of them.
+    #[serde(default)]
+    pub calendar: Option<String>,
 }
 
 /// A [`MailQuery`].
@@ -132,7 +188,17 @@ impl Items {
             events: EventImport {
                 complete: self.events_complete && events.len() == count,
                 events,
+                ..Default::default()
             },
+            calendars: self.calendars.map(|all| {
+                let found = all.into_iter().map(|calendar| FoundCalendar {
+                    id: calendar.id,
+                    name: calendar.name,
+                    main: calendar.main,
+                    busy_only: calendar.busy_only,
+                });
+                found.collect()
+            }),
         })
     }
 }
@@ -155,6 +221,7 @@ impl EventItem {
             } else {
                 Availability::Busy
             },
+            calendar: self.calendar,
         })
     }
 }

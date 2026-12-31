@@ -576,11 +576,12 @@ struct Google(Vec<ImportedEvent>);
 
 #[async_trait::async_trait]
 impl AccountItems for Google {
-    async fn fetch(&self, _window: ImportWindow) -> anyhow::Result<FoundItems> {
+    async fn fetch(&self, _window: ImportWindow, _calendars: Option<&[String]>) -> anyhow::Result<FoundItems> {
         Ok(FoundItems {
             events: EventImport {
                 events: self.0.clone(),
                 complete: true,
+                ..Default::default()
             },
             ..Default::default()
         })
@@ -601,6 +602,7 @@ async fn copies_that_come_back_with_the_users_calendar_arent_events() {
         description: event["description"].as_str().map(str::to_string),
         link: None,
         availability: Availability::Busy,
+        calendar: None,
     };
     let mut events: Vec<_> = world.google.agenda().events.iter().map(seen).collect();
     // The user can write over the note, and anyone can write something like it.
@@ -616,8 +618,12 @@ async fn copies_that_come_back_with_the_users_calendar_arent_events() {
         Arc::new(NoEvents),
         world.planner.clock.clone(),
     );
+    let google = friday_domain::integrations::Account::Google.integration();
     import
-        .import(friday_domain::integrations::Account::Google, &Google(events))
+        .import(
+            &mut friday_domain::integrations::Integration::new(google),
+            &Google(events),
+        )
         .await
         .unwrap();
     use friday_domain::schedule::EventRepository;

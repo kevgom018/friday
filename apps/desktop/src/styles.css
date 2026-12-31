@@ -1665,6 +1665,10 @@ details pre {
   border-bottom: 1px solid var(--line);
 }
 
+.calendars li {
+  padding: 6px 0;
+}
+
 .question {
   display: grid;
   gap: 12px;

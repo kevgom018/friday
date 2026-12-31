@@ -3,11 +3,15 @@
 //! only your user can open. Protocol: docs/ipc-protocol.md.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};
 use friday_domain::integrations::Account;
-use friday_infrastructure::accounts;
+use friday_infrastructure::accounts::{self, Accounts, google};
+use friday_infrastructure::paths;
+use friday_infrastructure::secrets::Keychain;
+use friday_infrastructure::settings::TomlSettings;
 use tracing_subscriber::EnvFilter;
 
 #[derive(Parser)]
@@ -28,14 +32,24 @@ enum Command {
     /// Read one of the user's accounts for the daemon, which starts this itself.
     #[command(name = accounts::SERVE, hide = true)]
     ServeAccount { account: String },
+    /// Compare what's in Google with what Friday has, in numbers. Changes nothing.
+    #[command(hide = true)]
+    CheckGoogle,
 }
 
 #[tokio::main]
 async fn main() -> Result<()> {
     let args = Args::parse();
-    if let Some(Command::ServeAccount { account }) = args.command {
+    match args.command {
         // Without a log: it could quote what it reads.
-        return accounts::run(Account::parse(&account)?).await;
+        Some(Command::ServeAccount { account }) => return accounts::run(Account::parse(&account)?).await,
+        Some(Command::CheckGoogle) => {
+            let settings = TomlSettings::locate(args.config.as_deref())?;
+            let accounts = Accounts::new(Arc::new(Keychain::open()), Arc::new(settings));
+            println!("{}", google::check(&accounts, &paths::database_file()?).await?);
+            return Ok(());
+        }
+        None => {}
     }
     tracing_subscriber::fmt()
         // launchd and systemd both keep stderr (packaging/).

@@ -256,7 +256,18 @@ pub enum ClientMessage {
     ConnectIntegration {
         name: String,
     },
-    /// Stop one. Friday can't use it until it's connected again.
+    /// Read these calendars of an account and no others, and copy what's in them now. What came from
+    /// the others goes. They're the ids in [`Integration::calendars`].
+    ChooseCalendars {
+        name: String,
+        calendars: Vec<String>,
+    },
+    /// What disconnecting one deletes, to tell the user before they do it.
+    PreviewDisconnect {
+        name: String,
+    },
+    /// Stop one. Friday can't use it until it's connected again. What was copied from an account
+    /// stays, except from Google, whose terms ask for it to go.
     DisconnectIntegration {
         name: String,
     },
@@ -443,6 +454,15 @@ pub enum DaemonMessage {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(test, ts(optional))]
         plan_calendar: Option<PlanCalendar>,
+    },
+    /// Nothing at all for what keeps what was copied from it.
+    DisconnectPreview {
+        /// Events copied from it, which are deleted.
+        events: u32,
+        /// How many of them have notes that the user wrote. Those go too.
+        with_notes: u32,
+        /// The chats that something from it was read in, which stay until the user deletes them.
+        chats: Vec<ConversationSummary>,
     },
     Event {
         event: Event,

@@ -110,6 +110,20 @@ If you lose the secret, add another in the [client's page](https://console.cloud
 and give Friday that one (**Use another client**, or `friday auth remove google-client` first).
 Google deletes clients that aren't used for six months.
 
+### Check Google first
+
+Before an update that changes how Friday reads Google, compare the two without changing anything. From the
+repository, with the new code and before installing it:
+
+```sh
+cargo run --release -p fridayd -- check-google
+```
+
+It uses the sign-in that Friday has (macOS may ask whether this program can use it: choose **Allow**), reads
+your calendars, and prints only numbers. "Dates of repeating events" should be about as many as you have, and "gone
+there" about 0. If many are "held back", your school or company doesn't let programs like Friday read them: Friday
+keeps them as they are, but won't see changes.
+
 ## The plan in Google Calendar
 
 Optional, and apart from reading your calendar ([why](decisions/0033-the-plan-in-google-calendar.md)):
@@ -203,11 +217,13 @@ The app uses the same variables, and may run next to your usual one:
 | "your Google Cloud project doesn't have the Gmail API and the Google Calendar API turned on" | Step 4 of [Connect Google](#connect-google). It can take a few minutes to work. |
 | Google's page says `client_user_mismatch` | Personal mode only works with the Google account that created the project. Choose that one in the browser. |
 | "there's no calendar called "Friday"" | Friday writes only to a calendar that you made and own, with that name. See [The plan in Google Calendar](#the-plan-in-google-calendar). |
-| "Google Calendar doesn't let Friday in" | The Google Calendar MCP API isn't on in the project of the client that writes, or you left a box unticked. Turn it on, or sign in again. |
+| "Google Calendar doesn't let Friday in" | The Google Calendar MCP API isn't on in the client's project, or you left a box unticked. [Turn it on](https://console.cloud.google.com/flows/enableapi?apiid=calendarmcp.googleapis.com), or sign in again. |
 | "Google Calendar wants you to confirm this yourself" | Friday never confirms for you. Make that change in Google Calendar, or turn the copy off. |
 | Events say "Not planned any more" | Their blocks were taken out of the plan, and Friday couldn't delete them by herself. Settings → Connections → Old events, or `friday plan calendar clean-up`, says why and tries again. One that isn't listed there may be a copy that you made, so delete it in Google Calendar. |
 | Google asks whether to allow Friday to use `delete_event` | That's Google making sure that you agree. Friday never answers for you. **Allow once** deletes that one event; **Don't allow** keeps it. |
-| A Google calendar is missing | Tick it in Google Calendar, then refresh. Those that only show "busy" aren't read. |
+| A Google calendar is missing | Turn it on under Settings → Connections → Google → Choose calendars, or with `friday integrations calendars google --read NAME`. Those that only show "busy" can't be read. |
+| A Google event is missing | If somebody outside your school or company made it, Google may not let programs like Friday read it. It can't be seen from here; your administrator decides that. |
+| "Google Calendar sent a repeating event without its dates" | Google changed its answers. Friday stops copying instead of losing events; look for an update. |
 | Microsoft says "Need admin approval" | Your university has to approve Friday, and usually won't for a personal program. Use [a calendar link](#connect-outlook). |
 | "your calendar isn't published at that link any more" | Someone unpublished it, or the university turned publishing off. Publish it again and give Friday the new link. |
 | Outlook's events only say "Busy" | The calendar was published without its details. Publish it again with all of them. |

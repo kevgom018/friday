@@ -58,7 +58,8 @@ each thing is done in the app, to see that it sends these messages.
 | See the integrations, how each is doing and when it last answered | `friday integrations` | Settings → Connections | `list_integrations` |
 | Sign in to an account (Moodle, Google or Outlook) and connect it | `friday integrations connect moodle`<br>`friday integrations connect google`<br>`friday integrations connect outlook` | Settings → Connections → Connect, for an account | `connect_integration` |
 | Connect an integration, so Friday can use it | `friday integrations connect weather`<br>`friday integrations connect moodle --saved` | Settings → Connections → Connect | `connect_integration` |
-| Disconnect an integration | `friday integrations disconnect weather` | Settings → Connections → Disconnect | `disconnect_integration` |
+| Disconnect an integration, and see what goes with it | `friday integrations disconnect weather`<br>`friday integrations disconnect google --yes` | Settings → Connections → Disconnect | `preview_disconnect`, `disconnect_integration` |
+| Choose which of an account's calendars Friday reads | `friday integrations calendars google`<br>`friday integrations calendars google --read Classes --leave-out Holidays` | Settings → Connections → Google → Choose calendars | `list_integrations`, `choose_calendars` |
 | Refresh an integration now | `friday integrations refresh weather` | Settings → Connections → Refresh | `refresh_integration` |
 | See whether fridayd is running, and its model | `friday status` | Bottom of the sidebar | `status` |
 | Start fridayd | `friday daemon start` | The screen shown when it isn't running | — |
@@ -365,12 +366,21 @@ dates and grades. She can't hand in or change anything there.
 
 - Connect with `friday integrations connect google`, or Settings → Connections. The first time, you
   create a client in Google Cloud ([how](operations.md#connect-google)).
-- She reads the calendars that are ticked in Google Calendar. Declined events and working
-  locations are left out. An event that's in two calendars appears once.
+- **You choose the calendars** she reads: Settings → Connections → Google → Choose calendars, or
+  `friday integrations calendars google --read Classes --leave-out Holidays`. She begins with your main one and those
+  that she already had events from; new ones stay off until you turn them on. Google doesn't tell her which ones you
+  keep visible there. Those that only show when somebody is busy can't be read.
+- Declined events and working locations are left out. An event that's in two calendars appears once.
 - Repeating events, all-day events, and moved or cancelled occurrences are as Google shows them.
 - Title, time, place and description follow Google. Your notes, and cancelling an event only for
   Friday, stay yours ([ADR 0024](decisions/0024-who-owns-imported-items.md)).
-- An event that Google no longer has disappears from the schedule; "Show cancelled" still has it.
+- An event that Google no longer has disappears from the schedule; "Show cancelled" still has it. If Google has it and
+  doesn't let Friday read it any more, it stays as she last saw it, and Connections says how many there are.
+- **With an account from a school or a company, Google can leave out events** that somebody outside it made, unless
+  the administrator allows it. For events that Friday never saw, she can't notice that.
+- **Disconnecting Google deletes the events that came from it**, and your notes on them. Friday says how many first,
+  and lists the chats where she read something from Google, for you to delete if you want
+  ([why](decisions/0039-reading-google-calendar-over-mcp.md)).
 
 ### Gmail
 

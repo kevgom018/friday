@@ -53,6 +53,7 @@ fn typescript() -> String {
         Suggestion,
         PlanChange,
         PlanCalendar,
+        AccountCalendar,
         Leftover,
         LeftoverReason,
         Question,

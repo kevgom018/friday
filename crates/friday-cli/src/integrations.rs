@@ -1,6 +1,8 @@
 //! `integrations`: see, connect, disconnect and refresh them, and sign in to accounts.
 
-use anyhow::{Result, bail};
+use std::io::Write;
+
+use anyhow::{Context, Result, bail};
 use friday_application::ports::SecretStore;
 use friday_domain::integrations::{Account, IntegrationName};
 use friday_domain::settings::{Settings, SettingsRepository};
@@ -9,11 +11,11 @@ use friday_infrastructure::accounts::{self, Purpose, moodle, outlook};
 use friday_infrastructure::launch;
 use friday_infrastructure::secrets::Keychain;
 use friday_infrastructure::settings::TomlSettings;
-use friday_protocol::{ClientMessage, DaemonMessage, Integration, IntegrationState, PlanCalendar};
+use friday_protocol::{AccountCalendar, ClientMessage, DaemonMessage, Integration, IntegrationState, PlanCalendar};
 
 use crate::args::IntegrationCommand;
 use crate::link::{Link, Place, unexpected};
-use crate::render::{dim, local_time, secret, visible};
+use crate::render::{conversation_line, dim, local_time, secret, visible};
 
 pub async fn integrations(place: &Place, command: Option<IntegrationCommand>) -> Result<()> {
     let mut link = Link::open(place).await?;
@@ -27,7 +29,16 @@ pub async fn integrations(place: &Place, command: Option<IntegrationCommand>) ->
             }
             ClientMessage::ConnectIntegration { name }
         }
-        Some(IntegrationCommand::Disconnect { name }) => ClientMessage::DisconnectIntegration { name },
+        Some(IntegrationCommand::Disconnect { name, yes }) => {
+            if !may_disconnect(&mut link, &name, yes).await? {
+                println!("Still connected.");
+                return Ok(());
+            }
+            ClientMessage::DisconnectIntegration { name }
+        }
+        Some(IntegrationCommand::Calendars { name, read, leave_out }) => {
+            return calendars(&mut link, name, &read, &leave_out).await;
+        }
         Some(IntegrationCommand::Refresh { name }) => ClientMessage::RefreshIntegration { name },
     };
     match link.request(request).await? {
@@ -47,10 +58,116 @@ pub async fn integrations(place: &Place, command: Option<IntegrationCommand>) ->
     }
 }
 
+/// Says what goes with it, and asks. Only Google's copies go (docs/decisions/0039).
+async fn may_disconnect(link: &mut Link, name: &str, yes: bool) -> Result<bool> {
+    let forgotten = IntegrationName::new(name).ok().and_then(|name| Account::of(&name));
+    if !forgotten.is_some_and(Account::is_forgotten_when_disconnected) {
+        return Ok(true);
+    }
+    let preview = ClientMessage::PreviewDisconnect { name: name.into() };
+    let DaemonMessage::DisconnectPreview {
+        events,
+        with_notes,
+        chats,
+    } = link.request(preview).await?
+    else {
+        bail!("fridayd couldn't say what disconnecting deletes");
+    };
+    println!(
+        "This deletes the {events} events that Friday copied from {name}, and your notes on {with_notes} of them."
+    );
+    println!("Nothing changes in {name} itself.");
+    if !chats.is_empty() {
+        println!("Friday read something from {name} in these chats. They stay until you delete them");
+        println!("(`friday delete CHAT`):");
+        for chat in &chats {
+            println!("  {}", conversation_line(chat));
+        }
+    }
+    if yes {
+        return Ok(true);
+    }
+    print!("Disconnect {name}? [y/N] ");
+    std::io::stdout().flush()?;
+    let mut answer = String::new();
+    std::io::stdin().read_line(&mut answer)?;
+    Ok(matches!(answer.trim().to_lowercase().as_str(), "y" | "yes"))
+}
+
+/// Shows the calendars of an account, after changing which ones are read if the user said so.
+async fn calendars(link: &mut Link, name: String, read: &[String], leave_out: &[String]) -> Result<()> {
+    let DaemonMessage::Integrations { items } = link.request(ClientMessage::ListIntegrations).await? else {
+        bail!("fridayd couldn't list the integrations");
+    };
+    let found = items.into_iter().find(|integration| integration.name == name);
+    let mut integration = found.with_context(|| format!("no integration named `{name}`"))?;
+    if !read.is_empty() || !leave_out.is_empty() {
+        let calendars = choice(&integration.calendars, read, leave_out)?;
+        match link.request(ClientMessage::ChooseCalendars { name, calendars }).await? {
+            DaemonMessage::Integration { integration: now, .. } => integration = now,
+            other => return unexpected(other),
+        }
+    }
+    if integration.calendars.is_empty() {
+        println!("There are no calendars to choose from. Only Google has them, once it's connected.");
+        return Ok(());
+    }
+    for calendar in &integration.calendars {
+        let mark = if calendar.chosen { "x" } else { " " };
+        let why = if calendar.busy_only {
+            dim("  only shows when somebody is busy")
+        } else {
+            String::new()
+        };
+        println!("[{mark}] {}{why}", calendar.name);
+    }
+    println!("{}", dim("Change it with --read CALENDAR and --leave-out CALENDAR."));
+    match integration.problem {
+        Some(problem) => bail!(problem),
+        None => Ok(()),
+    }
+}
+
+/// The ids of the calendars to read, after the user's changes. They name them as they're shown.
+fn choice(all: &[AccountCalendar], read: &[String], leave_out: &[String]) -> Result<Vec<String>> {
+    let named = |name: &String| {
+        let same = |calendar: &&AccountCalendar| {
+            calendar.id == *name || calendar.name.to_lowercase() == name.trim().to_lowercase()
+        };
+        let found: Vec<_> = all.iter().filter(same).collect();
+        match found[..] {
+            [] => bail!("there's no calendar called `{name}`"),
+            [one] => Ok(one),
+            // Only then does it help to see them.
+            _ => {
+                let ids: Vec<_> = found.iter().map(|calendar| calendar.id.as_str()).collect();
+                bail!(
+                    "{} calendars are called `{name}`; give one of these instead: {}",
+                    ids.len(),
+                    ids.join(", ")
+                )
+            }
+        }
+    };
+    let mut chosen: Vec<_> = all.iter().filter(|calendar| calendar.chosen).collect();
+    for name in read {
+        chosen.push(named(name)?);
+    }
+    for name in leave_out {
+        let out = named(name)?;
+        chosen.retain(|calendar| calendar.id != out.id);
+    }
+    let mut ids: Vec<_> = chosen.iter().map(|calendar| calendar.id.clone()).collect();
+    ids.sort();
+    ids.dedup();
+    Ok(ids)
+}
+
 /// How each side went, and everything that's wrong. A problem of one doesn't hide the other.
 fn outcome(integration: &Integration, plan: Option<&PlanCalendar>) -> (String, Vec<String>) {
     let mut said = line(integration);
     let mut problems = Vec::from_iter(integration.problem.clone());
+    said.push_str(&about_calendars(integration));
     if let Some(plan) = plan {
         let state = if plan.problem.is_none() {
             "up to date"
@@ -61,6 +178,25 @@ fn outcome(integration: &Integration, plan: Option<&PlanCalendar>) -> (String, V
         problems.extend(plan.problem.iter().map(|problem| format!("your plan there: {problem}")));
     }
     (said, problems)
+}
+
+/// How many calendars are read, and what the account keeps to itself. Nothing for the others.
+fn about_calendars(integration: &Integration) -> String {
+    let all = integration.calendars.len();
+    let mut said = String::new();
+    if all > 0 {
+        let chosen = integration.calendars.iter().filter(|calendar| calendar.chosen).count();
+        let how = format!("friday integrations calendars {}", integration.name);
+        said.push_str(&format!("\n  reading {chosen} of {all} calendars; choose with `{how}`"));
+    }
+    if let Some(events) = integration.held_back {
+        said.push_str(&format!(
+            "\n  {} doesn't let programs like Friday read {events} events that it did before; they stay as she last\n  \
+             saw them, so look there for changes",
+            integration.name
+        ));
+    }
+    said
 }
 
 /// Helps the user sign in, and saves what Friday needs in the keychain. The daemon only hears
@@ -84,11 +220,13 @@ async fn sign_in(place: &Place, account: Account) -> Result<()> {
                 Some(client) => client,
                 None => {
                     println!("Friday reads Google through a client of your own, which you create once:");
-                    println!("1. Go to https://console.cloud.google.com/auth/overview/personal and create a");
-                    println!("   project with a client for a Desktop app.");
+                    println!("1. Open this page, choose or create a project, and create a client for a Desktop app");
+                    println!("   for an AI-powered agent. The page also turns on the APIs that Friday needs:");
+                    println!(
+                        "   https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp,tasksmcp&clientType=desktop&isAgent=true"
+                    );
                     println!("2. Keep its client ID and secret: Google shows the secret only once.");
-                    println!("3. Enable the Gmail API and the Google Calendar API for that project:");
-                    println!("   https://console.cloud.google.com/apis/library");
+                    println!("The steps are under \"Connect Google\" in docs/operations.md.");
                     OAuthClient::new(
                         &visible("Client ID: ")?,
                         Some(&secret("Client secret (input hidden): ")?),
@@ -178,7 +316,7 @@ async fn list(link: &mut Link) -> Result<()> {
     match link.request(ClientMessage::ListIntegrations).await? {
         DaemonMessage::Integrations { items } => {
             for integration in &items {
-                println!("{}", line(integration));
+                println!("{}{}", line(integration), about_calendars(integration));
                 if let Some(problem) = &integration.problem {
                     println!("  {problem}");
                 }
@@ -223,6 +361,8 @@ mod tests {
             problem: problem.map(str::to_string),
             last_refresh: None,
             tools: 0,
+            calendars: Vec::new(),
+            held_back: None,
         };
         let plan = |problem: Option<&str>| PlanCalendar {
             problem: problem.map(str::to_string),
@@ -239,5 +379,33 @@ mod tests {
         let (said, problems) = outcome(&google(Some("offline")), Some(&plan(None)));
         assert!(said.ends_with("up to date") && problems == ["offline"], "{said}");
         assert!(!outcome(&google(None), None).0.contains("plan"));
+    }
+
+    #[test]
+    fn calendars_are_chosen_by_name() {
+        let calendar = |id: &str, name: &str, chosen| AccountCalendar {
+            id: id.into(),
+            name: name.into(),
+            chosen,
+            busy_only: false,
+        };
+        let all = [
+            calendar("1", "Me", true),
+            calendar("2", "Classes", false),
+            calendar("3", "Family", true),
+            calendar("4", "Family", false),
+        ];
+        let names = |names: &[&str]| names.iter().map(|name| name.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            choice(&all, &names(&["classes", "Me"]), &names(&["3"])).unwrap(),
+            ["1", "2"]
+        );
+        assert!(
+            choice(&all, &names(&["Family"]), &[])
+                .unwrap_err()
+                .to_string()
+                .contains("3, 4")
+        );
+        assert!(choice(&all, &names(&["Work"]), &[]).is_err());
     }
 }

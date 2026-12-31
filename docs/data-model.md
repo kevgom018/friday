@@ -72,12 +72,22 @@ erDiagram
         text shown_as
         text availability
         text private_sources
+        text calendar
     }
     integrations {
         text name PK
         int connected
         text last_refresh
         text problem
+        int held_back
+    }
+    account_calendars {
+        text integration PK, FK
+        text id PK
+        int place
+        text name
+        int chosen
+        int busy_only
     }
     routines {
         text id PK
@@ -211,7 +221,11 @@ Imported events also have `description`, `link` and `gone` (cancelled or removed
 calendar). Those, the title, times and `location` belong to the calendar; `notes` and `status` are
 the user's ([ADR 0024](decisions/0024-who-owns-imported-items.md)). Each occurrence of a repeating
 event is a row of its own. All-day events are read as dates at every import, so they keep their day
-when the computer's time zone changes.
+when the computer's time zone changes. `calendar` is the id of the one of Google's calendars that the event is in, so
+that switching that one off takes its events along. It's empty for other accounts, and until the first import after
+version 15. Disconnecting Google deletes its events
+([ADR 0039](decisions/0039-reading-google-calendar-over-mcp.md)); a task that was suggested for one stays, without
+its `event_id`.
 
 `shown_as` (`busy` or `free`) is how the event's calendar marks it, and `availability` the user's
 own answer, if they gave one. Whether an event takes up the user's time follows from both: the
@@ -281,7 +295,11 @@ long the output was, because it may be personal. Rows are never updated.
 
 One row per integration the user has ever connected. `connected` stays 1 while it's failing:
 `problem` then says what's wrong, and `last_refresh` when it last answered. How to start one is
-in `friday.toml`, and any key it needs is in the keychain, never here.
+in `friday.toml`, and any key it needs is in the keychain, never here. `held_back` counts the events that Google has
+and doesn't let Friday read any more.
+
+`account_calendars` has Google's calendars, in the order it lists them, and which ones the user `chose`. One that's
+`busy_only` doesn't say what its events are, so it can't be chosen. Disconnecting empties it.
 
 ## Conventions
 
@@ -328,6 +346,7 @@ in-process CLI can use the database at the same time.
 | 12 | `0012_milestones_and_material.sql` | `goals.parent_id` and `tasks.material`. |
 | 13 | `0013_task_places.sql` | `tasks.place`. |
 | 14 | `0014_leftovers.sql` | `block_copies.ours` and `block_copies.removal`. |
+| 15 | `0015_account_calendars.sql` | `account_calendars`, `integrations.held_back` and `events.calendar`. |
 
 ## Planned
 

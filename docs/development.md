@@ -136,8 +136,9 @@ returns `MailItem`s for `FIND_MAIL` and `READ_MAIL`.
 
 `friday-testkit` has a fake Google at `/google` (`Script::google(path, answer)`,
 `google_requests()`), used when `test_server` under `[google]` names it. That setting only accepts an
-address on this computer. `Script::agenda()` is the calendar that can be written to: it keeps the events, and
-can lose answers or refuse. Its fake Microsoft at `/outlook` works the same way (`Script::outlook`,
+address on this computer. `Script::agenda()` is Google's calendar server, for reading and for the plan's copy. It
+keeps the events (`meet` adds one to the user's own calendar), takes only the arguments that Google's public tool list
+has, and can lose answers, refuse, ask, break, or hold events back. Its fake Microsoft at `/outlook` works the same way (`Script::outlook`,
 `outlook_requests()`), and `Scratch::with_calendar_link` connects Outlook with a published calendar
 instead. It also has a fake Moodle at `/moodle`: `Script::moodle(function, answer)` says what a
 function answers, and `moodle_requests()` what was asked.

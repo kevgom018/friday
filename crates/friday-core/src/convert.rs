@@ -21,10 +21,10 @@ use friday_domain::web::WebAddress;
 use friday_domain::work::{self as domain_work, DueDate, Estimate, Priority, TargetDate};
 use friday_domain::{Change, Title};
 use friday_protocol::{
-    Approval, AuditEntry, AuditOutcome, CalendarEvent, CalendarEventChanges, ConversationSummary, EventStatus, Goal,
-    GoalChanges, GoalStatus, ImportedDetails, Integration, IntegrationState, KeyInfo, KeySource, KeyUse, Material,
-    MaterialKind, Milestone, PlannerChanges, PlannerSettings, ProviderInfo, Routine, RoutineChanges, RoutineKind,
-    Settings, SettingsChanges, Task, TaskChanges, TaskStatus, TranscriptItem, UsedUpModel,
+    AccountCalendar, Approval, AuditEntry, AuditOutcome, CalendarEvent, CalendarEventChanges, ConversationSummary,
+    EventStatus, Goal, GoalChanges, GoalStatus, ImportedDetails, Integration, IntegrationState, KeyInfo, KeySource,
+    KeyUse, Material, MaterialKind, Milestone, PlannerChanges, PlannerSettings, ProviderInfo, Routine, RoutineChanges,
+    RoutineKind, Settings, SettingsChanges, Task, TaskChanges, TaskStatus, TranscriptItem, UsedUpModel,
 };
 
 /// Converts between a wire enum and the domain enum with the same variants. Each `match`
@@ -92,6 +92,17 @@ pub fn integration(integration: &DomainIntegration, tools: usize) -> Integration
         problem: integration.problem.clone(),
         last_refresh: integration.last_refresh.map(|at| at.to_string()),
         tools: tools as u32,
+        calendars: integration.calendars.iter().map(account_calendar).collect(),
+        held_back: (integration.held_back > 0).then_some(integration.held_back),
+    }
+}
+
+fn account_calendar(calendar: &domain_integrations::AccountCalendar) -> AccountCalendar {
+    AccountCalendar {
+        id: calendar.id.clone(),
+        name: calendar.name.clone(),
+        chosen: calendar.chosen,
+        busy_only: calendar.busy_only,
     }
 }
 

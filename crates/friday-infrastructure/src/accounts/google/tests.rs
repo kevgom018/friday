@@ -8,7 +8,7 @@ use url::Url;
 
 use super::*;
 use crate::accounts::oauth::SavedSignIn;
-use crate::accounts::serve::{FIND_MAIL, IMPORT, READ_MAIL, Reader};
+use crate::accounts::serve::{FIND_MAIL, IMPORT, LOOK_FOR, READ_MAIL, Reader};
 use crate::accounts::{Items, MailItem};
 use crate::secrets::MemorySecrets;
 
@@ -30,58 +30,79 @@ impl World {
 
     fn reader(&self) -> GoogleReader {
         let addresses = Addresses::of(&self.settings).unwrap();
-        let credential = json!({"token": "an-access-token", "calendar": addresses.calendar, "mail": addresses.mail});
+        let credential =
+            json!({"token": "an-access-token", "calendar": addresses.calendar_tools, "mail": addresses.mail});
         GoogleReader::new(credential).unwrap()
     }
 
     async fn import(&self) -> Result<Items> {
-        let window = json!({"from": "2027-01-01", "to": "2027-06-30"});
+        self.import_from(Value::Null).await
+    }
+
+    async fn import_from(&self, calendars: Value) -> Result<Items> {
+        let window = json!({"from": "2027-01-01", "to": "2027-06-30", "calendars": calendars});
         Ok(serde_json::from_value(self.reader().call(IMPORT, &window).await?)?)
     }
 }
 
-const CALENDARS: &str = "/calendar/v3/users/me/calendarList";
-
-fn calendars(ids: &[&str]) -> Value {
-    let items = ids.iter().enumerate();
-    let items = items.map(|(at, id)| json!({"id": id, "selected": true, "primary": at == 1, "accessRole": "owner"}));
-    json!({"items": items.collect::<Vec<_>>()})
+/// A calendar as Google knows it: what it's called doesn't matter.
+fn calendar(id: &str, role: &str) -> Value {
+    json!({"id": id, "summary": format!("{id}'s"), "accessRole": role})
 }
 
 #[tokio::test]
-async fn events_come_from_the_visible_calendars_as_the_user_sees_them() {
+async fn events_come_as_the_user_sees_them_with_the_calendars_they_can_choose() {
     let world = World::new().await;
-    let mut listed = calendars(&["family@group", "me@example.com"]);
-    listed["items"].as_array_mut().unwrap().extend([
-        json!({"id": "hidden", "accessRole": "owner"}),
-        json!({"id": "busy", "selected": true, "accessRole": "freeBusyReader"}),
-    ]);
-    world.script.google(CALENDARS, listed);
-    world.script.google(
-        "/calendar/v3/calendars/me@example.com/events",
-        json!({"items": [
-            {"id": "a_20270115T130000Z", "status": "confirmed", "summary": "Class <MATE>  3031",
+    {
+        let mut agenda = world.script.agenda();
+        agenda.calendars = vec![
+            calendar("family@group.calendar.google.com", "writer"),
+            calendar("boss@example.com", "freeBusyReader"),
+            calendar("me@example.com", "owner"),
+        ];
+        for event in [
+            json!({"id": "a_20270115T130000Z", "recurringEventId": "a", "summary": "Class <MATE>  3031",
              "description": "<b>Bring</b> a calculator", "location": "Room 104", "htmlLink": "https://www.google.com/calendar/event?eid=1",
-             "start": {"dateTime": "2027-01-15T09:00:00-04:00"}, "end": {"dateTime": "2027-01-15T10:20:00-04:00"}},
-            {"id": "trip", "start": {"date": "2027-03-01"}, "end": {"date": "2027-03-03"}, "transparency": "transparent"},
-            {"id": "no", "summary": "Declined", "attendees": [{"self": true, "responseStatus": "declined"}],
-             "start": {"date": "2027-03-01"}, "end": {"date": "2027-03-02"}},
-            {"id": "home", "summary": "Home", "eventType": "workingLocation",
-             "start": {"date": "2027-03-01"}, "end": {"date": "2027-03-02"}},
-        ]}),
-    );
-    // The same event, seen from another calendar.
-    world.script.google(
-        "/calendar/v3/calendars/family@group/events",
-        json!({"items": [{"id": "trip", "summary": "Other", "start": {"date": "2027-03-01"}, "end": {"date": "2027-03-03"}}]}),
-    );
+             "start": {"dateTime": "2027-01-15T09:00:00-04:00", "timeZone": "America/Puerto_Rico"}, "end": {"dateTime": "2027-01-15T10:20:00-04:00"}}),
+            json!({"id": "trip", "start": {"date": "2027-03-01"}, "end": {"date": "2027-03-03"}, "availability": "AVAILABILITY_FREE"}),
+            json!({"id": "no", "summary": "Declined", "attendees": [{"self": true, "responseStatus": "declined"}],
+             "start": {"date": "2027-03-01"}, "end": {"date": "2027-03-02"}}),
+            json!({"id": "home", "summary": "Home", "eventType": "WORKING_LOCATION",
+             "start": {"date": "2027-03-01"}, "end": {"date": "2027-03-02"}}),
+            json!({"id": "ana", "summary": "Ana's birthday", "eventType": "BIRTHDAY",
+             "start": {"date": "2027-03-01"}, "end": {"date": "2027-03-02"}}),
+            json!({"id": "old", "summary": "Too long ago", "start": {"date": "2026-03-01"}, "end": {"date": "2026-03-02"}}),
+            json!({"id": "secret", "calendar": "boss@example.com", "summary": "Hidden", "start": {"date": "2027-03-01"}, "end": {"date": "2027-03-02"}}),
+        ] {
+            agenda.meet(event);
+        }
+        // The same event, seen from another calendar.
+        agenda.events.push(
+            json!({"id": "trip", "calendar": "family@group.calendar.google.com", "summary": "Other",
+            "start": {"date": "2027-03-01"}, "end": {"date": "2027-03-03"}}),
+        );
+    }
     let items = world.import().await.unwrap();
     assert!(items.events_complete);
-    let [class, trip, again] = &items.events[..] else {
+    let calendars = items.calendars.clone().unwrap();
+    let shown: Vec<_> = calendars
+        .iter()
+        .map(|one| (one.id.as_str(), one.main, one.busy_only))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            ("boss@example.com", false, Some(true)),
+            ("me@example.com", true, Some(false)),
+            ("family@group.calendar.google.com", false, Some(false)),
+        ]
+    );
+    assert_eq!(calendars[1].name, "me@example.com's");
+    let [class, birthday, trip, again] = &items.events[..] else {
         panic!("{items:?}");
     };
     assert_eq!(class.title, "Class <MATE> 3031");
-    assert_eq!((class.free, trip.free), (false, true));
+    assert_eq!((class.free, trip.free, birthday.free), (false, true, true));
     assert_eq!(class.description.as_deref(), Some("Bring a calculator"));
     assert_eq!((trip.title.as_str(), trip.all_day), ("(no title)", true));
     assert_eq!(
@@ -91,6 +112,7 @@ async fn events_come_from_the_visible_calendars_as_the_user_sees_them() {
 
     let found = items.found().unwrap().events;
     assert!(found.complete);
+    assert_eq!(found.events[0].external_id, "event:a_20270115T130000Z");
     assert_eq!(found.events[0].span.start().to_rfc3339(), "2027-01-15T13:00:00+00:00");
     let begins = |event: &friday_domain::schedule::ImportedEvent| {
         event
@@ -100,34 +122,94 @@ async fn events_come_from_the_visible_calendars_as_the_user_sees_them() {
             .naive_local()
             .to_string()
     };
-    assert_eq!(begins(&found.events[1]), "2027-03-01 00:00:00");
+    assert_eq!(begins(&found.events[2]), "2027-03-01 00:00:00");
+    for request in world.script.google_requests() {
+        assert!(request.starts_with("POST /google/calendarmcp/mcp/v1self "), "{request}");
+        assert!(!request.contains("an-access-token"));
+    }
 
-    let requests = world.script.google_requests();
-    assert!(
-        requests.iter().all(|request| request.starts_with("GET ")),
-        "{requests:?}"
-    );
-    assert!(requests.iter().all(|request| !request.contains("an-access-token")));
-    let asked = requests.iter().find(|request| request.contains("/events?")).unwrap();
-    assert!(
-        asked.contains("singleEvents=true") && asked.contains("transparency") && asked.contains("timeMin=2027-01-01T"),
-        "{asked}"
-    );
-    assert!(
-        !requests
-            .iter()
-            .any(|request| request.contains("hidden") || request.contains("busy/"))
-    );
+    // Only the chosen ones are read, and the others are still listed.
+    let before = world.script.google_requests().len();
+    let one = json!(["family@group.calendar.google.com"]);
+    let items = world.import_from(one).await.unwrap();
+    assert_eq!(items.events.len(), 1);
+    assert_eq!(items.calendars.unwrap()[0].busy_only, None);
+    assert_eq!(world.script.google_requests().len(), before + 2);
 }
 
 #[tokio::test]
-async fn a_calendar_that_cannot_be_read_makes_the_import_partial() {
+async fn an_answer_that_would_make_events_look_gone_is_not_believed() {
     let world = World::new().await;
-    world.script.google(CALENDARS, calendars(&["gone", "mine"]));
-    world
-        .script
-        .google("/calendar/v3/calendars/mine/events", json!({"items": []}));
-    assert!(!world.import().await.unwrap().events_complete);
+    let whole = json!({"id": "a", "summary": "Class", "recurrence": ["RRULE:FREQ=WEEKLY"],
+        "start": {"date": "2027-03-01"}, "end": {"date": "2027-03-02"}});
+    world.script.agenda().meet(whole);
+    let err = world.import().await.unwrap_err().to_string();
+    assert!(err.contains("without its dates") && !err.contains("Class"), "{err}");
+
+    world.script.agenda().calendars.clear();
+    let err = world.import().await.unwrap_err().to_string();
+    assert!(err.contains("didn't list any calendars"), "{err}");
+}
+
+#[tokio::test]
+async fn what_is_missing_is_looked_for_before_it_counts_as_gone() {
+    let world = World::new().await;
+    let event = |id: &str, more: Value| {
+        let mut event = json!({"id": id, "summary": "Private title",
+            "start": {"dateTime": "2028-01-15T09:00:00Z"}, "end": {"dateTime": "2028-01-15T10:00:00Z"}});
+        event.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        event
+    };
+    {
+        let mut agenda = world.script.agenda();
+        agenda.meet(event("later", json!({})));
+        agenda.meet(event("off", json!({"status": "cancelled"})));
+        agenda.meet(event("theirs", json!({})));
+        agenda.meet(event("series", json!({"recurrence": ["RRULE:FREQ=WEEKLY"]})));
+        agenda.held_back.extend(["theirs".into(), "class".into()]);
+    }
+    let me = "me@example.com";
+    let ids = [
+        ("later", None),
+        ("off", Some(me)),
+        ("theirs", Some(me)),
+        ("nowhere", None),
+        ("series_20270115T130000Z", Some(me)),
+        ("class_20270115T130000Z", Some(me)),
+        ("class_20270122T130000Z", Some(me)),
+        ("class_20270129", Some(me)),
+    ];
+    let missing = ids.map(|(id, calendar)| json!({"external_id": format!("event:{id}"), "calendar": calendar}));
+    let ask = json!({"events": missing, "calendars": [me, "shared@group.calendar.google.com"]});
+    let answers = world.reader().call(LOOK_FOR, &ask).await.unwrap();
+    assert_eq!(answers[0]["there"]["external_id"], "event:later");
+    assert_eq!(answers[0]["there"]["calendar"], me);
+    let rest: Vec<_> = answers.as_array().unwrap()[1..]
+        .iter()
+        .map(|one| one.as_str().unwrap())
+        .collect();
+    assert_eq!(
+        rest,
+        [
+            "gone",
+            "held_back",
+            "gone",
+            "gone",
+            "held_back",
+            "held_back",
+            "held_back"
+        ]
+    );
+    // Two for the one that's in neither calendar, and one for the whole class.
+    assert_eq!(world.script.google_requests().len(), 7);
+
+    // It couldn't say.
+    world.script.agenda().broken = Some("get_event".into());
+    let answers = world.reader().call(LOOK_FOR, &ask).await.unwrap();
+    assert!(
+        answers.as_array().unwrap().iter().all(|one| one == "unknown"),
+        "{answers}"
+    );
 }
 
 fn coded(text: &str) -> String {
@@ -202,20 +284,33 @@ async fn mail_is_found_and_read_as_text() {
 #[tokio::test]
 async fn problems_say_what_to_do_and_quote_nothing() {
     let refusal = |code: u16, reason: &str| json!({"error": {"code": code, "message": "a private detail", "errors": [{"reason": reason}]}});
+    let mail = "/gmail/v1/users/me/messages";
     for (answer, expected) in [
         (refusal(401, "authError"), "friday integrations connect google"),
-        (refusal(403, "accessNotConfigured"), "Google Calendar API turned on"),
+        (refusal(403, "accessNotConfigured"), "Gmail API"),
         (refusal(403, "insufficientPermissions"), "tick every box"),
         (refusal(403, "rateLimitExceeded"), "too often"),
         (refusal(503, "backendError"), "isn't working right now"),
-        (json!({"items": "a private detail"}), "wasn't what Friday expected"),
+        (json!({"messages": "a private detail"}), "wasn't what Friday expected"),
     ] {
         let world = World::new().await;
-        world.script.google(CALENDARS, answer);
-        let err = format!("{:#}", world.import().await.unwrap_err());
+        world.script.google(mail, answer);
+        let search = json!({"words": [], "unread": false, "most": 5});
+        let err = format!("{:#}", world.reader().call(FIND_MAIL, &search).await.unwrap_err());
         assert!(err.contains(expected), "{expected}: {err}");
         assert!(!err.contains("private"), "{err}");
     }
+
+    let world = World::new().await;
+    world.script.agenda().broken = Some("list_calendars".into());
+    let err = format!("{:#}", world.import().await.unwrap_err());
+    assert!(
+        err.contains("Google Calendar isn't working right now") && !err.contains("private"),
+        "{err}"
+    );
+    world.script.agenda().refuse_sign_in = true;
+    let err = format!("{:#}", world.import().await.unwrap_err());
+    assert!(err.contains("friday integrations connect google"), "{err}");
 }
 
 #[test]
@@ -233,7 +328,7 @@ fn only_a_test_can_send_the_sign_in_elsewhere() {
         assert!(Addresses::of(&settings).is_err(), "{bad}");
     }
     let real = Addresses::of(&GoogleSettings::default()).unwrap();
-    for address in [real.sign_in, real.token, real.revoke, real.calendar, real.mail] {
+    for address in [real.sign_in, real.token, real.revoke, real.calendar_tools, real.mail] {
         assert!(
             address.starts_with("https://") && address.contains("google"),
             "{address}"
