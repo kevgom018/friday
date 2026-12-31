@@ -38,6 +38,7 @@ erDiagram
         text status
         int priority
         text target_date
+        text parent_id FK
     }
     tasks {
         text id PK
@@ -53,6 +54,7 @@ erDiagram
         text link
         int submitted
         int gone
+        text material "JSON"
     }
     events {
         text id PK
@@ -171,10 +173,14 @@ tool calls and results, with the runtime `<context>` block and opaque blocks lef
 | `status` | `active`, `paused`, `done`, `dropped` | `todo`, `in_progress`, `paused`, `done`, `dropped` |
 | `priority` | 1 high, 2 normal (default), 3 low | same |
 | date | `target_date`: local `YYYY-MM-DD` | `due`: local `YYYY-MM-DD` or `YYYY-MM-DDTHH:MM` |
-| other | `notes` | `notes`, `estimate_minutes`, `goal_id` |
+| other | `notes`, `parent_id` | `notes`, `estimate_minutes`, `goal_id`, `material` |
 
 "Open" means `active`/`paused` goals and `todo`/`in_progress`/`paused` tasks. Lists put
 open items first, then by due or target date, then priority.
+
+A goal with a `parent_id` is a milestone of that goal, one level deep. `material` is a list of pages to consult
+(`kind`, which is `theory` or `practice`, `title`, `link` and `why`), all found by a search
+([ADR 0035](decisions/0035-milestones-and-material.md)).
 
 Tasks have `source` (`user` or `moodle`) and `external_id`, the item's id in its source system,
 such as `assign:7`. `(source, external_id)` is unique, so an import updates the same row each
@@ -309,6 +315,7 @@ in-process CLI can use the database at the same time.
 | 9 | `0009_suggested_tasks.sql` | `tasks.event_id`, `proposals.suggestions`, and `private_sources` for goals, tasks, events and routines. |
 | 10 | `0010_plan_calendar.sql` | `plan_calendar` and `block_copies`. |
 | 11 | `0011_plan_review.sql` | `plan_review` and `plan_known`. |
+| 12 | `0012_milestones_and_material.sql` | `goals.parent_id` and `tasks.material`. |
 
 ## Planned
 

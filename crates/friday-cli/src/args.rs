@@ -188,6 +188,14 @@ pub enum GoalCommand {
         #[command(flatten)]
         fields: GoalFields,
     },
+    /// Have Friday suggest milestones for a goal, and choose which to keep.
+    Milestones {
+        /// An id, or the start of one, from `friday board`.
+        goal: String,
+        /// Which to keep, without asking: `all`, or numbers such as `1,3`.
+        #[arg(long)]
+        keep: Option<String>,
+    },
 }
 
 #[derive(Args)]
@@ -199,6 +207,9 @@ pub struct GoalFields {
     /// YYYY-MM-DD. "" clears it.
     #[arg(long, value_name = "DATE")]
     pub target: Option<String>,
+    /// The goal that this one is a milestone of. "" makes it a goal of its own.
+    #[arg(long, value_name = "GOAL")]
+    pub part_of: Option<String>,
     /// "" clears them.
     #[arg(long)]
     pub notes: Option<String>,
@@ -220,6 +231,20 @@ pub enum TaskCommand {
         title: Option<String>,
         #[command(flatten)]
         fields: TaskFields,
+    },
+    /// Find pages to consult for a task. Shows what it would search the web for, and asks first.
+    Material {
+        /// An id, or the start of one, from `friday board`.
+        task: String,
+        /// Search for exactly this, for pages that explain it.
+        #[arg(long, value_name = "WORDS")]
+        theory: Option<String>,
+        /// Search for exactly this, for exercises.
+        #[arg(long, value_name = "WORDS")]
+        practice: Option<String>,
+        /// Take a page off the task instead.
+        #[arg(long, value_name = "LINK", conflicts_with_all = ["theory", "practice"])]
+        drop: Option<String>,
     },
 }
 

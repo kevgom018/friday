@@ -133,13 +133,13 @@ capabilities! {
     CreateGoal {
         title: "Create a goal",
         messages: ["save_goal"],
-        cli: ["goal add 'Pass Calculus' --status active --priority high --target 2027-05-20 --notes 'Room 204'"],
+        cli: ["goal add 'Pass Calculus' --status active --priority high --target 2027-05-20 --notes 'Room 204' --part-of ab12"],
         app: "Work board → New goal",
     }
     EditGoal {
         title: "Edit, keep, pause, reprioritize, finish or drop a goal",
         messages: ["save_goal"],
-        cli: ["goal edit ab12 --title 'Pass Calculus II' --status paused --priority low --target '' --notes ''"],
+        cli: ["goal edit ab12 --title 'Pass Calculus II' --status paused --priority low --target '' --notes '' --part-of ''"],
         app: "Work board → a goal",
     }
     CreateTask {
@@ -183,6 +183,24 @@ capabilities! {
         messages: ["prepare"],
         cli: ["plan prepare ab12"],
         app: "Work board → a goal or a task without an estimate → Suggest; Schedule → an event → Prepare for this",
+    }
+    SuggestMilestones {
+        title: "Have Friday suggest milestones for a goal, and keep some",
+        messages: ["suggest_milestones", "save_goal"],
+        cli: ["goal milestones ab12 --keep all"],
+        app: "Work board → a goal → Suggest milestones",
+    }
+    FindMaterial {
+        title: "Find pages to consult for a task, after seeing what will be searched for",
+        messages: ["suggest_searches", "find_material"],
+        cli: ["task material ab12", "task material ab12 --theory 'limits explained' --practice 'limits exercises'"],
+        app: "Work board → a task → Find study material",
+    }
+    DropMaterial {
+        title: "Take a page off a task",
+        messages: ["drop_material"],
+        cli: ["task material ab12 --drop https://example.com/limits"],
+        app: "Work board → a task → the × beside a page",
     }
     EditSuggestion {
         title: "Change a task that Friday suggests, or leave it out",
@@ -331,8 +349,11 @@ pub fn of(message: &ClientMessage) -> &'static [Capability] {
         ClientMessage::ListApprovals => &[ListApprovals],
         ClientMessage::AnswerApproval { .. } => &[AnswerApproval],
         ClientMessage::ListWork { .. } => &[ViewWork],
-        ClientMessage::SaveGoal(_) => &[CreateGoal, EditGoal],
+        ClientMessage::SaveGoal(_) => &[CreateGoal, EditGoal, SuggestMilestones],
         ClientMessage::SaveTask(_) => &[CreateTask, EditTask],
+        ClientMessage::SuggestMilestones { .. } => &[SuggestMilestones],
+        ClientMessage::SuggestSearches { .. } | ClientMessage::FindMaterial { .. } => &[FindMaterial],
+        ClientMessage::DropMaterial { .. } => &[DropMaterial],
         ClientMessage::ListSchedule { .. } => &[ViewSchedule],
         ClientMessage::SetEventBusy { .. } => &[SetEventBusy],
         ClientMessage::GetPlan { .. } => &[ViewPlan, EditPlan, EditSuggestion],
@@ -421,7 +442,7 @@ mod tests {
     fn example(kind: &str) -> ClientMessage {
         let mut wire = json!({
             "text": "x", "conversation": "x", "title": "x", "approval": "x", "approve": true, "name": "x", "event": "x",
-            "plan": "x", "version": 1, "block": "x", "task": "x", "item": "x", "status": "done", "on": true, "type": kind,
+            "plan": "x", "version": 1, "block": "x", "task": "x", "item": "x", "status": "done", "on": true, "goal": "x", "link": "x", "type": kind,
         });
         if kind == "update_settings" || kind == "save_goal" || kind == "save_task" {
             wire = json!({"type": kind}); // every field may be missing, and some mean something else here

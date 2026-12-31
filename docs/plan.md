@@ -204,7 +204,7 @@ Progress, by slice:
 | c | Goals and exams into tasks with estimates; records remember private content ([ADR 0032](decisions/0032-records-stay-private.md)) | Done |
 | d | Copying an approved plan to Google Calendar, switched off ([ADR 0033](decisions/0033-the-plan-in-google-calendar.md)) | Done; not tried on a real account |
 | e | Re-planning: missed blocks, what's new, the nightly run ([ADR 0034](decisions/0034-planning-again.md)) | Done |
-| f | Study material and milestones | Planned |
+| f | Study material and milestones ([ADR 0035](decisions/0035-milestones-and-material.md)) | Done |
 | g | Docs and an end-to-end run | Planned |
 
 ### 10. Remote access and iPhone

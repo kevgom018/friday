@@ -290,12 +290,16 @@ impl PlanService {
     async fn facts(&self) -> Result<Facts> {
         let now = self.clock.now().instant();
         let settings = self.settings.load().await?;
-        let waiting: Vec<_> = self
-            .goals
-            .list(true)
-            .await?
+        let goals = self.goals.list(true).await?;
+        let is_active = |id| {
+            goals
+                .iter()
+                .any(|goal| goal.id == id && goal.status == GoalStatus::Active)
+        };
+        // A milestone waits while its goal does.
+        let waiting: Vec<_> = goals
             .iter()
-            .filter(|goal| goal.status != GoalStatus::Active)
+            .filter(|goal| !is_active(goal.id) || goal.parent.is_some_and(|parent| !is_active(parent)))
             .map(|goal| goal.id)
             .collect();
         let mut tasks = self.tasks.list(true).await?;

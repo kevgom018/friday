@@ -18,7 +18,6 @@ const MOST_STEPS: usize = 12;
 const STEP_MINUTES: std::ops::RangeInclusive<u32> = 5..=20 * 60;
 /// All the steps together. More is a mistake.
 const MOST_MINUTES: u32 = 60 * 60;
-const LONGEST_TITLE: usize = 120;
 
 /// What to prepare for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -135,7 +134,9 @@ fn check(steps: &[Step], there: &[Title]) -> Result<Vec<Checked>> {
     let mut seen: BTreeSet<String> = there.iter().map(|title| title.as_str().to_lowercase()).collect();
     let mut checked = Vec::new();
     for step in steps {
-        let Some(title) = one_line(&step.title) else { continue };
+        let Some(title) = Title::one_line(&step.title) else {
+            continue;
+        };
         if step.minutes == 0 || !seen.insert(title.as_str().to_lowercase()) {
             continue;
         }
@@ -158,16 +159,6 @@ fn check(steps: &[Step], there: &[Title]) -> Result<Vec<Checked>> {
         );
     }
     Ok(checked)
-}
-
-/// A short title on one line, without control characters.
-fn one_line(text: &str) -> Option<Title> {
-    let words: Vec<_> = text
-        .split(|c: char| c.is_whitespace() || c.is_control())
-        .filter(|word| !word.is_empty())
-        .collect();
-    let line: String = words.join(" ").chars().take(LONGEST_TITLE).collect();
-    Title::new(line.trim_end()).ok()
 }
 
 #[cfg(test)]
@@ -207,7 +198,7 @@ mod tests {
             .iter()
             .map(|it| (it.new.as_ref().unwrap().title.as_str().len(), it.minutes))
             .collect();
-        assert_eq!(said, [("Review limits".len(), 50), (LONGEST_TITLE, 5)]);
+        assert_eq!(said, [("Review limits".len(), 50), (Title::LONGEST_LINE, 5)]);
         assert!(made.iter().all(|it| {
             let new = it.new.as_ref().unwrap();
             new.due == due && new.private == private && new.priority == Priority::NORMAL

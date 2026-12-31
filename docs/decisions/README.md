@@ -54,6 +54,7 @@ accident.
 | [0032](0032-records-stay-private.md) | Records remember whose private content is in them | Accepted (Phase 5) |
 | [0033](0033-the-plan-in-google-calendar.md) | The plan is copied to a Google calendar of its own, through Google's server for AI agents | Accepted (Phase 5) |
 | [0034](0034-planning-again.md) | Friday plans again by herself, and only ever proposes | Accepted (Phase 5) |
+| [0035](0035-milestones-and-material.md) | Milestones are goals, and study material is links that a search found | Accepted (Phase 5) |
 
 ## Template
 

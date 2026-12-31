@@ -9,6 +9,7 @@ import {
   ESSAY,
   EVENT,
   FakeFriday,
+  GOAL,
   GOOGLE,
   MOODLE,
   OUTLOOK,
@@ -478,4 +479,26 @@ test("the keyboard reaches every screen", async () => {
   await user.keyboard("{Meta>}k{/Meta}");
   await user.keyboard("sched{Enter}");
   await screen.findByRole("heading", { name: "Schedule", level: 1 });
+});
+
+test("a milestone is under its goal, and can become a goal of its own", async () => {
+  const friday = new FakeFriday();
+  const midterm = { ...GOAL, id: "bbbb", title: "Pass the midterm", parent_id: GOAL.id };
+  friday.goals = [midterm, { ...GOAL, id: "cccc", title: "Run 5 km" }, GOAL];
+  const { user } = start(friday, "/work");
+  const goals = within(await screen.findByRole("region", { name: "Goals" }));
+  const cards = (await goals.findAllByRole("listitem")).map((card) => card.textContent ?? "");
+  expect(cards).toHaveLength(3);
+  const place = (title: string) => cards.findIndex((card) => card.includes(title));
+  expect(place(midterm.title)).toBe(place(GOAL.title) + 1);
+
+  await user.click(goals.getByRole("button", { name: midterm.title }));
+  // Milestones have none of their own.
+  expect(screen.queryByRole("button", { name: "Suggest milestones" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: /Milestone of/ }));
+  await user.click(await screen.findByRole("option", { name: /a goal of its own/ }));
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() =>
+    expect(friday.all("save_goal")).toEqual([{ type: "save_goal", id: "bbbb", parent_id: "" }]),
+  );
 });

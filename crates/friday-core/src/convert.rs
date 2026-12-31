@@ -21,9 +21,9 @@ use friday_domain::work::{self as domain_work, DueDate, Estimate, Priority, Targ
 use friday_domain::{Change, Title};
 use friday_protocol::{
     Approval, AuditEntry, AuditOutcome, CalendarEvent, CalendarEventChanges, ConversationSummary, EventStatus, Goal,
-    GoalChanges, GoalStatus, ImportedDetails, Integration, IntegrationState, KeyInfo, KeySource, KeyUse,
-    PlannerChanges, PlannerSettings, ProviderInfo, Routine, RoutineChanges, RoutineKind, Settings, SettingsChanges,
-    Task, TaskChanges, TaskStatus, TranscriptItem,
+    GoalChanges, GoalStatus, ImportedDetails, Integration, IntegrationState, KeyInfo, KeySource, KeyUse, Material,
+    MaterialKind, Milestone, PlannerChanges, PlannerSettings, ProviderInfo, Routine, RoutineChanges, RoutineKind,
+    Settings, SettingsChanges, Task, TaskChanges, TaskStatus, TranscriptItem,
 };
 
 /// Converts between a wire enum and the domain enum with the same variants. Each `match`
@@ -270,8 +270,28 @@ pub fn goal(goal: &domain_work::Goal) -> Goal {
         status: goal_status(goal.status),
         priority: goal.priority.value(),
         target_date: goal.target_date.map(|date| date.to_string()),
+        parent_id: goal.parent.map(|id| id.to_string()),
         created_at: goal.created_at.to_string(),
         updated_at: goal.updated_at.to_string(),
+    }
+}
+
+fn material(page: &domain_work::Material) -> Material {
+    Material {
+        kind: match page.kind {
+            domain_work::MaterialKind::Theory => MaterialKind::Theory,
+            domain_work::MaterialKind::Practice => MaterialKind::Practice,
+        },
+        title: page.title.to_string(),
+        link: page.address.to_string(),
+        why: page.why.clone(),
+    }
+}
+
+pub fn milestone(milestone: &domain_work::Milestone) -> Milestone {
+    Milestone {
+        title: milestone.title.to_string(),
+        target_date: milestone.target_date.to_string(),
     }
 }
 
@@ -293,6 +313,7 @@ pub fn task(task: &domain_work::Task) -> Task {
             submitted: task.details.submitted,
             gone: task.details.gone,
         }),
+        material: task.material.iter().map(material).collect(),
         created_at: task.created_at.to_string(),
         updated_at: task.updated_at.to_string(),
     }
@@ -360,12 +381,18 @@ pub async fn save_goal(work: &WorkService, wire: GoalChanges, private: &PrivateS
         Some(id) => Some(work.resolve_goal(id).await?),
         None => None,
     };
+    let parent = match wire.parent_id.as_deref() {
+        None => Change::Keep,
+        Some("") => Change::Clear,
+        Some(parent) => Change::Set(work.resolve_goal(parent).await?),
+    };
     let changes = domain_work::GoalChanges {
         title: title(wire.title)?,
         notes: text_change(wire.notes),
         status: wire.status.map(to_goal_status),
         priority: wire.priority.map(Priority::new).transpose()?,
         target_date: change(wire.target_date, TargetDate::parse)?,
+        parent,
         private: private.clone(),
     };
     let saved = match id {

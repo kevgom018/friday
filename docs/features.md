@@ -28,8 +28,8 @@ each thing is done in the app, to see that it sends these messages.
 | See what is waiting for a yes or no | `friday approvals` | Approvals | `list_approvals` |
 | Approve or decline, whichever client the request came from | `friday approve ab12`<br>`friday decline ab12` | Approvals, and in the conversation | `answer_approval` |
 | See goals and tasks, closed ones too | `friday board`<br>`friday board --all` | Work board, Show closed | `list_work` |
-| Create a goal | `friday goal add 'Pass Calculus' --status active --priority high --target 2027-05-20 --notes 'Room 204'` | Work board → New goal | `save_goal` |
-| Edit, keep, pause, reprioritize, finish or drop a goal | `friday goal edit ab12 --title 'Pass Calculus II' --status paused --priority low --target '' --notes ''` | Work board → a goal | `save_goal` |
+| Create a goal | `friday goal add 'Pass Calculus' --status active --priority high --target 2027-05-20 --notes 'Room 204' --part-of ab12` | Work board → New goal | `save_goal` |
+| Edit, keep, pause, reprioritize, finish or drop a goal | `friday goal edit ab12 --title 'Pass Calculus II' --status paused --priority low --target '' --notes '' --part-of ''` | Work board → a goal | `save_goal` |
 | Create a task | `friday task add 'Read chapter 7' --status todo --priority high --due 2027-01-15 --minutes 90 --goal ab12 --notes ''` | Work board → New task | `save_task` |
 | Edit, keep, pause, reprioritize, finish or drop a task | `friday task edit ab12 --title 'Read' --status done --priority normal --due '' --minutes 0 --goal '' --notes ''` | Work board → a task | `save_task` |
 | See events and routines, cancelled ones too | `friday schedule`<br>`friday schedule --from 2027-01-11 --days 14 --all` | Schedule, previous and next week, Show cancelled | `list_schedule` |
@@ -37,6 +37,9 @@ each thing is done in the app, to see that it sends these messages.
 | See when Friday plans your work, and what she proposes | `friday plan` | Work board → Plan, and Schedule | `get_plan` |
 | Have a plan made, with more time a day or a shorter buffer just this once | `friday plan make`<br>`friday plan make --daily 240 --buffer 6` | Work board → Plan my work | `make_plan` |
 | Have Friday suggest the tasks for a goal or an exam, or how long an assignment takes | `friday plan prepare ab12` | Work board → a goal or a task without an estimate → Suggest; Schedule → an event → Prepare for this | `prepare` |
+| Have Friday suggest milestones for a goal, and keep some | `friday goal milestones ab12 --keep all` | Work board → a goal → Suggest milestones | `suggest_milestones`, `save_goal` |
+| Find pages to consult for a task, after seeing what will be searched for | `friday task material ab12`<br>`friday task material ab12 --theory 'limits explained' --practice 'limits exercises'` | Work board → a task → Find study material | `suggest_searches`, `find_material` |
+| Take a page off a task | `friday task material ab12 --drop https://example.com/limits` | Work board → a task → the × beside a page | `drop_material` |
 | Change a task that Friday suggests, or leave it out | `friday plan task ab12 --title 'Review limits' --minutes 60`<br>`friday plan task ab12 --leave-out` | Work board → Plan → a suggested task | `get_plan`, `edit_suggestion` |
 | Change a proposed plan: another time or length for a block, or leave it out | `friday plan edit ab12 --start 2027-01-15T16:00 --minutes 60`<br>`friday plan edit ab12 --leave-out` | Work board → Plan → a change | `get_plan`, `edit_plan` |
 | Approve or decline a proposed plan | `friday plan approve ab12-1`<br>`friday plan decline ab12-1` | Work board → Plan → Approve, Decline | `approve_plan`, `decline_plan` |
@@ -107,6 +110,18 @@ board, or run `friday plan make`. Nothing is planned until you approve it.
   isn't planned any more says so. [How to set it up](operations.md#the-plan-in-google-calendar).
 
 When and how you like to work is in [`[planner]`](configuration.md#planner).
+
+### Milestones and study material
+
+*FR-35, FR-36.* Friday suggests, and you choose what to keep ([ADR 0035](decisions/0035-milestones-and-material.md)).
+
+- **Milestones**: open a goal and press **Suggest milestones** (`friday goal milestones <goal>`). Friday spreads
+  them up to the goal's date, or over a year at most. Those you keep become goals under it, with a date of their
+  own. For a vague goal, such as being healthier, they're concrete things to do. **Suggest tasks** then works for each.
+- **Study material**: open a task and press **Find study material** (`friday task material <task>`). Friday shows
+  what she would search for, one search to understand the subject and one to practice. Change the words, or don't
+  search. The best pages stay with the task, with links and what each is good for. She picks them by their
+  excerpts and hasn't read them. This needs the [key to search the web](#web-access).
 
 ### Desktop app
 
@@ -396,7 +411,6 @@ Service; `friday auth remove <name>` deletes it.
 
 | Feature | Phase | Requirements |
 | --- | --- | --- |
-| **Suggestions**: what to consult before a quiz or test; milestones and concrete steps for yearly and abstract goals | 5 | FR-35, FR-36 |
 | **iPhone access**: chats, work board and approvals from anywhere, through the daemon on the Mac over a private network (Tailscale); device pairing and revocation | 10 | FR-60, FR-61, NFR-14 |
 | **Automatic backups**: nightly copies to a folder you choose; `friday backup` and `friday restore` | 10 | FR-62, NFR-15 |
 | **Cloud storage** on Supabase Postgres, with a one-command migration; move the daemon to another machine without losing anything | 11 | FR-63, FR-64, NFR-15 |

@@ -51,6 +51,8 @@ async fn pretend_daemon(listener: UnixListener, seen: Seen) {
                         "without_estimate": 0, "proposal": {"id": "ab12-34", "version": 1, "changes": [],
                             "short": [], "ways_out": [], "later": [], "overdue": [], "limits": {},
                             "created_at": ""}}}),
+                    "suggest_milestones" => json!({"type": "milestones",
+                        "milestones": [{"title": "Midterm", "target_date": "2027-03-01"}]}),
                     _ => json!({"type": "error", "message": "only pretending"}),
                 };
                 if greeted {

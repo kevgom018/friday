@@ -1704,6 +1704,58 @@ details pre {
   margin: 0 0 8px;
 }
 
+.advice {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.advice legend {
+  padding: 0 0 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.advice .field,
+.advice section {
+  width: 100%;
+}
+
+.advice h3 {
+  margin: 0;
+  font-size: 13px;
+}
+
+.advice-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.pages {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pages li {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pages p {
+  margin: 0 0 6px;
+  overflow-wrap: anywhere;
+}
+
+.card.below {
+  margin-left: 16px;
+}
+
 .from-source {
   display: grid;
   justify-items: start;

@@ -5,8 +5,8 @@ use serde_json::Value;
 
 use crate::records::{
     ActiveTurn, Approval, AssistantState, AuditEntry, AuditOutcome, BlockStatus, CalendarEvent, ConversationSummary,
-    Goal, GoalChanges, Integration, KeySource, Plan, PlanLimits, PlanReview, Routine, Settings, SettingsChanges, Task,
-    TaskChanges, TimeRange, TranscriptItem, WorkItem,
+    Goal, GoalChanges, Integration, KeySource, Milestone, Plan, PlanLimits, PlanReview, Routine, Settings,
+    SettingsChanges, Task, TaskChanges, TimeRange, TranscriptItem, WorkItem,
 };
 
 /// Bumped when a message changes incompatibly. Clients check it when they connect.
@@ -81,6 +81,31 @@ pub enum ClientMessage {
     },
     SaveGoal(GoalChanges),
     SaveTask(TaskChanges),
+    /// Have Friday think of milestones for a goal. Nothing is saved; replies `milestones`.
+    SuggestMilestones {
+        goal: String,
+    },
+    /// Have Friday write what to search the web for, for a task. Nothing is searched; replies
+    /// `searches`.
+    SuggestSearches {
+        task: String,
+    },
+    /// Search the web for exactly these words, which the user has to have seen, and keep the best
+    /// pages with the task. Replies `task`.
+    FindMaterial {
+        task: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        theory: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        practice: Option<String>,
+    },
+    /// Take a page off a task.
+    DropMaterial {
+        task: String,
+        link: String,
+    },
     /// Events from `from` (default today) for `days` (default 7), and active routines.
     ListSchedule {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -326,6 +351,18 @@ pub enum DaemonMessage {
     },
     Task {
         task: Task,
+    },
+    Milestones {
+        milestones: Vec<Milestone>,
+    },
+    /// Either can be missing. The user may change them.
+    Searches {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        theory: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        practice: Option<String>,
     },
     Schedule {
         events: Vec<CalendarEvent>,

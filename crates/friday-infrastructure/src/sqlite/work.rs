@@ -1,19 +1,23 @@
 //! Goals and tasks.
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use async_trait::async_trait;
+use friday_domain::Title;
 use friday_domain::schedule::EventId;
+use friday_domain::web::WebAddress;
 use friday_domain::work::{
-    DueDate, Edit, Estimate, Goal, GoalId, GoalRepository, GoalState, GoalStatus, Origin, Priority, Reconcile,
-    SourceDetails, TargetDate, Task, TaskId, TaskRepository, TaskState, TaskStatus,
+    DueDate, Edit, Estimate, Goal, GoalId, GoalRepository, GoalState, GoalStatus, Material, MaterialKind, Origin,
+    Priority, Reconcile, SourceDetails, TargetDate, Task, TaskId, TaskRepository, TaskState, TaskStatus,
 };
 use rusqlite::{Connection, OptionalExtension, Row, params};
+use serde_json::{Value, json};
 
 use super::{Database, private, read, read_optional, timestamp, title};
 
-const GOAL_COLUMNS: &str = "id, title, notes, status, priority, target_date, created_at, updated_at, private_sources";
+const GOAL_COLUMNS: &str = "id, title, notes, status, priority, target_date, created_at, updated_at, private_sources, \
+     parent_id";
 const TASK_COLUMNS: &str = "id, title, notes, status, priority, due, estimate_minutes, goal_id, source, external_id, created_at, updated_at, \
-     description, link, submitted, gone, event_id, private_sources";
+     description, link, submitted, gone, event_id, private_sources, material";
 
 fn priority(value: u8) -> rusqlite::Result<Priority> {
     read(value.to_string(), |_| Priority::new(value))
@@ -30,6 +34,7 @@ fn goal_row(row: &Row<'_>) -> rusqlite::Result<Goal> {
         created_at: timestamp(row.get(6)?)?,
         updated_at: timestamp(row.get(7)?)?,
         private: private(row.get(8)?),
+        parent: read_optional(row.get(9)?, GoalId::parse)?,
     }))
 }
 
@@ -57,7 +62,34 @@ fn task_row(row: &Row<'_>) -> rusqlite::Result<Task> {
         },
         event: read_optional(row.get(16)?, EventId::parse)?,
         private: private(row.get(17)?),
+        material: read(row.get(18)?, material)?,
     }))
+}
+
+fn material(json: &str) -> Result<Vec<Material>> {
+    let pages: Vec<Value> = serde_json::from_str(json)?;
+    let page = |page: &Value| {
+        let text = |name: &str| page[name].as_str().with_context(|| format!("a page without `{name}`"));
+        Ok(Material {
+            kind: MaterialKind::parse(text("kind")?)?,
+            title: Title::new(text("title")?)?,
+            address: WebAddress::parse(text("link")?)?,
+            why: page["why"].as_str().map(str::to_string),
+        })
+    };
+    pages.iter().map(page).collect()
+}
+
+fn material_json(pages: &[Material]) -> String {
+    let page = |page: &Material| {
+        json!({
+            "kind": page.kind.as_str(),
+            "title": page.title.as_str(),
+            "link": page.address.as_str(),
+            "why": page.why,
+        })
+    };
+    Value::from_iter(pages.iter().map(page)).to_string()
 }
 
 fn find_goal(db: &Connection, id: GoalId) -> Result<Option<Goal>> {
@@ -68,10 +100,10 @@ fn find_goal(db: &Connection, id: GoalId) -> Result<Option<Goal>> {
 fn save_goal(db: &Connection, goal: &Goal) -> Result<()> {
     db.execute(
         "INSERT INTO goals (id, title, notes, status, priority, target_date, created_at, updated_at,
-                            private_sources)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+                            private_sources, parent_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
          ON CONFLICT (id) DO UPDATE SET title = ?2, notes = ?3, status = ?4, priority = ?5,
-             target_date = ?6, updated_at = ?8, private_sources = ?9",
+             target_date = ?6, updated_at = ?8, private_sources = ?9, parent_id = ?10",
         params![
             goal.id.to_string(),
             goal.title.as_str(),
@@ -82,6 +114,7 @@ fn save_goal(db: &Connection, goal: &Goal) -> Result<()> {
             goal.created_at.to_string(),
             goal.updated_at.to_string(),
             goal.private.to_string(),
+            goal.parent.map(|id| id.to_string()),
         ],
     )?;
     Ok(())
@@ -96,11 +129,11 @@ pub(super) fn save_task(db: &Connection, task: &Task) -> Result<()> {
     db.execute(
         "INSERT INTO tasks (id, title, notes, status, priority, due, estimate_minutes, goal_id, source,
                             external_id, created_at, updated_at, description, link, submitted, gone, event_id,
-                            private_sources)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
+                            private_sources, material)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)
          ON CONFLICT (id) DO UPDATE SET title = ?2, notes = ?3, status = ?4, priority = ?5, due = ?6,
              estimate_minutes = ?7, goal_id = ?8, updated_at = ?12, description = ?13, link = ?14,
-             submitted = ?15, gone = ?16, event_id = ?17, private_sources = ?18",
+             submitted = ?15, gone = ?16, event_id = ?17, private_sources = ?18, material = ?19",
         params![
             task.id.to_string(),
             task.title.as_str(),
@@ -120,6 +153,7 @@ pub(super) fn save_task(db: &Connection, task: &Task) -> Result<()> {
             task.details.gone,
             task.event.map(|id| id.to_string()),
             task.private.to_string(),
+            material_json(&task.material),
         ],
     )?;
     Ok(())

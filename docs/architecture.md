@@ -224,6 +224,13 @@ blocks and renews the proposal. `look_at_news` then asks the model about new exa
 `planning/review.rs` (`Plan::miss`, `to_prepare`, `may_ask`) and `Situation::is_current`
 ([ADR 0034](decisions/0034-planning-again.md)).
 
+## Milestones and study material
+
+`AdviceService` (`friday-application/src/advice.rs`) asks the model for milestones, for words to search with, and to
+pick pages from what a search found, each time without tools. The rules are in the domain: `work/milestones.rs`
+works out the dates, and `work/material.rs` only accepts the numbers of pages that were found. The client shows the
+words, and sends back those the user agreed to ([ADR 0035](decisions/0035-milestones-and-material.md)).
+
 ## Providers
 
 All providers implement one trait (`crates/friday-application/src/ports.rs`):

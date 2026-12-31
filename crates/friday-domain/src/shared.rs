@@ -44,6 +44,19 @@ impl Title {
         Ok(Self(text.to_string()))
     }
 
+    /// As long as a title gets when a model or a web page wrote it.
+    pub const LONGEST_LINE: usize = 120;
+
+    /// What a model or a web page wrote, as a short title on one line, without control characters.
+    pub fn one_line(text: &str) -> Option<Self> {
+        let words: Vec<_> = text
+            .split(|c: char| c.is_whitespace() || c.is_control())
+            .filter(|word| !word.is_empty())
+            .collect();
+        let line: String = words.join(" ").chars().take(Self::LONGEST_LINE).collect();
+        Self::new(line.trim_end()).ok()
+    }
+
     pub fn as_str(&self) -> &str {
         &self.0
     }

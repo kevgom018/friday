@@ -190,14 +190,19 @@ impl Tool for SaveGoal {
         spec(
             "save_goal",
             "Create a goal (an outcome the user is working toward, such as passing a course), or \
-             update one by id. Pause, finish or drop it with status.",
+             update one by id. Pause, finish or drop it with status. A milestone is a goal with a \
+             parent_id: suggest some first, and save those the user picks.",
             json!({
                 "id": id_property("goal"),
                 "title": { "type": "string", "description": "Required for a new goal." },
                 "notes": { "type": "string", "description": CLEAR },
                 "status": { "type": "string", "enum": ["active", "paused", "done", "dropped"] },
                 "priority": { "type": "integer", "description": PRIORITY },
-                "target_date": { "type": "string", "description": format!("Local YYYY-MM-DD. {CLEAR}") }
+                "target_date": { "type": "string", "description": format!("Local YYYY-MM-DD. {CLEAR}") },
+                "parent_id": {
+                    "type": "string",
+                    "description": format!("The goal that this one is a milestone of. {CLEAR}")
+                }
             }),
             &[],
         )

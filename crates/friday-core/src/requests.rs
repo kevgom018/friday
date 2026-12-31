@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use anyhow::{Result, bail};
+use friday_application::advice::Searches;
 use friday_application::agent::said_by_user;
 use friday_application::planning::NewTime;
 use friday_domain::audit::AuditQuery;
@@ -107,6 +108,32 @@ pub async fn answer(friday: &Arc<Friday>, request: ClientMessage) -> Result<Daem
         },
         ClientMessage::SaveTask(changes) => DaemonMessage::Task {
             task: convert::save_task(&friday.work, changes, &PrivateSources::default()).await?,
+        },
+        ClientMessage::SuggestMilestones { goal } => {
+            let agent = friday.agent().await?;
+            let milestones = friday.advice.milestones(agent.models(), &goal).await?;
+            DaemonMessage::Milestones {
+                milestones: milestones.iter().map(convert::milestone).collect(),
+            }
+        }
+        ClientMessage::SuggestSearches { task } => {
+            let agent = friday.agent().await?;
+            let Searches { theory, practice } = friday.advice.searches(agent.models(), &task).await?;
+            DaemonMessage::Searches { theory, practice }
+        }
+        ClientMessage::FindMaterial { task, theory, practice } => {
+            let (agent, web) = (friday.agent().await?, friday.web()?);
+            let searches = Searches { theory, practice };
+            let task = friday
+                .advice
+                .find_material(agent.models(), &web, &task, &searches)
+                .await?;
+            DaemonMessage::Task {
+                task: convert::task(&task),
+            }
+        }
+        ClientMessage::DropMaterial { task, link } => DaemonMessage::Task {
+            task: convert::task(&friday.advice.drop_material(&task, &link).await?),
         },
         ClientMessage::ListSchedule {
             from,

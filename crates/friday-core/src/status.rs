@@ -7,6 +7,7 @@ use std::sync::{Arc, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use anyhow::Result;
 use friday_application::agent::Agent;
 use friday_application::ports::KeySource;
+use friday_application::web::WebService;
 use friday_domain::settings::ProviderSettings;
 use friday_protocol::AssistantState;
 use tokio::sync::{Mutex, MutexGuard};
@@ -26,6 +27,7 @@ enum State {
 #[derive(Clone)]
 pub struct Loaded {
     pub agent: Arc<Agent>,
+    pub web: Arc<WebService>,
     /// Where the key for searching the web was found.
     pub search_key: KeySource,
 }
@@ -67,6 +69,13 @@ impl Assistant {
 
     pub async fn loading(&self) -> MutexGuard<'_, ()> {
         self.loading.lock().await
+    }
+
+    pub fn web(&self) -> Option<Arc<WebService>> {
+        match &self.read().state {
+            State::Ready(loaded) => Some(loaded.web.clone()),
+            State::NotLoaded | State::Unavailable(_) => None,
+        }
     }
 
     pub fn ready(&self) -> Option<Arc<Agent>> {

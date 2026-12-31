@@ -2,6 +2,9 @@
 //! Friday keeps working on. Nothing is deleted: goals and tasks are dropped, so every change
 //! can be undone.
 
+mod material;
+mod milestones;
+
 use std::collections::{BTreeSet, HashMap};
 use std::fmt;
 
@@ -13,6 +16,9 @@ use crate::conversations::PrivateSources;
 use crate::planning::{Suggestion, Target};
 use crate::schedule::EventId;
 use crate::shared::{Change, Timestamp, Title, aggregate, named_enum, typed_id};
+
+pub use material::{Material, MaterialKind, Pick};
+pub use milestones::{Milestone, Stage};
 
 typed_id!(GoalId);
 typed_id!(TaskId);
@@ -176,6 +182,8 @@ pub struct GoalState {
     pub status: GoalStatus,
     pub priority: Priority,
     pub target_date: Option<TargetDate>,
+    /// The goal that this one is a milestone of.
+    pub parent: Option<GoalId>,
     /// Whose private content it may hold: what a private conversation or a private item left in it.
     pub private: PrivateSources,
     pub created_at: Timestamp,
@@ -191,6 +199,7 @@ pub struct GoalChanges {
     pub status: Option<GoalStatus>,
     pub priority: Option<Priority>,
     pub target_date: Change<TargetDate>,
+    pub parent: Change<GoalId>,
     /// Added to what it has.
     pub private: PrivateSources,
 }
@@ -205,6 +214,7 @@ impl Goal {
                 status: GoalStatus::Active,
                 priority: Priority::NORMAL,
                 target_date: None,
+                parent: None,
                 private: PrivateSources::default(),
                 created_at: now,
                 updated_at: now,
@@ -223,6 +233,7 @@ impl Goal {
         state.status = changes.status.unwrap_or(state.status);
         state.priority = changes.priority.unwrap_or(state.priority);
         changes.target_date.apply(&mut state.target_date);
+        changes.parent.apply(&mut state.parent);
         state.private.add(&changes.private);
         state.updated_at = now;
     }
@@ -290,6 +301,8 @@ pub struct TaskState {
     pub details: SourceDetails,
     /// The event it prepares for, whose start is its due date.
     pub event: Option<EventId>,
+    /// Pages to consult, theory first.
+    pub material: Vec<Material>,
     /// Whose private content it may hold: what a private conversation or a private item left in it.
     pub private: PrivateSources,
     pub created_at: Timestamp,
@@ -411,6 +424,7 @@ impl Task {
                 origin: Origin::user(),
                 details: SourceDetails::default(),
                 event: None,
+                material: Vec::new(),
                 private: PrivateSources::default(),
                 created_at: now,
                 updated_at: now,
@@ -442,6 +456,7 @@ impl Task {
                 origin: Origin::user(),
                 details: SourceDetails::default(),
                 event,
+                material: Vec::new(),
                 private: new.private,
                 created_at: now,
                 updated_at: now,
@@ -502,6 +517,7 @@ impl Task {
                     gone: false,
                 },
                 event: None,
+                material: Vec::new(),
                 private: PrivateSources::default(),
                 created_at: now,
                 updated_at: now,

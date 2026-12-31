@@ -40,6 +40,9 @@ daemon's answers are in `crates/friday-core/src/connection.rs` and `requests.rs`
 | `list_work` | `work` |
 | `save_goal` | `goal` |
 | `save_task` | `task` |
+| `suggest_milestones` | `milestones` |
+| `suggest_searches` | `searches` |
+| `find_material`, `drop_material` | `task` |
 | `list_schedule` | `schedule` |
 | `set_event_busy` | `calendar_event` |
 | `get_plan`, `make_plan`, `prepare`, `edit_suggestion`, `approve_plan`, `decline_plan`, `undo_plan`, `set_plan_calendar`, `set_block` | `plan` |
@@ -239,6 +242,31 @@ estimate. The reply is the saved record. A task copied from an account has `impo
 `description`, `link`, `submitted` and `gone`. Its `title` and `due` can't be changed: that's an
 `error` that says where they can. Fields and values:
 [data-model.md](data-model.md#goals-and-tasks-the-work-board).
+
+### suggest_milestones
+
+```json
+{"type": "suggest_milestones", "goal": "ab12"}
+{"type": "milestones", "milestones": [{"title": "Run 5 km", "target_date": "2027-03-01"}]}
+{"type": "save_goal", "title": "Run 5 km", "target_date": "2027-03-01", "parent_id": "ab12"}
+```
+
+Asks the model, which can take a while, and saves nothing. To keep one, save it as a goal with that `parent_id`. An
+empty `parent_id` makes a milestone a goal of its own.
+
+### suggest_searches, find_material, drop_material
+
+```json
+{"type": "suggest_searches", "task": "cd34"}
+{"type": "searches", "theory": "limits explained", "practice": "limits practice problems"}
+{"type": "find_material", "task": "cd34", "theory": "limits explained", "practice": "limits old exams"}
+{"type": "task", "task": {"id": "...", "material": [{"kind": "theory", "title": "...", "link": "https://...", "why": "..."}], "...": "..."}}
+{"type": "drop_material", "task": "cd34", "link": "https://..."}
+```
+
+`suggest_searches` only writes the words. **Show them to the user before `find_material`**, which sends exactly what
+it gets to the search service, and keeps the best pages with the task in place of those of the same kind. Either
+kind can be left out.
 
 ### list_schedule
 

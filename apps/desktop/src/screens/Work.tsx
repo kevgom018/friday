@@ -17,6 +17,7 @@ import { useChange, useFriday, useRead } from "../state/friday";
 import { go } from "../state/route";
 import { Icon } from "../ui/icons";
 import { Action, Badge, Choice, Empty, Field, Problem, ScreenHeader, Sheet, Toggle } from "../ui/parts";
+import { Milestones, StudyMaterial } from "./Advice";
 import { PlanPanel, Prepare } from "./Plan";
 
 const GOAL_STATUSES = [
@@ -87,9 +88,10 @@ export function Work({ id }: { id?: string }) {
       ) : (
         <div className="board">
           <Column title="Goals" count={goals.length}>
-            {goals.map((goal) => (
+            {withMilestones(goals).map(({ goal, isBelow }) => (
               <Card
                 key={goal.id}
+                isBelow={isBelow}
                 title={goal.title}
                 priority={goal.priority}
                 status={goal.status}
@@ -99,7 +101,7 @@ export function Work({ id }: { id?: string }) {
                 onChange={(changes) => change.send({ type: "save_goal", id: goal.id, ...changes })}
               >
                 {goal.target_date && <Due text={goal.target_date} isOpen={isOpen(goal.status)} />}
-                <span>{count(tasks, goal)}</span>
+                <span>{openTasks(tasks, goal)}</span>
               </Card>
             ))}
           </Column>
@@ -120,6 +122,7 @@ export function Work({ id }: { id?: string }) {
                     {task.due && <Due text={task.due} isOpen={isOpen(task.status)} />}
                     {task.estimate_minutes !== null && <span>{minutes(task.estimate_minutes)}</span>}
                     {task.goal_id && <span>{goals.find((goal) => goal.id === task.goal_id)?.title}</span>}
+                    {task.material && <span>{count(task.material.length, "page")}</span>}
                     {task.imported && <Source task={task} />}
                   </Card>
                 ))}
@@ -128,18 +131,28 @@ export function Work({ id }: { id?: string }) {
           })}
         </div>
       )}
-      {editing?.kind === "goal" && <GoalForm goal={editing.goal} onClose={close} />}
+      {editing?.kind === "goal" && <GoalForm goal={editing.goal} goals={goals} onClose={close} />}
       {editing?.kind === "task" && <TaskForm task={editing.task} goals={goals} onClose={close} />}
     </section>
   );
 }
 
+/** Each goal followed by its milestones. One whose goal is closed, and not shown, stands alone. */
+function withMilestones(goals: Goal[]): { goal: Goal; isBelow: boolean }[] {
+  const shown = new Set(goals.map((goal) => goal.id));
+  const top = goals.filter((goal) => !(goal.parent_id && shown.has(goal.parent_id)));
+  return top.flatMap((goal) => [
+    { goal, isBelow: false },
+    ...goals.filter((it) => it.parent_id === goal.id).map((goal) => ({ goal, isBelow: true })),
+  ]);
+}
+
 const isOpen = (status: GoalStatus | TaskStatus) => status !== "done" && status !== "dropped";
 
-function count(tasks: Task[], goal: Goal): string {
-  const open = tasks.filter((task) => task.goal_id === goal.id && isOpen(task.status)).length;
-  return open === 1 ? "1 open task" : `${open} open tasks`;
-}
+const count = (many: number, what: string) => `${many} ${what}${many === 1 ? "" : "s"}`;
+
+const openTasks = (tasks: Task[], goal: Goal) =>
+  count(tasks.filter((task) => task.goal_id === goal.id && isOpen(task.status)).length, "open task");
 
 function Due({ text, isOpen }: { text: string; isOpen: boolean }) {
   const { label, late } = due(text);
@@ -198,6 +211,8 @@ type CardProps<S extends string> = {
   status: S;
   statuses: readonly { id: S; label: string }[];
   showStatus?: boolean;
+  /** A milestone, under its goal. */
+  isBelow?: boolean;
   onOpen: () => void;
   onChange: (changes: { status?: S; priority?: number }) => void;
   children: React.ReactNode;
@@ -209,13 +224,14 @@ function Card<S extends string>({
   status,
   statuses,
   showStatus,
+  isBelow,
   onOpen,
   onChange,
   children,
 }: CardProps<S>) {
   const chosen = (selection: Selection) => (selection === "all" ? undefined : [...selection][0]);
   return (
-    <li className={`card priority-${priority}`}>
+    <li className={`card priority-${priority} ${isBelow ? "below" : ""}`}>
       <Button className="card-title" onPress={onOpen}>
         {title}
       </Button>
@@ -284,17 +300,31 @@ function FormFooter({ busy, error, onClose }: { busy: boolean; error?: string; o
   );
 }
 
-function GoalForm({ goal, onClose }: { goal?: Goal; onClose: () => void }) {
+const NO_GOAL = "none";
+
+function GoalForm({ goal, goals, onClose }: { goal?: Goal; goals: Goal[]; onClose: () => void }) {
   const before = {
     title: goal?.title ?? "",
     status: goal?.status ?? "active",
     priority: goal?.priority ?? 2,
     target_date: goal?.target_date ?? "",
+    parent_id: goal?.parent_id ?? "",
     notes: goal?.notes ?? "",
   } satisfies GoalChanges;
   const [form, setForm] = useState<typeof before>(before);
   const { busy, error, send } = useChange();
   const set = (changes: Partial<typeof before>) => setForm({ ...form, ...changes });
+  const hasMilestones = goals.some((other) => other.parent_id === goal?.id && goal);
+  const above = [
+    { id: NO_GOAL, label: "Nothing, it’s a goal of its own" },
+    ...goals
+      .filter((it) => it.id !== goal?.id && !it.parent_id)
+      .map(({ id, title }) => ({ id, label: title })),
+  ];
+  // A closed goal isn't in the list, and must not look like none.
+  if (form.parent_id && !above.some(({ id }) => id === form.parent_id)) {
+    above.push({ id: form.parent_id, label: "(a closed goal)" });
+  }
   return (
     <Sheet title={goal ? "Edit goal" : "New goal"} onClose={onClose}>
       <form
@@ -324,15 +354,22 @@ function GoalForm({ goal, onClose }: { goal?: Goal; onClose: () => void }) {
             onChange={(target_date) => set({ target_date })}
           />
         </div>
+        {!hasMilestones && above.length > 1 && (
+          <Choice
+            label="Milestone of"
+            value={form.parent_id || NO_GOAL}
+            options={above}
+            onChange={(parent) => set({ parent_id: parent === NO_GOAL ? "" : parent })}
+          />
+        )}
         <Field label="Notes" long value={form.notes} onChange={(notes) => set({ notes })} />
+        {goal?.status === "active" && !goal.parent_id && <Milestones goal={goal} onDone={onClose} />}
         {goal?.status === "active" && <Prepare item={goal.id} label="Suggest tasks" onDone={onClose} />}
         <FormFooter busy={busy} error={error} onClose={onClose} />
       </form>
     </Sheet>
   );
 }
-
-const NO_GOAL = "none";
 
 function TaskForm({ task, goals, onClose }: { task?: Task; goals: Goal[]; onClose: () => void }) {
   const before = {
@@ -417,6 +454,7 @@ function TaskForm({ task, goals, onClose }: { task?: Task; goals: Goal[]; onClos
         {task && isOpen(task.status) && task.estimate_minutes === null && (
           <Prepare item={task.id} label="Suggest an estimate" onDone={onClose} />
         )}
+        {task && (isOpen(task.status) || task.material) && <StudyMaterial task={task} />}
         <FormFooter busy={busy} error={error} onClose={onClose} />
       </form>
     </Sheet>

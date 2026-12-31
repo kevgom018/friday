@@ -111,6 +111,10 @@ pub struct Goal {
     pub priority: u8,
     /// Local date, `YYYY-MM-DD`.
     pub target_date: Option<String>,
+    /// The goal that this one is a milestone of.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub parent_id: Option<String>,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -139,6 +143,38 @@ pub struct GoalChanges {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub target_date: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub parent_id: Option<String>,
+}
+
+/// One that Friday suggests for a goal. Save it as a goal with that `parent_id` to keep it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Milestone {
+    pub title: String,
+    pub target_date: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum MaterialKind {
+    Theory,
+    Practice,
+}
+
+/// A page to consult for a task.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Material {
+    pub kind: MaterialKind,
+    pub title: String,
+    pub link: String,
+    /// What it's good for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub why: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -159,6 +195,10 @@ pub struct Task {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub imported: Option<ImportedDetails>,
+    /// Theory first. Missing when there's none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(test, ts(optional, as = "Option<Vec<Material>>"))]
+    pub material: Vec<Material>,
     pub created_at: String,
     pub updated_at: String,
 }

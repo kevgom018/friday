@@ -81,9 +81,13 @@ priority: number,
 /**
  * Local date, `YYYY-MM-DD`.
  */
-target_date: string | null, created_at: string, updated_at: string, };
+target_date: string | null, 
+/**
+ * The goal that this one is a milestone of.
+ */
+parent_id?: string, created_at: string, updated_at: string, };
 
-export type GoalChanges = { id?: string, title?: string, notes?: string, status?: GoalStatus, priority?: number, target_date?: string, };
+export type GoalChanges = { id?: string, title?: string, notes?: string, status?: GoalStatus, priority?: number, target_date?: string, parent_id?: string, };
 
 export type GoalStatus = "active" | "paused" | "done" | "dropped";
 
@@ -118,6 +122,16 @@ tools: number, };
 export type IntegrationState = "disconnected" | "connected" | "failing";
 
 export type KeySource = "keychain" | "environment" | "none";
+
+export type Material = { kind: MaterialKind, title: string, link: string, 
+/**
+ * What it's good for.
+ */
+why?: string, };
+
+export type MaterialKind = "theory" | "practice";
+
+export type Milestone = { title: string, target_date: string, };
 
 export type Plan = { 
 /**
@@ -283,7 +297,11 @@ due: string | null, estimate_minutes: number | null, goal_id: string | null, sou
 /**
  * For a task from `source`, which owns its title, due date and this.
  */
-imported?: ImportedDetails, created_at: string, updated_at: string, };
+imported?: ImportedDetails, 
+/**
+ * Theory first. Missing when there's none.
+ */
+material?: Array<Material>, created_at: string, updated_at: string, };
 
 export type TaskChanges = { id?: string, title?: string, notes?: string, status?: TaskStatus, priority?: number, due?: string, 
 /**
@@ -304,7 +322,7 @@ known_links?: Array<string>, } | { "kind": "tool_call", seq: number, at: string,
 
 export type WorkItem = "goal" | "task";
 
-export type ClientMessage = { "type": "chat", conversation?: string, text: string, source: string, } | { "type": "cancel_turn", conversation: string, } | { "type": "list_conversations", limit?: number, search?: string, include_archived: boolean, } | { "type": "get_conversation", conversation: string, } | { "type": "rename_conversation", conversation: string, title: string, } | { "type": "archive_conversation", conversation: string, archived: boolean, } | { "type": "delete_conversation", conversation: string, } | { "type": "list_approvals" } | { "type": "answer_approval", approval: string, approve: boolean, source: string, } | { "type": "list_work", include_closed: boolean, } | { "type": "save_goal" } & GoalChanges | { "type": "save_task" } & TaskChanges | { "type": "list_schedule", from?: string, days?: number, include_cancelled: boolean, } | { "type": "set_event_busy", event: string, busy?: boolean, } | { "type": "get_plan", from?: string, days?: number, } | { "type": "make_plan" } & PlanLimits | { "type": "prepare", item: string, } | { "type": "edit_suggestion", plan: string, version: number, task: string, title?: string, minutes?: number, } | { "type": "edit_plan", plan: string, version: number, block: string, 
+export type ClientMessage = { "type": "chat", conversation?: string, text: string, source: string, } | { "type": "cancel_turn", conversation: string, } | { "type": "list_conversations", limit?: number, search?: string, include_archived: boolean, } | { "type": "get_conversation", conversation: string, } | { "type": "rename_conversation", conversation: string, title: string, } | { "type": "archive_conversation", conversation: string, archived: boolean, } | { "type": "delete_conversation", conversation: string, } | { "type": "list_approvals" } | { "type": "answer_approval", approval: string, approve: boolean, source: string, } | { "type": "list_work", include_closed: boolean, } | { "type": "save_goal" } & GoalChanges | { "type": "save_task" } & TaskChanges | { "type": "suggest_milestones", goal: string, } | { "type": "suggest_searches", task: string, } | { "type": "find_material", task: string, theory?: string, practice?: string, } | { "type": "drop_material", task: string, link: string, } | { "type": "list_schedule", from?: string, days?: number, include_cancelled: boolean, } | { "type": "set_event_busy", event: string, busy?: boolean, } | { "type": "get_plan", from?: string, days?: number, } | { "type": "make_plan" } & PlanLimits | { "type": "prepare", item: string, } | { "type": "edit_suggestion", plan: string, version: number, task: string, title?: string, minutes?: number, } | { "type": "edit_plan", plan: string, version: number, block: string, 
 /**
  * Local `YYYY-MM-DDTHH:MM`, or RFC 3339.
  */
@@ -345,7 +363,7 @@ unfinished?: string,
 /**
  * What Friday is answering right now. It isn't in the transcript until it's done.
  */
-active_turn?: ActiveTurn, } | { "type": "approvals", items: Array<Approval>, } | { "type": "work", goals: Array<Goal>, tasks: Array<Task>, } | { "type": "goal", goal: Goal, } | { "type": "task", task: Task, } | { "type": "schedule", events: Array<CalendarEvent>, routines: Array<Routine>, } | { "type": "calendar_event", event: CalendarEvent, } | { "type": "plan", plan: Plan, } | { "type": "conflict", with: Array<string>, 
+active_turn?: ActiveTurn, } | { "type": "approvals", items: Array<Approval>, } | { "type": "work", goals: Array<Goal>, tasks: Array<Task>, } | { "type": "goal", goal: Goal, } | { "type": "task", task: Task, } | { "type": "milestones", milestones: Array<Milestone>, } | { "type": "searches", theory?: string, practice?: string, } | { "type": "schedule", events: Array<CalendarEvent>, routines: Array<Routine>, } | { "type": "calendar_event", event: CalendarEvent, } | { "type": "plan", plan: Plan, } | { "type": "conflict", with: Array<string>, 
 /**
  * Other times that are free, the closest first.
  */
@@ -375,6 +393,9 @@ export const CAPABILITIES = {
   ViewPlan: ["get_plan"],
   MakePlan: ["make_plan"],
   PrepareWork: ["prepare"],
+  SuggestMilestones: ["suggest_milestones", "save_goal"],
+  FindMaterial: ["suggest_searches", "find_material"],
+  DropMaterial: ["drop_material"],
   EditSuggestion: ["get_plan", "edit_suggestion"],
   EditPlan: ["get_plan", "edit_plan"],
   AnswerPlan: ["approve_plan", "decline_plan"],

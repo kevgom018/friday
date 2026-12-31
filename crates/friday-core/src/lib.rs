@@ -13,8 +13,9 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use async_trait::async_trait;
+use friday_application::advice::AdviceService;
 use friday_application::agent::Agent;
 use friday_application::approvals::ApprovalService;
 use friday_application::audit::AuditService;
@@ -55,6 +56,7 @@ pub struct Friday {
     work: Arc<WorkService>,
     schedule: Arc<ScheduleService>,
     plans: Arc<PlanService>,
+    advice: AdviceService,
     plan_copy: Arc<CopyService>,
     /// Says that the plan may need another look.
     review: Arc<Notify>,
@@ -110,14 +112,23 @@ impl Friday {
             events.clone(),
             clock.clone(),
         ));
+        let work = Arc::new(WorkService::new(
+            database.clone(),
+            database.clone(),
+            events.clone(),
+            clock.clone(),
+        ));
         Arc::new(Self {
             conversations: ConversationService::new(database.clone(), events.clone(), clock.clone()),
-            work: Arc::new(WorkService::new(
+            advice: AdviceService::new(
+                work.clone(),
+                database.clone(),
                 database.clone(),
                 database.clone(),
                 events.clone(),
                 clock.clone(),
-            )),
+            ),
+            work,
             schedule: Arc::new(ScheduleService::new(
                 database.clone(),
                 database.clone(),
@@ -191,6 +202,13 @@ impl Friday {
         }
     }
 
+    /// The web, once the assistant has loaded.
+    fn web(&self) -> Result<Arc<WebService>> {
+        self.assistant
+            .web()
+            .context("the settings have just changed; try again in a moment")
+    }
+
     /// Loads the assistant without making anyone wait. macOS may take as long as the user
     /// does to answer "allow access to this key?".
     pub fn load_in_background(self: &Arc<Self>) {
@@ -234,11 +252,11 @@ impl Friday {
             tokio::task::spawn_blocking(move || adapters(&settings, secrets.as_ref())).await??
         };
         let search_key = search.key_source();
-        let web = WebService::new(
+        let web = Arc::new(WebService::new(
             Arc::new(search),
             Arc::new(HttpPageReader::new()?),
             self.known_addresses.clone(),
-        );
+        ));
         let mut registry = ToolRegistry::new();
         system_tools::register_builtins(&mut registry, paths::data_dir()?);
         tools::register_record_tools(
@@ -247,7 +265,7 @@ impl Friday {
             self.schedule.clone(),
             self.plans.clone(),
         );
-        tools::register_web_tools(&mut registry, Arc::new(web));
+        tools::register_web_tools(&mut registry, web.clone());
         tools::register_mail_tools(&mut registry, Arc::new(MailService::new(self.toolbox.clone())));
         let agent = Agent::new(
             models,
@@ -260,6 +278,7 @@ impl Friday {
         );
         Ok(Loaded {
             agent: Arc::new(agent),
+            web,
             search_key,
         })
     }

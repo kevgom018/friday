@@ -16,6 +16,7 @@ import type {
   Event,
   Goal,
   Integration,
+  Milestone,
   Plan,
   Proposal,
   Routine,
@@ -182,6 +183,9 @@ export class FakeFriday implements Transport, Host {
   approvals: Approval[] = [];
   goals = [GOAL];
   tasks = [TASK];
+  /** What a change to a task replies. */
+  saved: Task = TASK;
+  milestones: Milestone[] = [];
   events: CalendarEvent[] = [];
   routines: Routine[] = [];
   plan: Plan = { blocks: [], can_undo: false, without_estimate: 0 };
@@ -266,7 +270,13 @@ export class FakeFriday implements Transport, Host {
       case "save_goal":
         return { type: "goal", goal: GOAL };
       case "save_task":
-        return { type: "task", task: TASK };
+      case "find_material":
+      case "drop_material":
+        return { type: "task", task: this.saved };
+      case "suggest_milestones":
+        return { type: "milestones", milestones: this.milestones };
+      case "suggest_searches":
+        return { type: "searches", theory: "limits explained", practice: "limits exercises" };
       case "list_schedule":
         return { type: "schedule", events: this.events, routines: this.routines };
       case "set_event_busy":

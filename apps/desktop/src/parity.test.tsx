@@ -5,7 +5,7 @@
 
 import { screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
-import { CAPABILITIES } from "./protocol";
+import { CAPABILITIES, type Material } from "./protocol";
 import {
   APPROVAL,
   BLOCK,
@@ -20,6 +20,13 @@ import {
   TASK,
   WEATHER,
 } from "./test/fake";
+
+const PAGE: Material = {
+  kind: "theory",
+  title: "Limits, with drawings",
+  link: "https://found.example/limits",
+  why: "short and clear",
+};
 
 type App = ReturnType<typeof start>;
 type Way = {
@@ -328,6 +335,58 @@ const WAYS: Record<keyof typeof CAPABILITIES, Way> = {
       // Where the proposal is.
       await screen.findByRole("region", { name: "Work board" });
       expect(friday.all("prepare").map(({ item }) => item)).toEqual([GOAL.id, TASK.id, EVENT.id]);
+    },
+  },
+  SuggestMilestones: {
+    at: "/work",
+    given: (friday) => {
+      friday.goals = [GOAL];
+      friday.milestones = [
+        { title: "Pass the midterm", target_date: "2027-03-10" },
+        { title: "Buy a yacht", target_date: "2027-04-10" },
+      ];
+    },
+    do: async ({ user, friday }) => {
+      await user.click(await button(GOAL.title));
+      await user.click(await button("Suggest milestones"));
+      await user.click(await screen.findByRole("switch", { name: /Buy a yacht/ }));
+      expect(friday.all("save_goal")).toEqual([]);
+      await user.click(await button("Add 1 milestone"));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      const kept = { title: "Pass the midterm", target_date: "2027-03-10", parent_id: GOAL.id };
+      expect(friday.all("save_goal")).toEqual([{ type: "save_goal", ...kept }]);
+    },
+  },
+  FindMaterial: {
+    at: "/work",
+    given: (friday) => {
+      friday.saved = { ...TASK, material: [PAGE] };
+    },
+    do: async ({ user, friday }) => {
+      await user.click(await button(TASK.title));
+      await user.click(await button("Find study material"));
+      await user.clear(await field("To practice"));
+      expect(friday.all("find_material")).toEqual([]);
+      await user.click(await button("Search the web"));
+      await user.click(await button(PAGE.title));
+      expect(friday.all("find_material")).toEqual([
+        { type: "find_material", task: TASK.id, theory: "limits explained", practice: "" },
+      ]);
+      expect(friday.hosted).toEqual([`open ${PAGE.link}`]);
+    },
+  },
+  DropMaterial: {
+    at: "/work",
+    given: (friday) => {
+      friday.tasks = [{ ...TASK, material: [PAGE] }];
+    },
+    do: async ({ user, friday }) => {
+      await user.click(await button(TASK.title));
+      await user.click(await button(`Remove ${PAGE.title}`));
+      await waitFor(() => expect(screen.queryByText(PAGE.title)).toBeNull());
+      expect(friday.all("drop_material")).toEqual([
+        { type: "drop_material", task: TASK.id, link: PAGE.link },
+      ]);
     },
   },
   EditSuggestion: {

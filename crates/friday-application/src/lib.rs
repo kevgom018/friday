@@ -2,6 +2,7 @@
 //! service covers one bounded context and works only with the domain model and *ports*, the
 //! traits in [`ports`] and the domain's repositories that `friday-infrastructure` implements.
 
+pub mod advice;
 pub mod agent;
 pub mod approvals;
 pub mod audit;

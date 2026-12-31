@@ -63,14 +63,16 @@ impl WorkService {
         }
     }
 
-    pub async fn create_goal(&self, changes: GoalChanges) -> Result<Goal> {
+    pub async fn create_goal(&self, mut changes: GoalChanges) -> Result<Goal> {
+        self.check_parent(None, &mut changes).await?;
         let goal = Goal::create(changes, self.clock.now())?;
         self.goals.add(&goal).await?;
         self.events.publish(DomainEvent::GoalSaved(goal.clone()));
         Ok(goal)
     }
 
-    pub async fn edit_goal(&self, id: GoalId, changes: GoalChanges) -> Result<Goal> {
+    pub async fn edit_goal(&self, id: GoalId, mut changes: GoalChanges) -> Result<Goal> {
+        self.check_parent(Some(id), &mut changes).await?;
         let now = self.clock.now();
         let goal = self
             .goals
@@ -113,6 +115,29 @@ impl WorkService {
     pub async fn private_in_task(&self, id: &str) -> Result<PrivateSources> {
         let task = self.tasks.find(self.resolve_task(id).await?).await?;
         Ok(task.map(|task| task.private()).unwrap_or_default())
+    }
+
+    /// Milestones are one level deep, so that a goal and its milestones can be read at a glance. A
+    /// milestone's title may repeat what the goal's says, so it's as private.
+    async fn check_parent(&self, id: Option<GoalId>, changes: &mut GoalChanges) -> Result<()> {
+        let Change::Set(parent) = changes.parent else {
+            return Ok(());
+        };
+        let goals = self.goals.list(true).await?;
+        let Some(parent) = goals.iter().find(|goal| goal.id == parent) else {
+            bail!("no goal `{parent}`");
+        };
+        if id == Some(parent.id) {
+            bail!("a goal can't be a milestone of itself");
+        }
+        if parent.parent.is_some() {
+            bail!("“{}” is a milestone itself, so it can't have any", parent.title);
+        }
+        if id.is_some() && goals.iter().any(|goal| goal.parent == id) {
+            bail!("this goal has milestones, so it can't be one");
+        }
+        changes.private.add(&parent.private);
+        Ok(())
     }
 
     /// A task can only serve a goal that exists. That spans two aggregates, so the use case

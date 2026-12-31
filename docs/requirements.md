@@ -58,8 +58,8 @@ to be good, **Could** if time allows. **Status** words are defined in
 | FR-32 | Plans are proposed for approval and written to a calendar only after the user approves. | Must | 5 | Implemented; copying to Google Calendar is off by default and not tried on a real account yet |
 | FR-33 | Friday re-plans when the user misses a planned block or something new arrives. | Should | 5 | Implemented |
 | FR-34 | Friday gives proactive briefings and reminders (morning summary, upcoming deadlines). | Should | 7 | Planned |
-| FR-35 | For a quiz or test, Friday recommends what to consult for theory and for practice, with links. | Should | 5 | Planned |
-| FR-36 | Friday suggests milestones for yearly goals and concrete steps toward abstract ones (for "be healthy": nearby gyms, foods to buy). The user chooses which to keep. | Should | 5 | Planned |
+| FR-35 | For a quiz or test, Friday recommends what to consult for theory and for practice, with links. | Should | 5 | Implemented |
+| FR-36 | Friday suggests milestones for yearly goals and concrete steps toward abstract ones (for "be healthy": nearby gyms, foods to buy). The user chooses which to keep. | Should | 5 | Implemented |
 
 ### Interfaces
 

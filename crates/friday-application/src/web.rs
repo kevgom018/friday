@@ -77,6 +77,11 @@ impl WebService {
         Ok(results)
     }
 
+    /// The same outside a conversation, for words that the user has seen and wants searched.
+    pub async fn look_up(&self, query: &SearchQuery) -> Result<Vec<SearchResult>> {
+        self.search.search(query).await
+    }
+
     /// Only addresses that nobody could have made up from the conversation open without asking.
     pub fn may_read(&self, address: &WebAddress, context: &ToolContext) -> Permission {
         if address.is_inside() {

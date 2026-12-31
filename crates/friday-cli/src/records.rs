@@ -2,15 +2,15 @@
 
 use std::collections::HashMap;
 
-use anyhow::Result;
+use anyhow::{Result, bail};
 use friday_protocol::{
     AuditEntry, AuditOutcome, CalendarEvent, ClientMessage, DaemonMessage, EventStatus, Goal, GoalChanges, GoalStatus,
-    Routine, Task, TaskChanges, TaskStatus,
+    MaterialKind, Milestone, Routine, Task, TaskChanges, TaskStatus,
 };
 
 use crate::args::{Busy, GoalCommand, GoalFields, TaskCommand, TaskFields};
 use crate::link::{Link, Place, unexpected};
-use crate::render::{dim, local_time, short};
+use crate::render::{dim, local_time, short, visible};
 
 pub async fn board(place: &Place, include_closed: bool) -> Result<()> {
     let list = ClientMessage::ListWork { include_closed };
@@ -24,8 +24,16 @@ pub async fn board(place: &Place, include_closed: bool) -> Result<()> {
             if !goals.is_empty() {
                 println!("{}", dim("Goals"));
             }
+            // Milestones come after their goal, unless that one is closed and not shown.
+            let is_shown = |id: &String| goals.iter().any(|goal| goal.id == *id);
             for goal in &goals {
+                if goal.parent_id.as_ref().is_some_and(is_shown) {
+                    continue;
+                }
                 println!("{}", goal_line(goal));
+                for milestone in goals.iter().filter(|it| it.parent_id.as_ref() == Some(&goal.id)) {
+                    println!("  {}", goal_line(milestone));
+                }
             }
             if !tasks.is_empty() {
                 println!("{}", dim("Tasks"));
@@ -44,11 +52,13 @@ pub async fn goal(place: &Place, command: GoalCommand) -> Result<()> {
     let (id, title, fields) = match command {
         GoalCommand::Add { title, fields } => (None, Some(title), fields),
         GoalCommand::Edit { goal, title, fields } => (Some(goal), title, fields),
+        GoalCommand::Milestones { goal, keep } => return milestones(place, goal, keep).await,
     };
     let GoalFields {
         status,
         priority,
         target,
+        part_of,
         notes,
     } = fields;
     let save = ClientMessage::SaveGoal(GoalChanges {
@@ -58,6 +68,7 @@ pub async fn goal(place: &Place, command: GoalCommand) -> Result<()> {
         status,
         priority,
         target_date: target,
+        parent_id: part_of,
     });
     match Link::open(place).await?.request(save).await? {
         DaemonMessage::Goal { goal } => {
@@ -72,6 +83,12 @@ pub async fn task(place: &Place, command: TaskCommand) -> Result<()> {
     let (id, title, fields) = match command {
         TaskCommand::Add { title, fields } => (None, Some(title), fields),
         TaskCommand::Edit { task, title, fields } => (Some(task), title, fields),
+        TaskCommand::Material {
+            task,
+            theory,
+            practice,
+            drop,
+        } => return material(place, task, (theory, practice), drop).await,
     };
     let TaskFields {
         status,
@@ -94,6 +111,117 @@ pub async fn task(place: &Place, command: TaskCommand) -> Result<()> {
     match Link::open(place).await?.request(save).await? {
         DaemonMessage::Task { task } => {
             println!("{}", task_line(&task, None));
+            Ok(())
+        }
+        other => unexpected(other),
+    }
+}
+
+async fn milestones(place: &Place, goal: String, keep: Option<String>) -> Result<()> {
+    let mut link = Link::open(place).await?;
+    println!("{}", dim("Friday is thinking…"));
+    let suggested = match link
+        .request(ClientMessage::SuggestMilestones { goal: goal.clone() })
+        .await?
+    {
+        DaemonMessage::Milestones { milestones } => milestones,
+        other => return unexpected(other),
+    };
+    for (index, milestone) in suggested.iter().enumerate() {
+        println!(
+            "{:>2}. {}  {}",
+            index + 1,
+            milestone.title,
+            dim(&format!("by {}", milestone.target_date))
+        );
+    }
+    let keep = match keep {
+        Some(keep) => keep,
+        None => visible("Which ones do you want to keep? (all, 1,3 or nothing) ")?,
+    };
+    let chosen = chosen(&keep, suggested.len())?;
+    if chosen.is_empty() {
+        println!("Nothing was added.");
+    }
+    for index in chosen {
+        let Milestone { title, target_date } = suggested[index].clone();
+        let save = ClientMessage::SaveGoal(GoalChanges {
+            title: Some(title),
+            target_date: Some(target_date),
+            parent_id: Some(goal.clone()),
+            ..Default::default()
+        });
+        match link.request(save).await? {
+            DaemonMessage::Goal { goal } => println!("{}", goal_line(&goal)),
+            other => return unexpected(other),
+        }
+    }
+    Ok(())
+}
+
+/// `all`, or numbers from 1, as places in a list.
+fn chosen(text: &str, count: usize) -> Result<Vec<usize>> {
+    if text.trim() == "all" {
+        return Ok((0..count).collect());
+    }
+    let words = text.split([',', ' ']).filter(|word| !word.is_empty());
+    let mut chosen = Vec::new();
+    for word in words {
+        match word.parse::<usize>() {
+            Ok(number) if (1..=count).contains(&number) => chosen.push(number - 1),
+            _ => bail!("`{word}` isn't one of them; write `all`, or numbers such as `1,3`"),
+        }
+    }
+    chosen.sort();
+    chosen.dedup();
+    Ok(chosen)
+}
+
+async fn material(
+    place: &Place,
+    task: String,
+    words: (Option<String>, Option<String>),
+    drop: Option<String>,
+) -> Result<()> {
+    let mut link = Link::open(place).await?;
+    let request = match (drop, words) {
+        (Some(link), _) => ClientMessage::DropMaterial { task, link },
+        (None, (None, None)) => {
+            let suggest = ClientMessage::SuggestSearches { task: task.clone() };
+            let (theory, practice) = match link.request(suggest).await? {
+                DaemonMessage::Searches { theory, practice } => (theory, practice),
+                other => return unexpected(other),
+            };
+            println!("Friday would search the web for exactly this:");
+            for (kind, words) in [("theory", &theory), ("practice", &practice)] {
+                if let Some(words) = words {
+                    println!("  {kind:<8}  {words}");
+                }
+            }
+            println!("{}", dim("For other words, use --theory and --practice."));
+            let answer = visible("Search? [y/N] ")?;
+            if !matches!(answer.to_lowercase().as_str(), "y" | "yes") {
+                println!("Nothing was searched.");
+                return Ok(());
+            }
+            ClientMessage::FindMaterial { task, theory, practice }
+        }
+        (None, (theory, practice)) => ClientMessage::FindMaterial { task, theory, practice },
+    };
+    match link.request(request).await? {
+        DaemonMessage::Task { task } => {
+            println!("{}", task_line(&task, None));
+            for page in &task.material {
+                let kind = match page.kind {
+                    MaterialKind::Theory => "theory",
+                    MaterialKind::Practice => "practice",
+                };
+                println!("  {kind:<8}  {}", page.title);
+                println!("            {}", page.link);
+                if let Some(why) = &page.why {
+                    println!("            {}", dim(why));
+                }
+            }
             Ok(())
         }
         other => unexpected(other),
@@ -191,6 +319,9 @@ fn task_line(task: &Task, goal: Option<&str>) -> String {
         details.extend(imported.submitted.then(|| "handed in".to_string()));
         details.extend(imported.gone.then(|| format!("no longer in {}", task.source)));
         details.extend(imported.link.clone());
+    }
+    if !task.material.is_empty() {
+        details.push(format!("{} pages to consult", task.material.len()));
     }
     line(&task.id, status, &task.title, &details)
 }
@@ -293,6 +424,14 @@ fn print_audit_entry(entry: &AuditEntry) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn milestones_are_chosen_by_number() {
+        assert_eq!(chosen("all", 3).unwrap(), [0, 1, 2]);
+        assert_eq!(chosen("3, 1 3", 3).unwrap(), [0, 2]);
+        assert!(chosen("", 3).unwrap().is_empty());
+        assert!(chosen("4", 3).is_err() && chosen("0", 3).is_err() && chosen("y", 3).is_err());
+    }
 
     #[test]
     fn durations_read_naturally() {

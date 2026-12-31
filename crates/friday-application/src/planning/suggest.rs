@@ -22,6 +22,8 @@ Reply with a JSON array and nothing else: [{\"title\": \"Review limits and conti
 \"priority\": 2}]\n\
 - For a goal or an event such as an exam: 3 to 8 concrete steps that prepare for it, in a sensible order, that \
 aren't among its `tasks` yet. For an assignment: 1 to 5 steps, which together take as long as it does.\n\
+- For a vague goal, such as being healthier: first steps that one can do and be done with, such as comparing the \
+gyms nearby or writing a shopping list.\n\
 - `title` starts with a verb, makes sense without the item next to it, and is in the item's language.\n\
 - `minutes` is realistic for a student, 15 to 600 a step. All of them should fit in `free_minutes` if that's given.\n\
 - `priority` is 1 (high), 2 or 3 (low).\n\
