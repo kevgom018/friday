@@ -281,6 +281,9 @@ pub enum ProviderSettings {
     OpenaiCompatible {
         base_url: String,
         model: String,
+        /// Take over, in this order, when the daily allowance of the one before is used up.
+        #[serde(default)]
+        fallback_models: Vec<String>,
         #[serde(default)]
         api_key_env: Option<String>,
         /// Sent as `reasoning_effort`. `"none"` turns off thinking on models such as qwen3,
@@ -361,6 +364,14 @@ impl ProviderSettings {
         }
     }
 
+    /// The models that take over at the daily limit. `None` for a provider that has no such list.
+    pub fn fallback_models(&self) -> Option<&[String]> {
+        match self {
+            Self::Anthropic { .. } => None,
+            Self::OpenaiCompatible { fallback_models, .. } => Some(fallback_models),
+        }
+    }
+
     /// Whether it can't work without a key. Local servers usually can; one whose settings
     /// name a variable for the key can't. Claude reports missing credentials itself.
     pub fn expects_key(&self) -> bool {
@@ -397,6 +408,7 @@ fn default_providers() -> BTreeMap<String, ProviderSettings> {
             ProviderSettings::OpenaiCompatible {
                 base_url: "https://generativelanguage.googleapis.com/v1beta/openai".into(),
                 model: "gemini-helium".into(),
+                fallback_models: vec!["gemini-4-hydrogen".into(), "gemini-3.8-flash".into()],
                 api_key_env: Some("GEMINI_API_KEY".into()),
                 reasoning_effort: None,
             },
@@ -420,6 +432,8 @@ pub struct SettingsChanges {
     pub private_provider: Change<String>,
     /// New models, by provider.
     pub models: BTreeMap<String, String>,
+    /// New lists of the models that take over at the daily limit, by provider.
+    pub fallback_models: BTreeMap<String, Vec<String>>,
     pub assistant_name: Option<String>,
     pub user_name: Change<String>,
     pub persona: Change<String>,
@@ -441,6 +455,18 @@ impl Settings {
             {
                 *current = model.to_string();
             }
+        }
+        for (provider, models) in &changes.fallback_models {
+            self.provider(provider)?;
+            let Some(ProviderSettings::OpenaiCompatible {
+                fallback_models: current,
+                ..
+            }) = settings.providers.get_mut(provider)
+            else {
+                bail!("`{provider}` can't switch models at a daily limit; Gemini and other OpenAI-compatible ones can");
+            };
+            let models = models.iter().map(|model| model.trim());
+            *current = models.filter(|model| !model.is_empty()).map(str::to_string).collect();
         }
         if let Some(name) = &changes.default_provider {
             self.provider(name)?;
@@ -495,6 +521,13 @@ mod tests {
         assert_eq!(edited.default_provider, "claude");
         assert_eq!(edited.provider("claude").unwrap().model(), "claude-x");
         assert_eq!(edited.assistant.user_name.as_deref(), Some("boss"));
+        let listed = |provider: &str| SettingsChanges {
+            fallback_models: BTreeMap::from([(provider.into(), vec![" b ".into(), "".into()])]),
+            ..Default::default()
+        };
+        let edited = settings.edited(&listed("gemini")).unwrap();
+        assert_eq!(edited.provider("gemini").unwrap().fallback_models().unwrap(), ["b"]);
+        assert!(settings.edited(&listed("claude")).is_err());
         for bad in [
             SettingsChanges {
                 default_provider: Some("nope".into()),

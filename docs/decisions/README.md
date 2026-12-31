@@ -55,6 +55,7 @@ accident.
 | [0033](0033-the-plan-in-google-calendar.md) | The plan is copied to a Google calendar of its own, through Google's server for AI agents | Accepted (Phase 5) |
 | [0034](0034-planning-again.md) | Friday plans again by herself, and only ever proposes | Accepted (Phase 5) |
 | [0035](0035-milestones-and-material.md) | Milestones are goals, and study material is links that a search found | Accepted (Phase 5) |
+| [0036](0036-the-next-model-at-the-daily-limit.md) | The next model takes over at the daily limit | Accepted |
 
 ## Template
 

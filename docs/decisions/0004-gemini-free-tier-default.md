@@ -27,7 +27,8 @@ thought signatures) and sends it back, which newer Gemini models require.
   will flow through the model from Phase 4. Before then, decide whether to move to the
   paid tier (content not used), route private requests to a local model, or accept it.
   Tracked in [plan.md](../plan.md#open-questions).
-- The free tier has rate limits; heavy use (planner runs, voice) may hit them.
+- The free tier has rate limits; heavy use (planner runs, voice) may hit them. At a daily one, another model takes
+  over ([ADR 0036](0036-the-next-model-at-the-daily-limit.md)).
 - Gemini reasoning can't be turned off on its newer models; `reasoning_effort` tunes it.
 
 ## Alternatives considered

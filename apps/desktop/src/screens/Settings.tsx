@@ -66,10 +66,12 @@ function Location({ settings }: { settings: SettingsRecord }) {
 }
 
 function Assistant({ settings }: { settings: SettingsRecord }) {
-  const modelOf = (name: string) =>
-    settings.providers.find((provider) => provider.name === name)?.model ?? "";
+  const infoOf = (name: string) => settings.providers.find((provider) => provider.name === name);
+  const modelOf = (name: string) => infoOf(name)?.model ?? "";
+  const thenOf = (name: string) => infoOf(name)?.fallback_models?.join(", ") ?? "";
   const [provider, setProvider] = useState(settings.default_provider);
   const [model, setModel] = useState(modelOf(settings.default_provider));
+  const [then, setThen] = useState(thenOf(settings.default_provider));
   const [privately, setPrivately] = useState(settings.private_provider ?? "");
   const [name, setName] = useState(settings.assistant_name);
   const [user, setUser] = useState(settings.user_name ?? "");
@@ -80,6 +82,8 @@ function Assistant({ settings }: { settings: SettingsRecord }) {
     default_provider: ifChanged(provider, settings.default_provider),
     private_provider: ifChanged(privately, settings.private_provider ?? null),
     models: model === modelOf(provider) ? {} : { [provider]: model },
+    fallback_models:
+      then === thenOf(provider) ? undefined : { [provider]: then.split(",").map((it) => it.trim()) },
     assistant_name: ifChanged(name, settings.assistant_name),
     user_name: ifChanged(user, settings.user_name),
     persona: ifChanged(persona, settings.persona),
@@ -104,10 +108,20 @@ function Assistant({ settings }: { settings: SettingsRecord }) {
             onChange={(provider) => {
               setProvider(provider);
               setModel(modelOf(provider));
+              setThen(thenOf(provider));
             }}
           />
           <Field label="Model" mono value={model} onChange={setModel} />
         </div>
+        {infoOf(provider)?.fallback_models && (
+          <Field
+            label="After its daily limit"
+            mono
+            value={then}
+            onChange={setThen}
+            hint="Models of the same provider that take over for the rest of the day, in this order, with commas between them. Empty stops at the limit."
+          />
+        )}
         <Choice
           label="For private content"
           value={privately}

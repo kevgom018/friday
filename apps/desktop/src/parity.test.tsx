@@ -536,6 +536,9 @@ const WAYS: Record<keyof typeof CAPABILITIES, Way> = {
       const model = await field("Model");
       await app.user.clear(model);
       await app.user.type(model, "llama");
+      const then = await field("After its daily limit");
+      await app.user.clear(then);
+      await app.user.type(then, "llama-2, llama-3");
       await pick(app, /For private content/, "ollama");
       await app.user.type(await field("What it calls you"), "boss");
       await app.user.type(await field("Persona"), "Dry humor");
@@ -548,6 +551,7 @@ const WAYS: Record<keyof typeof CAPABILITIES, Way> = {
           default_provider: "ollama",
           private_provider: "ollama",
           models: { ollama: "llama" },
+          fallback_models: { ollama: ["llama-2", "llama-3"] },
           assistant_name: "Friday!",
           user_name: "boss",
           persona: "Dry humor",

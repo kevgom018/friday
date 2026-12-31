@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use friday_testkit::{Daemon, Scratch, Script, busy, stream, text, tool};
+use friday_testkit::{Daemon, Scratch, Script, busy, stream, text, tool, used_up};
 use serde_json::{Value, json};
 
 #[tokio::test]
@@ -215,6 +215,63 @@ async fn a_busy_model_is_asked_again_for_a_moment() {
 }
 
 #[tokio::test]
+async fn the_next_model_takes_over_at_the_daily_limit() {
+    let daemon = Daemon::start().await;
+    let mut client = daemon.connect().await;
+    let hello = json!({"type": "chat", "text": "Hi"});
+    // Without others, the user hears at once what's wrong, and what to do.
+    daemon.script.push([used_up()]);
+    client.send(hello.clone()).await;
+    let error = client.until("error").await["message"].to_string();
+    assert!(
+        error.contains("used up for `fake-1`") && error.contains("--fallback-models"),
+        "{error}"
+    );
+
+    let list = json!({"type": "update_settings", "fallback_models": {"fake": ["fake-2", "fake-3"]}});
+    let saved = client.request(list).await;
+    assert_eq!(
+        saved["settings"]["providers"][0]["fallback_models"],
+        json!(["fake-2", "fake-3"])
+    );
+    // It happens in the middle of a turn: the tool doesn't run again, and nobody has to ask twice.
+    let title = json!({"title": "Buy milk"});
+    daemon
+        .script
+        .push([tool("save_task", title), used_up(), used_up(), text("Saved.")]);
+    let before = daemon.script.asked().len();
+    client.send(hello.clone()).await;
+    assert_eq!(client.until("done").await["text"], "Saved.");
+    let turn: Vec<_> = daemon.script.asked()[before..].iter().take(4).cloned().collect();
+    assert_eq!(turn, ["fake-1", "fake-1", "fake-2", "fake-3"]);
+    let work = client.request(json!({"type": "list_work"})).await;
+    assert_eq!(work["tasks"].as_array().unwrap().len(), 1, "{work}");
+
+    let status = client.request(json!({"type": "status"})).await;
+    assert_eq!(status["model"], "fake-3");
+    let waiting: Vec<_> = status["used_up"].as_array().unwrap().iter().collect();
+    assert_eq!(
+        (&waiting[0]["model"], &waiting[1]["model"]),
+        (&json!("fake-1"), &json!("fake-2"))
+    );
+    // The next question doesn't try the others first.
+    daemon.script.push([text("Hello.")]);
+    let before = daemon.script.asked().len();
+    client.send(hello.clone()).await;
+    client.until("done").await;
+    assert_eq!(daemon.script.asked()[before], "fake-3");
+    // When all are used up, the first is still asked, once each time.
+    daemon.script.push([used_up(), used_up()]);
+    client.send(hello.clone()).await;
+    let error = client.until("error").await["message"].to_string();
+    assert!(error.contains("`fake-1`, `fake-2`, `fake-3`"), "{error}");
+    client.send(hello).await;
+    client.until("error").await;
+    assert_eq!(daemon.script.left(), 0);
+    assert_eq!(daemon.script.asked().last().unwrap(), "fake-1");
+}
+
+#[tokio::test]
 async fn a_turn_that_fails_at_once_saves_nothing() {
     let daemon = Daemon::start().await;
     let mut client = daemon.connect().await;
@@ -402,7 +459,10 @@ async fn settings_apply_at_once_and_never_include_addresses() {
     let before = client.request(json!({"type": "get_settings"})).await;
     assert_eq!(
         before["settings"]["providers"],
-        json!([{"name": "fake", "model": "fake-1"}, {"name": "private", "model": "private-1"}])
+        json!([
+            {"name": "fake", "model": "fake-1", "fallback_models": []},
+            {"name": "private", "model": "private-1", "fallback_models": []}
+        ])
     );
     let edit = json!({"type": "update_settings", "models": {"fake": "fake-2"}, "user_name": "boss"});
     let after = client.request(edit).await;

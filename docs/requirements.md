@@ -103,7 +103,7 @@ to be good, **Could** if time allows. **Status** words are defined in
 | NFR-8 | **Data durability**: the database survives crashes (transactions, WAL) and upgrades (versioned migrations; a newer database is never opened by an older Friday). | Must | 2 | Implemented |
 | NFR-9 | **Extensibility**: new tools, providers and integrations plug in without restructuring the core. | Should | 1, 4 | Implemented for tools and providers |
 | NFR-10 | **Maintainability**: the code is formatted, lint-clean and tested; CI enforces it on macOS and Linux. | Must | 0 | Implemented |
-| NFR-11 | **Cost**: everyday use costs nothing by default (free tier or local model). | Should | 1 | Implemented |
+| NFR-11 | **Cost**: everyday use costs nothing by default (free tier or local model). | Should | 1 | Implemented; when a free model reaches its daily limit, another takes over ([ADR 0036](decisions/0036-the-next-model-at-the-daily-limit.md)) |
 | NFR-12 | **Distribution**: Friday installs or updates with one command and can be deployed to any of the user's computers, later as a network of nodes. | Should | 1 (one machine), 9 (network) | Partial |
 | NFR-13 | **Responsiveness**: simple requests answer within a few seconds on a cloud model; voice responses start speaking within about a second of the answer being ready. | Should | 1, 6 | Partial (not measured) |
 | NFR-14 | **Remote access security**: the network listener binds to localhost and is reachable only over the user's private network; traffic is encrypted; each device has its own revocable credential, stored only as a hash; every remote turn is attributed to its device. | Must | 10 | Planned ([ADR 0014](decisions/0014-remote-access-over-private-network.md)) |

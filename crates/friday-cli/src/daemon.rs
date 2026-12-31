@@ -19,6 +19,7 @@ pub async fn status(place: &Place) -> Result<()> {
             problem,
             provider,
             model,
+            used_up,
             version,
             protocol,
             search_key,
@@ -30,6 +31,13 @@ pub async fn status(place: &Place) -> Result<()> {
                 AssistantState::Ready => {}
                 AssistantState::Loading => println!("Loading the model provider…"),
                 AssistantState::NeedsSetup => println!("Friday can't answer yet: {}", problem.unwrap_or_default()),
+            }
+            for gone in &used_up {
+                println!(
+                    "{} is used up for today, until {}.",
+                    gone.model,
+                    local_time(&gone.until)
+                );
             }
             if search_key == Some(KeySource::None) {
                 println!("Web search has no key: get a free one at app.tavily.com, then `friday auth set tavily`.");

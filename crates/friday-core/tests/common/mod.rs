@@ -173,8 +173,8 @@ impl Provider for Model {
         "fake"
     }
 
-    fn model(&self) -> &str {
-        "fake"
+    fn model(&self) -> String {
+        "fake".into()
     }
 
     async fn chat(&self, request: ChatRequest<'_>) -> Result<ChatResponse> {

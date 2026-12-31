@@ -49,7 +49,7 @@ each thing is done in the app, to see that it sends these messages.
 | Move a planned block | `friday plan move ab12 --start 2027-01-15T16:00 --minutes 60` | Schedule → a block → Move | `move_block` |
 | See everything Friday did, filtered and page by page | `friday audit`<br>`friday audit --outcome declined --conversation ab12 --before 40 -n 10` | Audit, filters, Show older | `list_audit` |
 | See the settings and where they are | `friday settings show`<br>`friday config path` | Settings | `get_settings` |
-| Change provider, provider for private content, model, names, persona, and how to plan | `friday settings set --provider claude --private-provider ollama --model claude-x --name Friday --user-name boss --persona ''`<br>`friday settings set --study-hours 09:00-21:00 --study-on sat=10:00-14:00 --study-on sun=off --longest-block 90 --shortest-block 30 --break 15 --daily-limit 180 --buffer 24 --suggest off` | Settings | `update_settings` |
+| Change provider, provider for private content, model, names, persona, and how to plan | `friday settings set --provider claude --private-provider ollama --model claude-x --fallback-models claude-y,claude-z --name Friday --user-name boss --persona ''`<br>`friday settings set --study-hours 09:00-21:00 --study-on sat=10:00-14:00 --study-on sun=off --longest-block 90 --shortest-block 30 --break 15 --daily-limit 180 --buffer 24 --suggest off` | Settings | `update_settings` |
 | Create the annotated friday.toml | `friday config init` | Settings → Create friday.toml (when there is none) | `init_config` |
 | Save a key in the OS keychain, for a model provider or web search | `friday auth set gemini`<br>`friday auth set tavily` | Settings → Keys → Save | `reload_credentials` |
 | Remove a saved key | `friday auth remove gemini` | Settings → Keys → Remove | `reload_credentials` |
@@ -295,6 +295,17 @@ or in `friday.toml` ([configuration.md](configuration.md)). It applies at once.
 | Claude API | Official Anthropic Rust SDK; `ant auth login` or a key | `claude-opus-5-5` |
 | Ollama | Local, free, private | `qwen3:8b` in the example |
 | vLLM, OpenAI, LM Studio... | Any OpenAI-compatible server | as configured |
+
+When a free Gemini model has reached its daily limit, the next in your list takes over, also in the
+middle of an answer's steps, until the limit starts again at midnight in California
+([ADR 0036](decisions/0036-the-next-model-at-the-daily-limit.md)):
+
+```sh
+friday settings set --fallback-models gemini-4-hydrogen,gemini-3.8-flash    # "" stops at the limit
+friday status                                                               # which one answers now
+```
+
+In the app it's Settings → Assistant → After its daily limit, and the status at the bottom left.
 
 Provider-specific details are handled for you: Gemini's thought signatures are sent
 back, Claude's thinking blocks are preserved, and a conversation can switch providers.

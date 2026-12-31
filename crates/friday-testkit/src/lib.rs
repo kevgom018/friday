@@ -51,6 +51,12 @@ pub fn busy(seconds: u32) -> Value {
     json!({ "busy": seconds })
 }
 
+/// Not a reply: this model's free requests for today are used up. As Google says it, with a delay
+/// that means nothing.
+pub fn used_up() -> Value {
+    json!({ "used_up": "GenerateRequestsPerDayPerProjectPerModel-FreeTier" })
+}
+
 pub fn text(text: &str) -> Value {
     json!({"choices": [{"message": {"content": text}, "finish_reason": "stop"}]})
 }
@@ -248,6 +254,14 @@ pub async fn fake_services(script: Script) -> u16 {
                                 let details = json!([{ "retryDelay": format!("{}s", reply["busy"]) }]);
                                 let error = json!({ "error": { "code": 503, "details": details } });
                                 ("503 Service Unavailable", error.to_string())
+                            }
+                            Some(reply) if reply.get("used_up").is_some() => {
+                                let details = json!([
+                                    { "violations": [{ "quotaId": reply["used_up"], "quotaValue": "20" }] },
+                                    { "retryDelay": "2s" },
+                                ]);
+                                let error = json!([{ "error": { "code": 429, "details": details } }]);
+                                ("429 Too Many Requests", error.to_string())
                             }
                             Some(reply) => ("200 OK", reply.to_string()),
                             // Not a status that Friday tries again after.

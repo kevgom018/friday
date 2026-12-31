@@ -7,7 +7,7 @@ use anyhow::{Context, Result};
 use async_trait::async_trait;
 use friday_domain::Change;
 use friday_domain::settings::{PlannerChanges, PlannerSettings, Settings, SettingsChanges, SettingsRepository};
-use toml_edit::{DocumentMut, Item, Table, Value, value};
+use toml_edit::{Array, DocumentMut, Item, Table, Value, value};
 
 use crate::paths;
 
@@ -175,6 +175,12 @@ impl SettingsRepository for TomlSettings {
             let providers = table(root, "providers")?;
             set(table(providers, provider)?, "model", model.trim());
         }
+        for provider in changes.fallback_models.keys() {
+            let models = edited.provider(provider)?.fallback_models().unwrap_or_default();
+            let providers = table(root, "providers")?;
+            let models: Array = models.iter().map(String::as_str).collect();
+            set(table(providers, provider)?, "fallback_models", models);
+        }
         let assistant = table(root, "assistant")?;
         if let Some(name) = &changes.assistant_name {
             set(assistant, "name", name.trim());
@@ -220,6 +226,11 @@ mod tests {
         let settings = parse(EXAMPLE).unwrap();
         assert_eq!(settings.default_provider, "gemini");
         assert_eq!(settings.providers.len(), 4);
+        // The same as without a file.
+        assert_eq!(
+            settings.provider("gemini").unwrap(),
+            Settings::default().provider("gemini").unwrap()
+        );
         assert!(matches!(
             settings.provider("ollama").unwrap(),
             ProviderSettings::OpenaiCompatible { reasoning_effort: Some(effort), .. } if effort == "none"
@@ -261,6 +272,7 @@ mod tests {
         let changes = SettingsChanges {
             default_provider: Some("ollama".into()),
             models: BTreeMap::from([("ollama".into(), "qwen3:14b".into())]),
+            fallback_models: BTreeMap::from([("gemini".into(), vec!["x".into(), " y".into()])]),
             private_provider: Change::Set("ollama".into()),
             user_name: Change::Clear,
             persona: Change::Set("Be brief.".into()),
@@ -273,6 +285,7 @@ mod tests {
         assert_eq!(saved.assistant.user_name, None);
         let text = std::fs::read_to_string(&settings.path).unwrap();
         assert!(text.contains("# Which entry under [providers] Friday talks to."));
+        assert!(text.contains("fallback_models = [\"x\", \"y\"]"), "{text}");
         assert!(text.contains("# \"none\" turns off qwen3's silent thinking"));
 
         let bad = SettingsChanges {

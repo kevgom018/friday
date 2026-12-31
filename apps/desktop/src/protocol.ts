@@ -241,7 +241,12 @@ overdue: Array<string>,
  */
 limits: PlanLimits, created_at: string, };
 
-export type ProviderInfo = { name: string, model: string, };
+export type ProviderInfo = { name: string, model: string, 
+/**
+ * The models that take over when the daily allowance of the one before is used up. Missing
+ * when this provider can't do that.
+ */
+fallback_models?: Array<string>, };
 
 export type KeyUse = "model" | "search";
 
@@ -285,7 +290,12 @@ export type SettingsChanges = { default_provider?: string, private_provider?: st
 /**
  * New models, by provider.
  */
-models: { [key in string]: string }, assistant_name?: string, user_name?: string, persona?: string, planner?: PlannerChanges, };
+models: { [key in string]: string }, 
+/**
+ * New lists of the models that take over at the daily limit, by provider. An empty one
+ * stops at the limit.
+ */
+fallback_models?: { [key in string]: Array<string> }, assistant_name?: string, user_name?: string, persona?: string, planner?: PlannerChanges, };
 
 export type Shortage = { task_id: string, title: string, minutes: number, };
 
@@ -320,6 +330,12 @@ export type TranscriptItem = { "kind": "user", seq: number, at: string, text: st
  */
 known_links?: Array<string>, } | { "kind": "tool_call", seq: number, at: string, id: string, tool: string, input: JsonValue, } | { "kind": "tool_result", seq: number, at: string, tool_use_id: string, output: string, is_error: boolean, };
 
+export type UsedUpModel = { model: string, 
+/**
+ * When it starts again.
+ */
+until: string, };
+
 export type WorkItem = "goal" | "task";
 
 export type ClientMessage = { "type": "chat", conversation?: string, text: string, source: string, } | { "type": "cancel_turn", conversation: string, } | { "type": "list_conversations", limit?: number, search?: string, include_archived: boolean, } | { "type": "get_conversation", conversation: string, } | { "type": "rename_conversation", conversation: string, title: string, } | { "type": "archive_conversation", conversation: string, archived: boolean, } | { "type": "delete_conversation", conversation: string, } | { "type": "list_approvals" } | { "type": "answer_approval", approval: string, approve: boolean, source: string, } | { "type": "list_work", include_closed: boolean, } | { "type": "save_goal" } & GoalChanges | { "type": "save_task" } & TaskChanges | { "type": "suggest_milestones", goal: string, } | { "type": "suggest_searches", task: string, } | { "type": "find_material", task: string, theory?: string, practice?: string, } | { "type": "drop_material", task: string, link: string, } | { "type": "list_schedule", from?: string, days?: number, include_cancelled: boolean, } | { "type": "set_event_busy", event: string, busy?: boolean, } | { "type": "get_plan", from?: string, days?: number, } | { "type": "make_plan" } & PlanLimits | { "type": "prepare", item: string, } | { "type": "edit_suggestion", plan: string, version: number, task: string, title?: string, minutes?: number, } | { "type": "edit_plan", plan: string, version: number, block: string, 
@@ -342,7 +358,15 @@ reason?: string, } | { "type": "approval_resolved", approval: string, approved?:
 /**
  * What's wrong, when `state` is `needs_setup`.
  */
-problem?: string, provider: string, model: string, 
+problem?: string, provider: string, 
+/**
+ * The one that answers now.
+ */
+model: string, 
+/**
+ * Those that would answer first, if their daily allowance weren't used up.
+ */
+used_up?: Array<UsedUpModel>, 
 /**
  * Where the provider's key was found. Missing until the assistant has loaded.
  */

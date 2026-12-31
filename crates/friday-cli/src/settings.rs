@@ -24,17 +24,24 @@ pub async fn settings(place: &Place, command: SettingsCommand) -> Result<()> {
         SettingsCommand::Set(fields) => *fields,
     };
     let mut models = BTreeMap::new();
-    if let Some(model) = fields.model {
+    let mut fallback_models = BTreeMap::new();
+    if fields.model.is_some() || fields.fallback_models.is_some() {
         let provider = match &fields.provider {
             Some(provider) => provider.clone(),
             None => request(&mut link, ClientMessage::GetSettings).await?.default_provider,
         };
-        models.insert(provider, model);
+        if let Some(list) = fields.fallback_models {
+            fallback_models.insert(provider.clone(), list.split(',').map(str::to_string).collect());
+        }
+        if let Some(model) = fields.model {
+            models.insert(provider, model);
+        }
     }
     let update = ClientMessage::UpdateSettings(SettingsChanges {
         default_provider: fields.provider,
         private_provider: fields.private_provider,
         models,
+        fallback_models,
         assistant_name: fields.name,
         user_name: fields.user_name,
         persona: fields.persona,
@@ -80,7 +87,9 @@ fn print(settings: &Settings) {
         } else {
             " "
         };
-        println!("  {used} {:<10} {}", provider.name, provider.model);
+        let then = provider.fallback_models.iter().flatten();
+        let then: String = then.map(|model| format!(", then {model}")).collect();
+        println!("  {used} {:<10} {}{then}", provider.name, provider.model);
     }
     if let Some(name) = &settings.private_provider {
         println!("private     {name} (for conversations with private content)");

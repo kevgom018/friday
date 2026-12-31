@@ -426,6 +426,18 @@ test("losing the daemon says so, and coming back loads everything again", async 
   await screen.findByRole("button", { name: "Added meanwhile" }, { timeout: 4000 });
 });
 
+test("the status says which model took over, and until when", async () => {
+  const friday = new FakeFriday();
+  start(friday, "/work");
+  const status = await screen.findByRole("status", { name: "Friday’s status" });
+  await waitFor(() => expect(status.textContent).toMatch(/gemini-x/));
+  const until = new Date(2027, 0, 12, 4).toISOString();
+  friday.status = { ...friday.status, model: "gemini-y", used_up: [{ model: "gemini-x", until }] };
+  // It happened during a turn.
+  await friday.event({ kind: "turn_finished", conversation: CHAT.id, ok: true, stopped: false });
+  await waitFor(() => expect(status.textContent).toMatch(/gemini-y.*gemini-x is used up until 4:00/));
+});
+
 test("a provider that isn't set up doesn't block the rest", async () => {
   const friday = new FakeFriday();
   friday.status = { ...friday.status, state: "needs_setup", problem: "no key for gemini", key: "none" };

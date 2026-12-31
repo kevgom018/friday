@@ -118,8 +118,8 @@ impl Provider for ClaudeProvider {
         &self.name
     }
 
-    fn model(&self) -> &str {
-        &self.model
+    fn model(&self) -> String {
+        self.model.clone()
     }
 
     fn key_source(&self) -> KeySource {

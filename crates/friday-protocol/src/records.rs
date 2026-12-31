@@ -675,6 +675,20 @@ pub struct PlannerChanges {
 pub struct ProviderInfo {
     pub name: String,
     pub model: String,
+    /// The models that take over when the daily allowance of the one before is used up. Missing
+    /// when this provider can't do that.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub fallback_models: Option<Vec<String>>,
+}
+
+/// A model whose daily allowance is used up.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct UsedUpModel {
+    pub model: String,
+    /// When it starts again.
+    pub until: String,
 }
 
 /// What a key is for.
@@ -710,6 +724,11 @@ pub struct SettingsChanges {
     /// New models, by provider.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub models: BTreeMap<String, String>,
+    /// New lists of the models that take over at the daily limit, by provider. An empty one
+    /// stops at the limit.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    #[cfg_attr(test, ts(optional, as = "Option<BTreeMap<String, Vec<String>>>"))]
+    pub fallback_models: BTreeMap<String, Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub assistant_name: Option<String>,

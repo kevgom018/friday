@@ -109,7 +109,9 @@ Key properties of the loop (`crates/friday-application/src/agent.rs`):
 - **One turn, many steps.** The model may call tools several times; each round trip is a
   step, capped at `max_steps`.
 - **A busy model is asked again** by its adapter, for a few seconds and only before a reply has
-  begun. For Claude, the SDK does this.
+  begun. For Claude, the SDK does this. When a Gemini model's requests for the day are used up, the
+  adapter sends the same request to the next model in the provider's list; which one that is, is the
+  domain's `Lineup` ([ADR 0036](decisions/0036-the-next-model-at-the-daily-limit.md)).
 - **A failure keeps the progress.** A turn's messages are saved when it ends. If the model call
   fails, the reply is cut off at `max_tokens` or the steps run out, the messages up to the last tool
   results are saved, and the same question carries on from there. Stopped turns save nothing, and

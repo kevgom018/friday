@@ -6,7 +6,7 @@ use serde_json::Value;
 use crate::records::{
     ActiveTurn, Approval, AssistantState, AuditEntry, AuditOutcome, BlockStatus, CalendarEvent, ConversationSummary,
     Goal, GoalChanges, Integration, KeySource, Milestone, Plan, PlanLimits, PlanReview, Routine, Settings,
-    SettingsChanges, Task, TaskChanges, TimeRange, TranscriptItem, WorkItem,
+    SettingsChanges, Task, TaskChanges, TimeRange, TranscriptItem, UsedUpModel, WorkItem,
 };
 
 /// Bumped when a message changes incompatibly. Clients check it when they connect.
@@ -307,7 +307,12 @@ pub enum DaemonMessage {
         #[cfg_attr(test, ts(optional))]
         problem: Option<String>,
         provider: String,
+        /// The one that answers now.
         model: String,
+        /// Those that would answer first, if their daily allowance weren't used up.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[cfg_attr(test, ts(optional, as = "Option<Vec<UsedUpModel>>"))]
+        used_up: Vec<UsedUpModel>,
         /// Where the provider's key was found. Missing until the assistant has loaded.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(test, ts(optional))]

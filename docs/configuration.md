@@ -42,6 +42,7 @@ history_messages = 200
 kind = "openai_compatible"
 base_url = "https://generativelanguage.googleapis.com/v1beta/openai"
 model = "gemini-helium"
+fallback_models = ["gemini-4-hydrogen", "gemini-3.8-flash"]
 api_key_env = "GEMINI_API_KEY"
 ```
 
@@ -74,6 +75,7 @@ the adapter.
 | --- | --- | --- |
 | `base_url` | yes | The API root, without `/chat/completions`. |
 | `model` | yes | Model id as the server knows it. Use one that supports tool calls. |
+| `fallback_models` | no | Models of the same provider that take over, in this order, when the daily allowance of the one before is used up, until it starts again ([ADR 0036](decisions/0036-the-next-model-at-the-daily-limit.md)). Recognized for Gemini. Without it, or with `[]`, Friday stops at the limit. |
 | `api_key_env` | no | An environment variable to read the key from. If it's unset or empty, the keychain entry `NAME` is used. Local servers usually need no key. |
 | `reasoning_effort` | no | Sent as `reasoning_effort`. Gemini: `minimal`, `low`, `medium`, `high`, `xhigh` (support varies by model). qwen3 on Ollama: `"none"` turns off slow silent thinking. |
 

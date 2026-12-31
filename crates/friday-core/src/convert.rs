@@ -14,6 +14,7 @@ use friday_domain::audit as domain_audit;
 use friday_domain::conversations::{Conversation, PrivateSources, StoredMessage};
 use friday_domain::integrations::{self as domain_integrations, Integration as DomainIntegration};
 use friday_domain::messages::{ContentBlock, Role, is_runtime_context};
+use friday_domain::models::UsedUp;
 use friday_domain::schedule::{self as domain_schedule, Availability, ClockTime, Weekdays};
 use friday_domain::settings as domain_settings;
 use friday_domain::web::WebAddress;
@@ -23,7 +24,7 @@ use friday_protocol::{
     Approval, AuditEntry, AuditOutcome, CalendarEvent, CalendarEventChanges, ConversationSummary, EventStatus, Goal,
     GoalChanges, GoalStatus, ImportedDetails, Integration, IntegrationState, KeyInfo, KeySource, KeyUse, Material,
     MaterialKind, Milestone, PlannerChanges, PlannerSettings, ProviderInfo, Routine, RoutineChanges, RoutineKind,
-    Settings, SettingsChanges, Task, TaskChanges, TaskStatus, TranscriptItem,
+    Settings, SettingsChanges, Task, TaskChanges, TaskStatus, TranscriptItem, UsedUpModel,
 };
 
 /// Converts between a wire enum and the domain enum with the same variants. Each `match`
@@ -130,6 +131,13 @@ pub fn audit_entry(entry: &domain_audit::AuditEntry) -> AuditEntry {
     }
 }
 
+pub fn used_up(used_up: UsedUp) -> UsedUpModel {
+    UsedUpModel {
+        model: used_up.model,
+        until: used_up.until.to_string(),
+    }
+}
+
 /// Leaves out what clients have no business with: providers' addresses and variables.
 pub fn settings(settings: &domain_settings::Settings, location: String, exists: bool) -> Settings {
     let assistant = &settings.assistant;
@@ -144,6 +152,7 @@ pub fn settings(settings: &domain_settings::Settings, location: String, exists: 
             .map(|(name, provider)| ProviderInfo {
                 name: name.clone(),
                 model: provider.model().to_string(),
+                fallback_models: provider.fallback_models().map(<[String]>::to_vec),
             })
             .collect(),
         keys: settings
@@ -195,6 +204,7 @@ pub fn settings_changes(wire: SettingsChanges) -> domain_settings::SettingsChang
         default_provider: wire.default_provider,
         private_provider: text_change(wire.private_provider),
         models: wire.models,
+        fallback_models: wire.fallback_models,
         assistant_name: wire.assistant_name,
         user_name: text_change(wire.user_name),
         persona: text_change(wire.persona),

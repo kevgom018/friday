@@ -208,8 +208,8 @@ export class FakeFriday implements Transport, Host {
     exists: true,
     default_provider: "gemini",
     providers: [
-      { name: "gemini", model: "gemini-x" },
-      { name: "ollama", model: "qwen3:8b" },
+      { name: "gemini", model: "gemini-x", fallback_models: [] },
+      { name: "ollama", model: "qwen3:8b", fallback_models: ["old"] },
     ],
     keys: [
       { name: "gemini", used_for: "model" },

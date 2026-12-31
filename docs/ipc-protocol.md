@@ -380,16 +380,17 @@ page, send the last `id` as `before`.
 {"type": "get_settings"}
 {"type": "settings", "settings": {
   "location": "/Users/me/Library/Application Support/friday/friday.toml", "exists": true,
-  "default_provider": "gemini", "providers": [{"name": "gemini", "model": "gemini-helium"}],
+  "default_provider": "gemini", "providers": [{"name": "gemini", "model": "gemini-helium", "fallback_models": ["gemini-3.8-flash"]}],
   "private_provider": "ollama",
   "keys": [{"name": "gemini", "used_for": "model"}, {"name": "tavily", "used_for": "search"}],
   "assistant_name": "Friday", "user_name": "boss", "persona": null}}
-{"type": "update_settings", "default_provider": "claude", "models": {"claude": "claude-opus-5-5"}, "persona": ""}
+{"type": "update_settings", "default_provider": "claude", "models": {"claude": "claude-opus-5-5"},
+ "fallback_models": {"gemini": ["gemini-4-hydrogen", "gemini-3.8-flash"]}, "persona": ""}
 ```
 
 `update_settings` edits `friday.toml`, keeping its comments, and applies the change at once
 (running turns finish as they began). An empty string clears `private_provider`, `user_name` or
-`persona`. `planner` has the [preferences for planning](configuration.md#planner), and in an update
+`persona`. `fallback_models` replaces the whole list of a provider; a provider without that field can't have one. `planner` has the [preferences for planning](configuration.md#planner), and in an update
 only those that change; an empty string in its `days` makes that day like the others. `keys` lists what a key can be saved for, not whether there is one.
 Unknown fields are refused: in particular a provider's address can only be changed in the
 file, because pointing a provider at another server would send it the user's key.
@@ -475,6 +476,8 @@ Example:
 | Field | Meaning |
 | --- | --- |
 | `state` | `loading` (macOS may be asking about the key), `ready`, or `needs_setup`: everything but `chat` works |
+| `model` | The model that answers now |
+| `used_up` | Models that would answer first, if their requests for the day weren't used up: `[{"model": "...", "until": "..."}]`. Left out when there are none |
 | `problem` | What's missing, when `state` is `needs_setup` |
 | `key` | Where the key was found: `keychain`, `environment` or `none`. Missing until loaded |
 | `search_key` | The same, for the key to search the web |
@@ -493,7 +496,7 @@ Answers at once, even while loading.
 | --- | --- |
 | 1 | Phase 1: `chat` with a client-chosen session name, `reset`, `status`. |
 | 2 | Phase 2: stored conversations (`turn_started`, `list_conversations`, `get_conversation`, `rename_conversation`, `archive_conversation`), `subscribe` and events, `protocol` in `status`; `reset` removed. |
-| 3 | Phase 3: approvals have ids and can be answered from any connection (`answer_approval` replaces `confirm`); turns outlive their client; `cancel_turn`, `text_delta`, work board, schedule, audit and settings requests; `status` has a `state`; a malformed line gets `error` instead of closing the connection. Added since: `delete_conversation`, `conversation_deleted`; in Phase 4 the integration requests, `integration_updated`, an optional `reason` on approvals and `confirm_request`, `private_provider` and `keys` in the settings, and `search_key` in `status`; in Phase 5 the requests about [the plan](#the-plan), `plan_updated`, `set_event_busy`, milestones (`parent_id` on goals) and study material (`material` on tasks), `planner` in the settings, and `planning` in `status`. |
+| 3 | Phase 3: approvals have ids and can be answered from any connection (`answer_approval` replaces `confirm`); turns outlive their client; `cancel_turn`, `text_delta`, work board, schedule, audit and settings requests; `status` has a `state`; a malformed line gets `error` instead of closing the connection. Added since: `delete_conversation`, `conversation_deleted`; in Phase 4 the integration requests, `integration_updated`, an optional `reason` on approvals and `confirm_request`, `private_provider` and `keys` in the settings, and `search_key` in `status`; in Phase 5 the requests about [the plan](#the-plan), `plan_updated`, `set_event_busy`, milestones (`parent_id` on goals) and study material (`material` on tasks), `planner` in the settings, and `planning` in `status`; `fallback_models` in the settings and `used_up` in `status`. |
 
 ## Adding a message
 

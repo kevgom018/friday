@@ -3,17 +3,21 @@
 
 use anyhow::{Context, Result, anyhow, bail};
 use async_trait::async_trait;
+use chrono::{DateTime, Local, TimeDelta, Utc};
 use reqwest::header::{CONTENT_TYPE, RETRY_AFTER};
 use reqwest::{Response, StatusCode};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, SystemTime};
 
 use friday_application::ports::{ChatRequest, ChatResponse, KeySource, OnText, Provider, SecretStore, ToolSpec};
+use friday_domain::Timestamp;
 use friday_domain::assistant::{StopReason, TurnedDown, Usage};
 use friday_domain::messages::{ContentBlock, Message, Role, text_of};
+use friday_domain::models::{Lineup, UsedUp};
 
 use crate::secrets::find_key;
 
@@ -28,7 +32,7 @@ const PATIENCE: Duration = Duration::from_secs(10);
 
 pub struct OpenAiCompatProvider {
     name: String,
-    model: String,
+    models: Mutex<Lineup>,
     endpoint: String,
     api_key: Option<String>,
     key_source: KeySource,
@@ -44,7 +48,7 @@ impl OpenAiCompatProvider {
     pub fn new(
         name: &str,
         base_url: &str,
-        model: &str,
+        models: Lineup,
         api_key_env: Option<&str>,
         reasoning_effort: Option<String>,
         secrets: &dyn SecretStore,
@@ -52,7 +56,7 @@ impl OpenAiCompatProvider {
         let (api_key, key_source) = find_key(name, api_key_env, secrets);
         Ok(Self {
             name: name.into(),
-            model: model.into(),
+            models: Mutex::new(models),
             endpoint: format!("{}/chat/completions", base_url.trim_end_matches('/')),
             api_key,
             key_source,
@@ -69,8 +73,12 @@ impl Provider for OpenAiCompatProvider {
         &self.name
     }
 
-    fn model(&self) -> &str {
-        &self.model
+    fn model(&self) -> String {
+        self.models().current(now()).into()
+    }
+
+    fn used_up(&self) -> Vec<UsedUp> {
+        self.models().used_up(now())
     }
 
     fn key_source(&self) -> KeySource {
@@ -112,10 +120,22 @@ impl Provider for OpenAiCompatProvider {
     }
 }
 
+/// What came back from one model.
+enum Answer {
+    Response(Response),
+    /// It takes no more requests today.
+    UsedUp,
+}
+
 impl OpenAiCompatProvider {
+    // A poisoned lock means another thread panicked while holding it. The list is still whole.
+    fn models(&self) -> MutexGuard<'_, Lineup> {
+        self.models.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Everything but the model, which `send` fills in.
     fn body(&self, request: &ChatRequest<'_>) -> Value {
         let mut body = json!({
-            "model": self.model,
             "messages": to_wire_messages(request.system, request.messages),
             "max_tokens": request.max_tokens,
         });
@@ -128,18 +148,62 @@ impl OpenAiCompatProvider {
         body
     }
 
-    /// Sends a request, and a few times more while the server is too busy to begin a reply. Once
-    /// one has begun it's never asked again, or the user would see the same words twice.
+    /// Sends a request to the model whose turn it is. A model that's used up for today refuses
+    /// before it says anything, so the next one gets the same request.
     async fn send(&self, body: &Value) -> Result<Response> {
+        let mut body = body.clone();
+        loop {
+            let model = self.model();
+            body["model"] = json!(model);
+            match self.send_patiently(&body).await? {
+                Answer::Response(response) => {
+                    if response.status().is_success() {
+                        self.models().answered(&model);
+                    }
+                    return Ok(response);
+                }
+                Answer::UsedUp => {
+                    let until = Timestamp::new(googles_next_day(Utc::now()));
+                    let is_another_left = self.models().use_up(&model, until, now());
+                    tracing::info!("`{model}` of `{}` is used up until {until}", self.name);
+                    if !is_another_left {
+                        return Err(self.all_used_up(until));
+                    }
+                }
+            }
+        }
+    }
+
+    fn all_used_up(&self, until: Timestamp) -> anyhow::Error {
+        let models: Vec<_> = self.models().all().map(|model| format!("`{model}`")).collect();
+        let advice = match models.len() {
+            1 => {
+                "\nTo go on with other models until then, list them with `friday settings set --fallback-models`, or in Settings."
+            }
+            _ => "",
+        };
+        anyhow!(
+            "today's requests are used up for {}. They start again at {}.{advice}",
+            models.join(", "),
+            until.instant().with_timezone(&Local).format("%-I:%M %p")
+        )
+    }
+
+    /// Asks one model, and a few times more while the server is too busy to begin a reply. Once
+    /// one has begun it's never asked again, or the user would see the same words twice.
+    async fn send_patiently(&self, body: &Value) -> Result<Answer> {
         let mut waits = WAITS.into_iter();
         loop {
             let response = self.send_once(body).await?;
             let status = response.status();
             if !is_busy(status) {
-                return Ok(response);
+                return Ok(Answer::Response(response));
             }
             let asked_for = wait_in_header(&response);
             let text = response.text().await.unwrap_or_default();
+            if status == StatusCode::TOO_MANY_REQUESTS && is_daily_limit(&text) {
+                return Ok(Answer::UsedUp);
+            }
             let Some(wait) = next_wait(waits.next(), asked_for.or_else(|| wait_in_body(&text))) else {
                 return Err(self.refused(status, &text));
             };
@@ -184,6 +248,36 @@ impl OpenAiCompatProvider {
         }
         anyhow!(message)
     }
+}
+
+fn now() -> Timestamp {
+    Timestamp::new(Utc::now())
+}
+
+/// Google names the allowances that are used up, such as
+/// `GenerateRequestsPerDayPerProjectPerModel-FreeTier`. When one of them is for the day, it still
+/// says to come back in some seconds, so its `retryDelay` means nothing then.
+fn is_daily_limit(text: &str) -> bool {
+    fn is_named(value: &Value) -> bool {
+        match value {
+            Value::Object(fields) => fields.iter().any(|(name, value)| match value.as_str() {
+                Some(text) => name == "quotaId" && text.contains("PerDay"),
+                None => is_named(value),
+            }),
+            Value::Array(items) => items.iter().any(is_named),
+            _ => false,
+        }
+    }
+    serde_json::from_str(text).is_ok_and(|error: Value| is_named(&error))
+}
+
+/// Google counts days from midnight in California: 08:00 UTC in winter. In summer it's an hour
+/// earlier, and Friday goes back to the first model an hour late; that isn't worth a time zone
+/// database.
+fn googles_next_day(now: DateTime<Utc>) -> DateTime<Utc> {
+    const MIDNIGHT: TimeDelta = TimeDelta::hours(8);
+    let day = (now - MIDNIGHT).date_naive() + TimeDelta::days(1);
+    day.and_time(chrono::NaiveTime::MIN).and_utc() + MIDNIGHT
 }
 
 /// Whether the same request may well work in a moment.
@@ -716,6 +810,35 @@ mod tests {
         for nothing in ["busy", "{}", r#"{"retryDelay": "soon"}"#, r#"{"retryDelay": "-1s"}"#] {
             assert_eq!(wait_in_body(nothing), None, "{nothing}");
         }
+    }
+
+    #[test]
+    fn a_used_up_day_is_told_apart_from_a_busy_minute() {
+        let error = |quotas: &[&str]| {
+            let violations: Vec<_> = quotas
+                .iter()
+                .map(|id| json!({"quotaId": id, "quotaValue": "20"}))
+                .collect();
+            let details = json!([{"violations": violations}, {"retryDelay": "31s"}]);
+            json!([{"error": {"code": 429, "message": "PerDay", "details": details}}]).to_string()
+        };
+        let (day, minute) = (
+            "GenerateRequestsPerDayPerProjectPerModel-FreeTier",
+            "GenerateRequestsPerMinutePerProjectPerModel-FreeTier",
+        );
+        assert!(is_daily_limit(&error(&[day])));
+        assert!(is_daily_limit(&error(&[minute, day])));
+        assert!(!is_daily_limit(&error(&[minute])));
+        assert!(!is_daily_limit(&error(&[])));
+        assert!(!is_daily_limit("Too many requests PerDay"));
+    }
+
+    #[test]
+    fn googles_day_begins_at_midnight_in_california() {
+        let next = |now: &str| googles_next_day(now.parse().unwrap()).to_rfc3339();
+        assert_eq!(next("2027-01-11T07:59:59Z"), "2027-01-11T08:00:00+00:00");
+        assert_eq!(next("2027-01-11T08:00:00Z"), "2027-01-12T08:00:00+00:00");
+        assert_eq!(next("2027-01-11T23:00:00Z"), "2027-01-12T08:00:00+00:00");
     }
 
     #[test]

@@ -27,6 +27,7 @@ pub async fn answer(friday: &Arc<Friday>, request: ClientMessage) -> Result<Daem
                 problem: status.problem,
                 provider: status.provider,
                 model: status.model,
+                used_up: status.used_up.into_iter().map(convert::used_up).collect(),
                 key: status.key.map(convert::key_source),
                 search_key: status.search_key.map(convert::key_source),
                 planning: friday.plans.review_state().await.ok().map(convert::plan::review),

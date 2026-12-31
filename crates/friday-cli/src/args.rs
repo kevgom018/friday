@@ -423,6 +423,10 @@ pub struct SettingsFields {
     /// The model of that provider, or of the current one.
     #[arg(long)]
     pub model: Option<String>,
+    /// The models that take over, in this order, when that provider's model has reached its daily
+    /// limit, such as gemini-4-hydrogen,gemini-3.8-flash. "" stops at the limit instead.
+    #[arg(long, value_name = "MODELS")]
+    pub fallback_models: Option<String>,
     /// The assistant's name.
     #[arg(long)]
     pub name: Option<String>,

@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use friday_application::ports::{Provider, SecretStore};
+use friday_domain::models::Lineup;
 use friday_domain::settings::ProviderSettings;
 
 /// Reads the provider's key, so it can block while macOS asks the user to allow that.
@@ -27,12 +28,13 @@ pub fn build_provider(name: &str, settings: &ProviderSettings, secrets: &dyn Sec
         ProviderSettings::OpenaiCompatible {
             base_url,
             model,
+            fallback_models,
             api_key_env,
             reasoning_effort,
         } => Arc::new(openai_compat::OpenAiCompatProvider::new(
             name,
             base_url,
-            model,
+            Lineup::new(model, fallback_models),
             api_key_env.as_deref(),
             reasoning_effort.clone(),
             secrets,

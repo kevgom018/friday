@@ -16,6 +16,7 @@ pub mod events;
 pub mod integrations;
 pub mod mail;
 pub mod messages;
+pub mod models;
 pub mod planning;
 pub mod schedule;
 pub mod settings;

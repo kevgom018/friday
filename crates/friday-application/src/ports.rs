@@ -13,6 +13,7 @@ use friday_domain::conversations::{ConversationId, PrivateSources};
 use friday_domain::events::DomainEvent;
 use friday_domain::integrations::{Account, IntegrationName};
 use friday_domain::messages::{ContentBlock, Message};
+use friday_domain::models::UsedUp;
 use friday_domain::planning::{Seen, Watch, Write};
 use friday_domain::schedule::EventImport;
 use friday_domain::settings::IntegrationSettings;
@@ -59,7 +60,12 @@ pub enum KeySource {
 pub trait Provider: Send + Sync {
     /// The provider's name in `friday.toml`.
     fn name(&self) -> &str;
-    fn model(&self) -> &str;
+    /// The one that answers now.
+    fn model(&self) -> String;
+    /// Those that would answer first, if their daily allowance weren't used up.
+    fn used_up(&self) -> Vec<UsedUp> {
+        Vec::new()
+    }
     fn key_source(&self) -> KeySource {
         KeySource::None
     }

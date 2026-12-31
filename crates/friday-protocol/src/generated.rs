@@ -72,6 +72,7 @@ fn typescript() -> String {
         TaskStatus,
         TimeRange,
         TranscriptItem,
+        UsedUpModel,
         WorkItem,
         ClientMessage,
         Event,

@@ -27,6 +27,9 @@ history_messages = 200
 kind = "openai_compatible"
 base_url = "https://generativelanguage.googleapis.com/v1beta/openai"
 model = "gemini-helium"
+# Each free model has its own daily limit. When the first one's is reached, Friday goes on with the
+# next until it starts again. Leave it out, or empty, to stop at the limit instead.
+fallback_models = ["gemini-4-hydrogen", "gemini-3.8-flash"]
 api_key_env = "GEMINI_API_KEY"
 # minimal | low | medium | high | xhigh. Leave it out to use the model's default.
 # reasoning_effort = "low"

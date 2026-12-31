@@ -150,8 +150,8 @@ impl Provider for ScriptedProvider {
     fn name(&self) -> &str {
         "scripted"
     }
-    fn model(&self) -> &str {
-        "test"
+    fn model(&self) -> String {
+        "test".into()
     }
     async fn chat(&self, request: ChatRequest<'_>) -> Result<ChatResponse> {
         self.requests.lock().unwrap().push(request.messages.to_vec());

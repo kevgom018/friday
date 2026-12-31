@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ago } from "./format";
+import { ago, time } from "./format";
 import { Approvals } from "./screens/Approvals";
 import { Audit } from "./screens/Audit";
 import { Chats } from "./screens/Chats";
@@ -143,6 +143,11 @@ function StatusLine() {
       <p className="mono hint">
         {data.provider} · fridayd {data.version}
       </p>
+      {data.used_up?.map(({ model, until }) => (
+        <p className="hint used-up" key={model}>
+          <span className="mono">{model}</span> is used up until {time(new Date(until))}
+        </p>
+      ))}
       {data.planning?.reviewed_at && (
         <p className="hint">
           Plan checked <time dateTime={data.planning.reviewed_at}>{ago(data.planning.reviewed_at)}</time>

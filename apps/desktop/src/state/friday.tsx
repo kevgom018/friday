@@ -102,7 +102,8 @@ function refresh(queries: QueryClient, live: LiveStore, event: Event) {
     case "tool_finished":
       return stale("list_audit");
     case "turn_finished":
-      return stale("list_conversations", "list_audit", "list_approvals");
+      // Another model may have taken over during it.
+      return stale("list_conversations", "list_audit", "list_approvals", "status");
     case "conversation_updated":
       // While a turn is shown live, its transcript waits for `turn_finished`, or the turn
       // would be on screen twice. A new title doesn't have to wait.

@@ -8,6 +8,7 @@ use anyhow::Result;
 use friday_application::agent::Agent;
 use friday_application::ports::KeySource;
 use friday_application::web::WebService;
+use friday_domain::models::UsedUp;
 use friday_domain::settings::ProviderSettings;
 use friday_protocol::AssistantState;
 use tokio::sync::{Mutex, MutexGuard};
@@ -51,7 +52,9 @@ pub struct Status {
     pub state: AssistantState,
     pub problem: Option<String>,
     pub provider: String,
+    /// The one that answers now.
     pub model: String,
+    pub used_up: Vec<UsedUp>,
     pub key: Option<KeySource>,
     pub search_key: Option<KeySource>,
 }
@@ -123,6 +126,7 @@ impl Friday {
             problem,
             provider: String::new(),
             model: String::new(),
+            used_up: Vec::new(),
             key: None,
             search_key: loaded.as_ref().map(|loaded| loaded.search_key),
         };
@@ -130,7 +134,8 @@ impl Friday {
         if let Some(loaded) = &loaded {
             let provider = &loaded.agent.models().usual;
             status.provider = provider.name().into();
-            status.model = provider.model().into();
+            status.model = provider.model();
+            status.used_up = provider.used_up();
             status.key = Some(provider.key_source());
             // It loads without a key, since a local server may not want one.
             let expects_key = settings.as_ref().is_ok_and(|settings| {

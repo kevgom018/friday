@@ -211,6 +211,7 @@ The app uses the same variables, and may run next to your usual one:
 | Moodle's sign-in page doesn't end with a link | Sign in to Moodle in that browser first, then start again. If it says the service isn't available, UPR has turned off access for the mobile app. |
 | An assignment is on Moodle but not on the board | Refresh Moodle. Only work with a due date, from 30 days back to 180 ahead, is copied. |
 | Friday says web search has no key | Get a free one at [app.tavily.com](https://app.tavily.com), then `friday auth set tavily` or Settings → Keys. |
+| "today's requests are used up for …" | Every model in the list has reached its daily limit. Add another with `friday settings set --fallback-models …`, or wait: Google starts again at midnight in California. [AI Studio](https://aistudio.google.com/rate-limit) shows your limits. |
 | Web search says this month's searches are used up | Tavily's free allowance starts again on the 1st. Friday can still read pages whose address you give her. |
 | Friday can't read a page that opens in your browser | Some sites refuse programs, and some build their text in the browser. PDFs aren't read either. |
 | qwen3 on Ollama takes minutes to answer | It's thinking silently. Set `reasoning_effort = "none"` for that provider. |
