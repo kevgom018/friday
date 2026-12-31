@@ -2167,4 +2167,120 @@ details pre {
     padding: 6px 0;
     text-align: center;
   }
+
+  /* From the bottom edge, above the keyboard. */
+  .overlay {
+    bottom: auto;
+    height: var(--height, 100%);
+    place-items: end center;
+  }
+
+  .sheet {
+    width: 100%;
+    max-height: calc(var(--height, 100vh) - 44px);
+    border-width: 1px 0 0;
+    border-radius: 16px 16px 0 0;
+  }
+
+  .sheet section {
+    padding: 18px 16px max(18px, env(safe-area-inset-bottom));
+  }
+
+  .field-row {
+    flex-wrap: wrap;
+  }
+
+  .field-row > .field {
+    flex: 1 1 130px;
+  }
+
+  /* A column at a time, with the next one showing at the edge. */
+  .board {
+    grid-auto-columns: 86%;
+    overflow: auto hidden;
+    scroll-snap-type: x proximity;
+  }
+
+  .column {
+    overflow-y: auto;
+    scroll-snap-align: start;
+  }
+
+  .column:first-child {
+    border-right: 0;
+    background: none;
+  }
+
+  .card-title {
+    font-size: 15px;
+  }
+
+  .card-meta {
+    font-size: 12px;
+  }
+
+  .week {
+    --hour: 52px;
+  }
+
+  .week.short {
+    grid-template-columns: 44px repeat(3, minmax(0, 1fr));
+  }
+
+  .plan {
+    max-height: 62%;
+    margin: 10px;
+    padding: 12px 14px;
+  }
+
+  .plan > footer {
+    bottom: -12px;
+    margin: 0 -14px -12px;
+    padding: 10px 14px;
+  }
+
+  .plan > footer .action {
+    flex: 1;
+  }
+
+  .plan-line {
+    flex-wrap: wrap;
+  }
+
+  /* A date with its time needs the whole line. */
+  .time-form .field:first-child {
+    flex-basis: 100%;
+  }
+
+  .audit summary {
+    flex-wrap: wrap;
+  }
+
+  .audit summary time {
+    flex-basis: 100%;
+    width: auto;
+  }
+
+  .audit details > :not(summary) {
+    margin-left: 0;
+  }
+
+  .screen-actions .choice {
+    width: 100%;
+  }
+
+  .screen-header:has(.choice) .screen-actions {
+    width: 100%;
+  }
+}
+
+.connecting {
+  color: var(--muted);
+  animation: appear 0.2s 1s backwards;
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
 }

@@ -43,6 +43,8 @@ export interface Phone {
   isInstalled: boolean;
   /** Trades the code that the computer shows for this device's own access. */
   pair(code: string): Promise<void>;
+  /** Whether Friday was updated after this page was opened. */
+  isOutdated(): Promise<boolean>;
 }
 
 /** What's in a backup that was opened. */

@@ -12,6 +12,9 @@ import {
   Label,
   ListBox,
   ListBoxItem,
+  Menu,
+  MenuItem,
+  MenuTrigger,
   Modal,
   ModalOverlay,
   Popover,
@@ -49,6 +52,26 @@ export function IconAction({
     <Button {...props} aria-label={label} className="icon-action">
       <Icon name={icon} />
     </Button>
+  );
+}
+
+type MoreProps = { items: { label: string; onAction: () => void; tone?: "danger" }[] };
+
+/** What a narrow screen has no room for. */
+export function More({ items }: MoreProps) {
+  return (
+    <MenuTrigger>
+      <IconAction icon="more" label="More" />
+      <Popover className="popover small">
+        <Menu className="menu">
+          {items.map(({ label, onAction, tone = "" }) => (
+            <MenuItem key={label} className={`menu-item ${tone}`} onAction={onAction}>
+              {label}
+            </MenuItem>
+          ))}
+        </Menu>
+      </Popover>
+    </MenuTrigger>
   );
 }
 

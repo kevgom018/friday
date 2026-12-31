@@ -434,6 +434,11 @@ export class FakeFriday implements Transport, Host, Phone {
   }
 
   isInstalled = true;
+  outdated = false;
+  async isOutdated() {
+    return this.outdated;
+  }
+
   /** Pairs the device again. */
   async pair(code: string) {
     if (code !== "ABCD-EFGH") throw new Failure("failed", "That isn’t the code.");

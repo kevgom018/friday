@@ -15,6 +15,7 @@ import { phone } from "./device";
 import { SocketTransport } from "./socket";
 import { fitKeyboard } from "./viewport";
 
+void navigator.serviceWorker?.register("/sw.js").catch(() => {}); // only for when there's no connection
 showSavedAppearance();
 fitKeyboard();
 

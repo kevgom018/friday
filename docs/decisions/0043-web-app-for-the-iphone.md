@@ -26,7 +26,7 @@ in Safari the page first explains how to put it on the Home Screen.
 **The page may do very little.** Its content policy lets only this `fridayd`'s own files run and lets it talk only to this address. So
 text from a model that got into the page couldn't run or send anything away.
 
-**Nothing of the user's is kept on the phone**, apart from the cookie, which scripts can't read, and whether they like it dark.
+**Nothing of the user's is kept on the phone**, apart from the cookie, which scripts can't read, and how the page looks.
 Chats, mail and drafts are in memory, and gone when iOS closes the app.
 
 **A lost connection is normal.** iOS stops the page whenever the phone is locked. The page checks that the connection is alive when
@@ -36,10 +36,20 @@ the Mac can't be reached, and what to check.
 **The page never sends anything again by itself.** A question that Friday had begun to answer isn't given back. One that may have
 arrived or not goes back to the text box, and sending it again can't make two of it, because it has the same key.
 
-**One thing at a time on a narrow screen**, with five screens in a bar at the bottom. The audit log is reached from Settings.
+**It opens without the Mac.** A small service worker (a script that the browser runs beside the page) keeps the page itself, which is
+empty until it's connected. Otherwise iOS would show its own error page, which can't say what to check. It asks the Mac for the
+page first, and uses the kept one only if there's no answer.
+
+**A page from before an update says so.** Coming back from the background doesn't load the page again, so after each connection it
+compares itself with the one that `fridayd` has now, and offers to reload. It doesn't do it by itself, because something may be
+half typed. If the two can't talk at all, there's nothing but the button.
+
+**One thing at a time on a narrow screen**, with five screens in a bar at the bottom. The audit log is reached from Settings. The
+schedule has three days instead of seven, forms come up from the bottom edge, and what a header has no room for is in a menu.
 
 ## Consequences
 
+- Dragging on the schedule and the board may not work on an iPhone. The menus and the forms do the same.
 - Every change to a screen has to work at both sizes. `phone.test.tsx` covers what's different on the phone.
 - Entering the pairing code exists only on the phone. It's not a capability of Friday's but part of getting to her, so
   it's listed as an exemption ([ADR 0017](0017-cli-and-app-parity.md)).

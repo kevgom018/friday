@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Button, Menu, MenuItem, MenuTrigger, Popover, TextArea, TextField } from "react-aria-components";
+import { TextArea, TextField } from "react-aria-components";
 import { titleOf, words } from "../format";
 import type { JsonValue, TranscriptItem } from "../protocol";
 import { NEW_CHAT, useChange, useFriday, useRead } from "../state/friday";
@@ -10,7 +10,7 @@ import { ApprovalCard } from "../ui/ApprovalCard";
 import { ToolInput } from "../ui/Details";
 import { Icon } from "../ui/icons";
 import { Markdown } from "../ui/Markdown";
-import { Action, Badge, Field, IconAction, Problem, ScreenHeader, Sheet } from "../ui/parts";
+import { Action, Badge, Field, IconAction, More, Problem, ScreenHeader, Sheet } from "../ui/parts";
 
 /** Back to the list, where that's a screen of its own. */
 function useBack() {
@@ -68,24 +68,13 @@ export function Conversation({ id }: { id: string }) {
       <ScreenHeader title={title} back={back}>
         {back ? (
           // A phone has no right-click for the list, so all of it is here.
-          <MenuTrigger>
-            <Button className="icon-action" aria-label="More">
-              <Icon name="more" />
-            </Button>
-            <Popover className="popover small">
-              <Menu className="menu">
-                <MenuItem className="menu-item" onAction={rename}>
-                  Rename
-                </MenuItem>
-                <MenuItem className="menu-item" onAction={archive}>
-                  {archiveLabel}
-                </MenuItem>
-                <MenuItem className="menu-item danger" onAction={() => setDoing("deleting")}>
-                  Delete…
-                </MenuItem>
-              </Menu>
-            </Popover>
-          </MenuTrigger>
+          <More
+            items={[
+              { label: "Rename", onAction: rename },
+              { label: archiveLabel, onAction: archive },
+              { label: "Delete…", onAction: () => setDoing("deleting"), tone: "danger" },
+            ]}
+          />
         ) : (
           <>
             <Action tone="quiet" onPress={rename}>

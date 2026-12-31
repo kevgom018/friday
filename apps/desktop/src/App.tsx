@@ -4,7 +4,7 @@ import { Approvals } from "./screens/Approvals";
 import { Audit } from "./screens/Audit";
 import { Restored } from "./screens/Backups";
 import { Chats } from "./screens/Chats";
-import { Offline } from "./screens/Offline";
+import { Connecting, Offline } from "./screens/Offline";
 import { Schedule } from "./screens/Schedule";
 import { Settings } from "./screens/Settings";
 import { Work } from "./screens/Work";
@@ -16,9 +16,10 @@ import { useIsNarrow } from "./state/screen";
 import { useSidebar } from "./state/sidebar";
 import { Icon } from "./ui/icons";
 import { Palette, SCREEN_NAMES } from "./ui/Palette";
+import { Action } from "./ui/parts";
 
 export function App() {
-  const { connection } = useFriday();
+  const { connection, phone } = useFriday();
   const [palette, setPalette] = useState(false);
   const [appearance, setAppearance] = useAppearance();
   const [hasSidebar, showSidebar] = useSidebar();
@@ -45,6 +46,7 @@ export function App() {
   }, [showSidebar]);
 
   if (connection.state === "lost") return <Offline failure={connection.failure} />;
+  if (connection.state === "connecting" && phone) return <Connecting />;
   // For the few milliseconds before the first answer, an empty window beats a flash of text.
   if (connection.state === "connecting")
     return <main className="offline" data-tauri-drag-region aria-busy="true" />;
@@ -62,6 +64,7 @@ export function App() {
             Reconnecting…
           </p>
         )}
+        <UpdatedBanner />
         <SetupBanner />
         {screen === "chats" && <Chats id={id} />}
         {screen === "work" && <Work id={id} />}
@@ -214,6 +217,24 @@ function StatusLine() {
         </p>
       )}
     </section>
+  );
+}
+
+/** An old page may lack what's new, so it says so. It doesn't reload by itself: the user may be typing. */
+function UpdatedBanner() {
+  const { connection, phone } = useFriday();
+  const [isOutdated, setOutdated] = useState(false);
+  useEffect(() => {
+    // Friday can only have been updated while there was no connection. Each one is a new object, so
+    // that this also sees one that was back at once.
+    if (connection.state === "connected") phone?.isOutdated().then(setOutdated, () => {});
+  }, [connection, phone]);
+  if (!isOutdated) return null;
+  return (
+    <div className="banner" role="status">
+      <p>Friday was updated.</p>
+      <Action onPress={() => window.location.reload()}>Reload</Action>
+    </div>
   );
 }
 

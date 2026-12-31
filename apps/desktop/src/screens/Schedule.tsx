@@ -9,7 +9,8 @@ import { addDays, isoDate, startOfDay, time, words } from "../format";
 import type { Block, BlockStatus, CalendarEvent, DaemonMessage, Routine } from "../protocol";
 import { useChange, useFriday, useRead } from "../state/friday";
 import { go } from "../state/route";
-import { Action, Badge, Choice, IconAction, Problem, ScreenHeader, Toggle } from "../ui/parts";
+import { useIsNarrow } from "../state/screen";
+import { Action, Badge, Choice, IconAction, More, Problem, ScreenHeader, Toggle } from "../ui/parts";
 import { useBlockDrag } from "./drag";
 import { OldEventsNotice } from "./OldEvents";
 import { hours, Prepare, Taken, TimeForm, wallClock } from "./Plan";
@@ -18,17 +19,24 @@ import { eventsOn, monday, type Part, place, routinesOn, type Span } from "./wee
 const HOURS = Array.from({ length: 24 }, (_, hour) => hour);
 const FIRST_HOUR_SHOWN = 7;
 
+/** A week, or as many days as a phone has room for, beginning today. */
 export function Schedule() {
-  const [start, setStart] = useState(() => monday(new Date()));
+  const isNarrow = useIsNarrow();
+  const count = isNarrow ? 3 : 7;
+  const now = () => (isNarrow ? startOfDay(new Date()) : monday(new Date()));
+  const [start, setStart] = useState(now);
   const [cancelled, setCancelled] = useState(false);
   const { data, error } = useRead(
-    { type: "list_schedule", from: isoDate(start), days: 7, include_cancelled: cancelled },
+    { type: "list_schedule", from: isoDate(start), days: count, include_cancelled: cancelled },
     "schedule",
     { onReturn: true },
   );
-  const days = useMemo(() => Array.from({ length: 7 }, (_, index) => addDays(start, index)), [start]);
+  const days = useMemo(
+    () => Array.from({ length: count }, (_, index) => addDays(start, index)),
+    [start, count],
+  );
   const events = data?.events ?? [];
-  const planned = useRead({ type: "get_plan", from: isoDate(start), days: 7 }, "plan");
+  const planned = useRead({ type: "get_plan", from: isoDate(start), days: count }, "plan");
   const blocks = planned.data?.plan.blocks ?? [];
   const routines = data?.routines ?? [];
   const grid = useRef<HTMLDivElement>(null);
@@ -44,18 +52,40 @@ export function Schedule() {
     if (grid.current) grid.current.scrollTop = (grid.current.scrollHeight / 24) * FIRST_HOUR_SHOWN;
   }, []);
   const short = (date: Date) => date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  const shownDays = (
+    <span className="mono" aria-live="polite">
+      {short(start)} – {short(addDays(start, count - 1))}
+    </span>
+  );
+  const span = isNarrow ? "days" : "week";
   return (
     <section className="screen" aria-label="Schedule">
-      <ScreenHeader title="Schedule">
-        <Toggle isSelected={cancelled} onChange={setCancelled}>
-          Show cancelled
-        </Toggle>
-        <span className="mono" aria-live="polite">
-          {short(start)} – {short(addDays(start, 6))}
-        </span>
-        <IconAction icon="previous" label="Previous week" onPress={() => setStart(addDays(start, -7))} />
-        <Action onPress={() => setStart(monday(new Date()))}>This week</Action>
-        <IconAction icon="next" label="Next week" onPress={() => setStart(addDays(start, 7))} />
+      <ScreenHeader title={isNarrow ? shownDays : "Schedule"}>
+        {!isNarrow && (
+          <>
+            <Toggle isSelected={cancelled} onChange={setCancelled}>
+              Show cancelled
+            </Toggle>
+            {shownDays}
+          </>
+        )}
+        <IconAction
+          icon="previous"
+          label={`Previous ${span}`}
+          onPress={() => setStart(addDays(start, -count))}
+        />
+        <Action onPress={() => setStart(now())}>{isNarrow ? "Today" : "This week"}</Action>
+        <IconAction icon="next" label={`Next ${span}`} onPress={() => setStart(addDays(start, count))} />
+        {isNarrow && (
+          <More
+            items={[
+              {
+                label: cancelled ? "Hide cancelled" : "Show cancelled",
+                onAction: () => setCancelled(!cancelled),
+              },
+            ]}
+          />
+        )}
       </ScreenHeader>
       <Problem>{error?.message ?? planned.error?.message ?? move.error}</Problem>
       <OldEventsNotice />
@@ -69,10 +99,11 @@ export function Schedule() {
       )}
       {data && events.length === 0 && blocks.length === 0 && (
         <p className="hint padded">
-          No events this week. Tell Friday about one in a chat: “dentist on Tuesday at 3”.
+          No events {isNarrow ? "these days" : "this week"}. Tell Friday about one in a chat: “dentist on
+          Tuesday at 3”.
         </p>
       )}
-      <div className={`week ${moving ? "dragging" : ""}`} ref={grid}>
+      <div className={`week ${isNarrow ? "short" : ""} ${moving ? "dragging" : ""}`} ref={grid}>
         <div className="hours" aria-hidden="true">
           <span />
           {HOURS.map((hour) => (

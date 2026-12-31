@@ -2,6 +2,7 @@
 
 import { screen, waitFor, within } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
+import { addDays, isoDate } from "./format";
 import { APPROVAL, CHAT, FakeFriday, GOOGLE, startOnPhone, WEATHER } from "./test/fake";
 import { Failure } from "./transport";
 
@@ -152,4 +153,53 @@ test("links open in the browser", async () => {
   await user.click(await screen.findByRole("link", { name: "Limits" }));
   expect(open).toHaveBeenCalledWith(link, "_blank", "noreferrer");
   open.mockRestore();
+});
+
+test("the board has its actions in a menu", async () => {
+  const { friday, user } = startOnPhone(undefined, "/work");
+  const choose = async (name: string) => {
+    await user.click(await screen.findByRole("button", { name: "More" }));
+    await user.click(await screen.findByRole("menuitem", { name }));
+  };
+  await choose("Plan my work");
+  expect(friday.all("make_plan")).toHaveLength(1);
+  await choose("Show closed");
+  await waitFor(() => expect(friday.all("list_work").at(-1)?.include_closed).toBe(true));
+  await choose("New goal");
+  await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Cancel" }));
+  await user.click(await screen.findByRole("button", { name: "New task" }));
+  await screen.findByRole("dialog", { name: "New task" });
+});
+
+test("the schedule shows three days, from today", async () => {
+  const { friday, user } = startOnPhone(undefined, "/schedule");
+  const today = new Date();
+  const asked = () => friday.all("list_schedule").at(-1);
+  await waitFor(() => expect(asked()).toMatchObject({ from: isoDate(today), days: 3 }));
+  await user.click(screen.getByRole("button", { name: "Next days" }));
+  await waitFor(() => expect(asked()?.from).toBe(isoDate(addDays(today, 3))));
+  const day = String(today.getDate());
+  expect(screen.queryByRole("heading", { name: new RegExp(`\\b${day}$`) })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Today" }));
+  await screen.findByRole("heading", { name: new RegExp(`\\b${day}$`) });
+});
+
+test("a page from before an update says so, and leaves reloading to the user", async () => {
+  const friday = new FakeFriday();
+  startOnPhone(friday);
+  await screen.findByRole("link", { name: /Exam prep/ });
+  expect(screen.queryByText("Friday was updated.")).toBeNull();
+  friday.outdated = true;
+  await friday.lose(gone());
+  await screen.findByText("Friday was updated.");
+  screen.getByRole("button", { name: "Reload" });
+});
+
+test("a page that Friday can't talk to any more has to be loaded again", async () => {
+  const friday = new FakeFriday();
+  friday.running = false;
+  friday.why = new Failure("wrong_version", "This client speaks another version.");
+  startOnPhone(friday);
+  await screen.findByRole("heading", { name: "Friday was updated" });
+  screen.getByRole("button", { name: "Reload" });
 });

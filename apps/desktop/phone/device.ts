@@ -10,10 +10,20 @@ const PROBLEMS: Record<string, string> = {
   over: "That code doesn’t work any more. Get a new one on your computer.",
 };
 
+/** The files that a page is made of. Their names change with their contents. */
+const partsOf = (html: string) => (html.match(/\/assets\/[\w.-]+/g) ?? []).sort().join();
+
+/** As it was opened. */
+const parts = partsOf(document.head.innerHTML + document.body.innerHTML);
+
 export const phone: Phone = {
   isInstalled:
     // Only iOS keeps the two apart.
     !isIos || (navigator as { standalone?: boolean }).standalone === true,
+  async isOutdated() {
+    const now = await fetch("/", { cache: "no-store" }).catch(() => undefined);
+    return now?.ok === true && partsOf(await now.text()) !== parts;
+  },
   async pair(code) {
     const answer = await fetch("/pair", {
       method: "POST",

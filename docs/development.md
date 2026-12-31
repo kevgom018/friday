@@ -104,7 +104,8 @@ are the ones in `src`. Build it before `fridayd`, which has it inside:
 To see it on this computer, start [a test instance](operations.md#a-test-instance), then
 `friday remote on --address http://localhost:7433` and `friday devices add test`, and open that address in a browser with a
 narrow window. (Chrome and Firefox take its cookie without HTTPS on `localhost`; Safari doesn't.) `useIsNarrow` and
-`useIsTouch` say which kind of screen it is. The icons are pictures of `phone/icon.svg`.
+`useIsTouch` say which kind of screen it is. `public/sw.js` keeps the empty page for when the computer is off; to see a change,
+the page always asks the computer first. The icons are pictures of `phone/icon.svg`.
 
 ## How to...
 

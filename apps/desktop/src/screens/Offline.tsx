@@ -10,6 +10,7 @@ export function Offline({ failure }: { failure: Failure }) {
   const { busy, error, run } = useChange();
   if (phone && failure.kind === "not_paired") return <Pairing phone={phone} />;
   if (phone && failure.kind === "unreachable") return <Unreachable onRetry={retry} />;
+  if (phone && failure.kind === "wrong_version") return <Outdated />;
   const isStopped = failure.kind === "not_running";
   return (
     <main className="offline" data-tauri-drag-region>
@@ -31,6 +32,32 @@ export function Offline({ failure }: { failure: Failure }) {
         )}
         <Problem>{error}</Problem>
       </div>
+    </main>
+  );
+}
+
+function Outdated() {
+  return (
+    <main className="offline">
+      <div className="offline-body">
+        <span className="orb asleep" />
+        <h1>Friday was updated</h1>
+        <p>This page is from another version. Load it again to go on.</p>
+        <Action tone="primary" onPress={() => window.location.reload()}>
+          Reload
+        </Action>
+      </div>
+    </main>
+  );
+}
+
+/** A phone may take some seconds to find the Mac. Quick ones never see this. */
+export function Connecting() {
+  return (
+    <main className="offline" aria-busy="true">
+      <p className="connecting" role="status">
+        Connecting to your Mac…
+      </p>
     </main>
   );
 }

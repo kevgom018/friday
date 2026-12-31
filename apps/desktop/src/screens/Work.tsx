@@ -18,8 +18,21 @@ import { due, isoDate, minutes, words } from "../format";
 import type { Goal, GoalChanges, GoalStatus, Task, TaskChanges, TaskStatus } from "../protocol";
 import { useChange, useFriday, useRead } from "../state/friday";
 import { go } from "../state/route";
+import { useIsNarrow } from "../state/screen";
 import { Icon } from "../ui/icons";
-import { Action, Badge, Choice, Empty, Field, Problem, ScreenHeader, Sheet, Toggle } from "../ui/parts";
+import {
+  Action,
+  Badge,
+  Choice,
+  Empty,
+  Field,
+  IconAction,
+  More,
+  Problem,
+  ScreenHeader,
+  Sheet,
+  Toggle,
+} from "../ui/parts";
 import { Milestones, StudyMaterial } from "./Advice";
 import { PlanPanel, Prepare } from "./Plan";
 
@@ -52,6 +65,7 @@ export const NEW_GOAL = "new-goal";
 type Editing = { kind: "goal"; goal?: Goal } | { kind: "task"; task?: Task };
 
 export function Work({ id }: { id?: string }) {
+  const isNarrow = useIsNarrow();
   const [closed, setClosed] = useState(false);
   const [open, setOpen] = useState<Editing>();
   const { data, error } = useRead({ type: "list_work", include_closed: closed }, "work");
@@ -70,21 +84,39 @@ export function Work({ id }: { id?: string }) {
   const save = (id: string, changes: TaskChanges) => change.send({ type: "save_task", id, ...changes });
   const placeBefore = (task: Task, before?: Task) =>
     change.send({ type: "place_task", task: task.id, before: before?.id });
+  const plan = () => void change.send({ type: "make_plan" });
+  const newGoal = () => setOpen({ kind: "goal" });
+  const newTask = () => setOpen({ kind: "task" });
   return (
     <section className="screen" aria-label="Work board">
       <ScreenHeader title="Work board">
-        <Toggle isSelected={closed} onChange={setClosed}>
-          Show closed
-        </Toggle>
-        <Action icon="schedule" isDisabled={change.busy} onPress={() => change.send({ type: "make_plan" })}>
-          Plan my work
-        </Action>
-        <Action icon="plus" onPress={() => setOpen({ kind: "goal" })}>
-          New goal
-        </Action>
-        <Action tone="primary" icon="plus" onPress={() => setOpen({ kind: "task" })}>
-          New task
-        </Action>
+        {isNarrow ? (
+          <>
+            <IconAction icon="plus" label="New task" onPress={newTask} />
+            <More
+              items={[
+                { label: "Plan my work", onAction: plan },
+                { label: "New goal", onAction: newGoal },
+                { label: closed ? "Hide closed" : "Show closed", onAction: () => setClosed(!closed) },
+              ]}
+            />
+          </>
+        ) : (
+          <>
+            <Toggle isSelected={closed} onChange={setClosed}>
+              Show closed
+            </Toggle>
+            <Action icon="schedule" isDisabled={change.busy} onPress={plan}>
+              Plan my work
+            </Action>
+            <Action icon="plus" onPress={newGoal}>
+              New goal
+            </Action>
+            <Action tone="primary" icon="plus" onPress={newTask}>
+              New task
+            </Action>
+          </>
+        )}
       </ScreenHeader>
       <Problem>{error?.message ?? change.error}</Problem>
       <PlanPanel />
