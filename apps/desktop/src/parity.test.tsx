@@ -6,7 +6,19 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { CAPABILITIES } from "./protocol";
-import { APPROVAL, CHAT, EVENT, FakeFriday, GOAL, MOODLE, start, TASK, WEATHER } from "./test/fake";
+import {
+  APPROVAL,
+  BLOCK,
+  CHAT,
+  EVENT,
+  FakeFriday,
+  GOAL,
+  MOODLE,
+  PROPOSAL,
+  start,
+  TASK,
+  WEATHER,
+} from "./test/fake";
 
 type App = ReturnType<typeof start>;
 type Way = {
@@ -265,6 +277,118 @@ const WAYS: Record<keyof typeof CAPABILITIES, Way> = {
       expect(app.friday.all("set_event_busy")).toEqual([
         { type: "set_event_busy", event: EVENT.id, busy: false },
       ]);
+    },
+  },
+  ViewPlan: {
+    at: "/work",
+    given: (friday) => {
+      friday.plan = { ...friday.plan, blocks: [{ ...BLOCK, end: new Date(Date.now() + 9e6).toISOString() }] };
+    },
+    do: async ({ user }) => {
+      expect((await screen.findByRole("region", { name: "Plan" })).textContent).toContain("Read chapter 7");
+      await user.click(screen.getByRole("link", { name: /Schedule/ }));
+      await button(/Read chapter 7/);
+    },
+  },
+  MakePlan: {
+    at: "/work",
+    given: (friday) => {
+      const short = [{ task_id: TASK.id, title: TASK.title, minutes: 60 }];
+      const ways_out = [{ daily_minutes: 240 }, { buffer_hours: 6 }];
+      friday.plan = { ...friday.plan, proposal: { ...PROPOSAL, short, ways_out } };
+    },
+    do: async ({ user, friday }) => {
+      await user.click(await button("Plan my work"));
+      await user.click(await button("Work up to 4 h a day"));
+      await user.click(await button("Finish 6 h before the deadline"));
+      expect(friday.all("make_plan")).toEqual([
+        { type: "make_plan" },
+        { type: "make_plan", daily_minutes: 240 },
+        { type: "make_plan", buffer_hours: 6 },
+      ]);
+    },
+  },
+  EditPlan: {
+    at: "/work",
+    given: (friday) => {
+      friday.plan = { ...friday.plan, proposal: PROPOSAL };
+    },
+    do: async ({ user, friday }) => {
+      const plan = within(await screen.findByRole("region", { name: "Plan" }));
+      await user.click(plan.getByRole("button", { name: /Read chapter 7/ }));
+      await user.clear(await screen.findByLabelText("Starts"));
+      await user.type(screen.getByLabelText("Starts"), "2027-01-15T16:00");
+      await user.clear(screen.getByLabelText("Minutes"));
+      await user.type(screen.getByLabelText("Minutes"), "45");
+      await user.click(await button("Move"));
+      await user.click(await button("Leave out"));
+      const block = { type: "edit_plan", plan: PROPOSAL.id, version: 3, block: BLOCK.id };
+      expect(friday.all("edit_plan")).toEqual([{ ...block, start: "2027-01-15T16:00", minutes: 45 }, block]);
+    },
+  },
+  AnswerPlan: {
+    at: "/work",
+    given: (friday) => {
+      friday.plan = { ...friday.plan, proposal: PROPOSAL };
+    },
+    do: async ({ user, friday }) => {
+      await user.click(await button("Approve plan"));
+      await user.click(await button("Decline"));
+      // The version on screen, and no other.
+      expect(friday.all("approve_plan")).toEqual([{ type: "approve_plan", plan: PROPOSAL.id, version: 3 }]);
+    },
+  },
+  UndoPlan: {
+    at: "/work",
+    given: (friday) => {
+      friday.plan = { ...friday.plan, can_undo: true };
+    },
+    do: async ({ user }) => user.click(await button("Undo last plan")),
+  },
+  SetBlock: {
+    at: "/schedule",
+    given: (friday) => {
+      friday.plan = {
+        ...friday.plan,
+        blocks: [BLOCK, { ...BLOCK, id: "other", title: "Essay", status: "done" }],
+      };
+    },
+    do: async ({ user, friday }) => {
+      await user.click(await button(/Read chapter 7/));
+      for (const answer of ["Done", "Skip", "Not needed"]) await user.click(await button(answer));
+      await user.keyboard("{Escape}");
+      await user.click(await button(/Essay/));
+      await user.click(await button("Take that back"));
+      expect(friday.all("set_block").map((message) => message.status)).toEqual([
+        "done",
+        "skipped",
+        "dropped",
+        "planned",
+      ]);
+    },
+  },
+  MoveBlock: {
+    at: "/schedule",
+    given: (friday) => {
+      friday.plan = { ...friday.plan, blocks: [BLOCK] };
+      const free = [{ start: "2027-01-15T18:00", end: "2027-01-15T19:00" }];
+      friday.conflict = { type: "conflict", with: ["Dentist"], free };
+    },
+    do: async ({ user, friday }) => {
+      await user.click(await button(/Read chapter 7/));
+      await user.clear(await screen.findByLabelText("Starts"));
+      await user.type(screen.getByLabelText("Starts"), "2027-01-15T16:00");
+      await user.click(await button("Move"));
+      const taken = await screen.findByText(/Dentist is at that time/);
+      friday.conflict = undefined;
+      await user.click(within(taken.parentElement as HTMLElement).getByRole("button"));
+      const move = { type: "move_block", block: BLOCK.id, minutes: 60 };
+      await waitFor(() =>
+        expect(friday.all("move_block")).toEqual([
+          { ...move, start: "2027-01-15T16:00" },
+          { ...move, start: "2027-01-15T18:00" },
+        ]),
+      );
     },
   },
   ViewAudit: {

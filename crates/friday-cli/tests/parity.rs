@@ -47,6 +47,10 @@ async fn pretend_daemon(listener: UnixListener, seen: Seen) {
                     "list_conversations" => json!({"type": "conversations", "items": [summary]}),
                     "get_conversation" => json!({"type": "conversation", "summary": summary, "transcript": [],
                         "unfinished": "hello?"}),
+                    "get_plan" => json!({"type": "plan", "plan": {"blocks": [], "can_undo": false,
+                        "without_estimate": 0, "proposal": {"id": "ab12-34", "version": 1, "changes": [],
+                            "short": [], "ways_out": [], "later": [], "overdue": [], "limits": {},
+                            "created_at": ""}}}),
                     _ => json!({"type": "error", "message": "only pretending"}),
                 };
                 if greeted {

@@ -20,6 +20,7 @@ use friday_application::conversations::ConversationService;
 use friday_application::imports::ImportService;
 use friday_application::integrations::{IntegrationService, Toolbox};
 use friday_application::mail::MailService;
+use friday_application::planning::{PlanService, Records};
 use friday_application::ports::{Clock, EventPublisher, Models, SecretStore, SystemClock, ToolRegistry};
 use friday_application::schedule::ScheduleService;
 use friday_application::settings::SettingsService;
@@ -50,6 +51,7 @@ pub struct Friday {
     conversations: ConversationService,
     work: Arc<WorkService>,
     schedule: Arc<ScheduleService>,
+    plans: Arc<PlanService>,
     audit: AuditService,
     approvals: Arc<ApprovalService>,
     turns: TurnService,
@@ -94,6 +96,19 @@ impl Friday {
             schedule: Arc::new(ScheduleService::new(
                 database.clone(),
                 database.clone(),
+                events.clone(),
+                clock.clone(),
+            )),
+            plans: Arc::new(PlanService::new(
+                Records {
+                    goals: database.clone(),
+                    tasks: database.clone(),
+                    calendar: database.clone(),
+                    routines: database.clone(),
+                    settings: settings.clone(),
+                    plans: database.clone(),
+                    audit: database.clone(),
+                },
                 events.clone(),
                 clock.clone(),
             )),
@@ -190,7 +205,12 @@ impl Friday {
         );
         let mut registry = ToolRegistry::new();
         system_tools::register_builtins(&mut registry, paths::data_dir()?);
-        tools::register_record_tools(&mut registry, self.work.clone(), self.schedule.clone());
+        tools::register_record_tools(
+            &mut registry,
+            self.work.clone(),
+            self.schedule.clone(),
+            self.plans.clone(),
+        );
         tools::register_web_tools(&mut registry, Arc::new(web));
         tools::register_mail_tools(&mut registry, Arc::new(MailService::new(self.toolbox.clone())));
         let agent = Agent::new(

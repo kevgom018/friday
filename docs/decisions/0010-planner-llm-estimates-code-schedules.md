@@ -1,6 +1,6 @@
 # 0010. Planner: the model estimates, code schedules
 
-- **Status**: Accepted (implemented in Phase 5)
+- **Status**: Accepted (Phase 5). [ADR 0031](0031-plans-are-proposals.md) changes who judges lead time: code does.
 - **Date**: 2026-12-21
 - **Requirements**: FR-14, FR-30, FR-31, FR-32, FR-33
 

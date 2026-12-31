@@ -138,6 +138,7 @@ fn describe(event: &Event) -> Option<String> {
         Event::ConversationDeleted { conversation } => said(conversation, "deleted".into()),
         Event::WorkImported => "Tasks from your accounts changed.".into(),
         Event::ScheduleUpdated => "The schedule changed.".into(),
+        Event::PlanUpdated => "The plan changed; see `friday plan`.".into(),
         Event::SettingsUpdated => "The settings changed.".into(),
         Event::IntegrationUpdated { integration } => integrations::line(integration),
         Event::StatusUpdated { state } => match state {

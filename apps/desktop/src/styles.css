@@ -1406,6 +1406,137 @@ details pre {
   outline: none;
 }
 
+.event.block {
+  border-color: color-mix(in srgb, var(--ok) 45%, transparent);
+  border-left: 3px solid var(--ok);
+  background: color-mix(in srgb, var(--ok) 13%, var(--bg));
+}
+
+.event.block.cancelled {
+  border-color: var(--line-strong);
+  background: var(--bg);
+}
+
+.event.block.done,
+.event.block.missed {
+  opacity: 0.65;
+}
+
+.event.block .badge {
+  align-self: start;
+}
+
+.answers,
+.time-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px;
+}
+
+.time-form {
+  max-width: 400px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.time-form .field:nth-of-type(2) {
+  width: 84px;
+}
+
+.taken {
+  display: flex;
+  flex-wrap: wrap;
+  flex-basis: 100%;
+  gap: 6px;
+}
+
+.taken p {
+  flex-basis: 100%;
+}
+
+/* The plan --------------------------------------------------------------------------- */
+
+.plan {
+  display: grid;
+  flex: none;
+  gap: 12px;
+  max-height: 55%;
+  margin: 12px;
+  padding: 14px 16px;
+  overflow: auto;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.plan > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+}
+
+.plan h2 {
+  font-size: 15px;
+}
+
+.plan > footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.plan-days {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 12px;
+}
+
+.plan-days h3 {
+  padding-bottom: 6px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.plan-days ul {
+  display: grid;
+  gap: 6px;
+}
+
+.plan-notes:empty {
+  display: none;
+}
+
+.shortages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-left: 3px solid var(--warn);
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--warn) 8%, transparent);
+}
+
+.shortages p {
+  flex-basis: 100%;
+}
+
+.plan-line {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.plan-line .action {
+  margin-left: auto;
+}
+
 /* Audit and settings ----------------------------------------------------------------- */
 
 .audit {

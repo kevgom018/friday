@@ -200,7 +200,7 @@ Progress, by slice:
 | Slice | Delivers | Status |
 | --- | --- | --- |
 | a | Preferences; whether an event takes up time; free time | Done |
-| b | The scheduler; proposals to approve, edit, decline and undo, in Friday's own schedule | Planned |
+| b | The scheduler; proposals to approve, edit, decline and undo, in Friday's own schedule ([ADR 0031](decisions/0031-plans-are-proposals.md)) | Done |
 | c | Goals and exams into tasks with estimates; how early to start | Planned |
 | d | Copying an approved plan to a calendar, switched off | Planned |
 | e | Re-planning: missed blocks, what's new, the nightly run | Planned |

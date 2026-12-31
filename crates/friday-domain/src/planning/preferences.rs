@@ -6,6 +6,7 @@ use std::fmt;
 use anyhow::{Context, Result, bail};
 use chrono::{NaiveDate, NaiveTime, TimeDelta, Weekday};
 
+use super::plan::Limits;
 use crate::schedule::{ClockTime, short_name};
 
 /// The part of a day in which work may be planned, such as `09:00-21:00`.
@@ -97,6 +98,15 @@ impl Preferences {
             daily_limit,
             buffer_hours,
         })
+    }
+
+    /// With what the user allowed for one plan.
+    pub fn with(&self, limits: Limits) -> Self {
+        let mut allowed = self.clone();
+        let least = self.shortest_block;
+        allowed.daily_limit = limits.daily_minutes.unwrap_or(self.daily_limit).clamp(least, DAY);
+        allowed.buffer_hours = limits.buffer_hours.unwrap_or(self.buffer_hours);
+        allowed
     }
 
     pub fn hours_on(&self, day: Weekday) -> Option<Hours> {

@@ -90,7 +90,7 @@ The words Friday's code, docs and interfaces use, each with one meaning
 | Term | Meaning |
 | --- | --- |
 | **Approval** | A tool waiting for the user's yes or no. Any client can answer; the first answer counts. |
-| **Audit log** | A permanent record of what Friday did: one entry per tool call. The user's own edits aren't in it. |
+| **Audit log** | A permanent record of what Friday did: one entry per tool call, and one per plan proposed or answered. The user's other edits aren't in it. |
 | **Outcome** | How a tool call ended: `ok`, `error`, `declined`, `unknown_tool`. |
 
 **Work board and schedule**
@@ -104,6 +104,18 @@ The words Friday's code, docs and interfaces use, each with one meaning
 | **Dropped** | Given up, but kept. Friday deletes nothing. |
 | **Event** | Something at a fixed time in the user's schedule. In code, `CalendarEvent`. |
 | **Routine** | A weekly commitment the planner must respect: sleep, classes, gym. |
+
+**The plan**
+
+| Term | Meaning |
+| --- | --- |
+| **Plan** | When the user's work is planned: the blocks, and the proposal that waits for their answer. |
+| **Block** | Time set aside for a task. |
+| **Proposal** | What Friday suggests to change about the plan. Nothing in it happens until the user approves it. |
+| **Estimate** | How long a task takes in all. Without one, it can't be planned. |
+| **Shortage** | Minutes of a task that don't fit before its deadline. |
+| **Buffer** | How long before a deadline work should be done. |
+| **Study hours** | When work may be planned. Events, routines and sleep are taken out of them. |
 
 **Integrations**
 

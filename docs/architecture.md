@@ -60,7 +60,7 @@ flowchart TD
 
 | Crate | Role |
 | --- | --- |
-| `friday-domain` | The model and its rules, one module per bounded context: `conversations`, `work`, `schedule`, `approvals`, `audit`, `settings`, `integrations`, `web`, `assistant` (a turn). Repository traits. |
+| `friday-domain` | The model and its rules, one module per bounded context: `conversations`, `work`, `schedule`, `approvals`, `audit`, `settings`, `integrations`, `web`, `planning`, `assistant` (a turn). Repository traits. |
 | `friday-application` | Use cases, one service per context, plus the agent loop (`agent.rs`), turns (`turns.rs`), naming conversations (`titles.rs`) and web access (`web.rs`). Ports (`ports.rs`): `Provider`, `Tool`, `IntegrationHost`, `WebSearch`, `PageReader`, `SecretStore`, `EventPublisher`, `Clock`. |
 | `friday-infrastructure` | Adapters: `sqlite/`, `llm/`, `mcp/` (integrations), `web/` (search and reading pages), `tools/`, `secrets.rs` (keychain), `settings.rs` (`friday.toml`), `paths.rs`. |
 | `friday-protocol` | The messages between `fridayd` and clients, their framing, and a socket client. Depends on none of the others. |
@@ -181,6 +181,28 @@ sequenceDiagram
 - **Their items are copied** by `ImportService`, now and every 30 minutes; after a failure it tries
   again after 2 minutes, then more slowly. What an import may change is a rule in the domain
   ([ADR 0024](decisions/0024-who-owns-imported-items.md)).
+
+## Planning
+
+`PlanService` (`friday-application/src/planning.rs`) collects what a plan depends on, and `planning/`
+in the domain works it out: `free_time.rs` finds the free time in each day, `scheduler.rs` puts work
+into it, `draft.rs` compares that with the blocks that are there, and `plan.rs` holds the blocks, the
+open proposal and the rules about answering it ([ADR 0031](decisions/0031-plans-are-proposals.md)).
+
+```mermaid
+flowchart LR
+    TASKS["Tasks with estimates"] --> DRAFT
+    BUSY["Events, routines,<br/>study hours"] --> FREE["Free time"] --> DRAFT["Draft"]
+    BLOCKS["Blocks"] --> DRAFT
+    DRAFT --> PROPOSAL["Proposal"]
+    PROPOSAL -- "the user approves<br/>the version they saw" --> CHECK{"Still free?"}
+    CHECK -- yes --> BLOCKS
+    CHECK -- no --> DRAFT
+```
+
+All of that is arithmetic on values: no model, no clock, no database, and the time zone is a
+parameter. So it's tested with other zones, days when the clocks change, and random schedules
+(`proptest`). The model only has `view_plan` and `make_plan`.
 
 ## Providers
 

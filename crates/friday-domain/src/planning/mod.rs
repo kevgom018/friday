@@ -6,8 +6,17 @@
 //! change.
 
 mod clock;
+mod draft;
 mod free_time;
+mod plan;
 mod preferences;
+mod scheduler;
 
+pub use draft::{Clash, Draft, Situation, Todo};
 pub use free_time::{Commitments, FreeDay, free_days};
+pub use plan::{
+    Block, BlockChange, BlockEdit, BlockId, BlockStatus, Later, Limits, Plan, PlanRepository, Proposal, ProposalEdit,
+    ProposalId, ProposalStatus, after,
+};
 pub use preferences::{Hours, Preferences, weekday};
+pub use scheduler::{Placed, Placement, Shortage, Work, place};

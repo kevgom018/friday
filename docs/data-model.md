@@ -14,6 +14,7 @@ erDiagram
     conversations ||--o{ messages : contains
     conversations |o--o{ audit_log : "tool calls in"
     goals |o--o{ tasks : "served by"
+    tasks ||--o{ blocks : "worked on in"
     conversations {
         text id PK
         text title
@@ -82,6 +83,25 @@ erDiagram
         text end_time
         int active
     }
+    blocks {
+        text id PK
+        text task_id FK
+        text starts_at "UTC"
+        text ends_at "UTC"
+        text status
+        int pinned
+    }
+    proposals {
+        int number PK
+        text id
+        int revision
+        text status
+        int daily_minutes
+        int buffer_hours
+        text content "JSON"
+        text needs "JSON"
+        text decided_at
+    }
     audit_log {
         int id PK
         text conversation_id FK
@@ -92,7 +112,7 @@ erDiagram
     }
 ```
 
-Every table except `messages` and `audit_log` also has `created_at` and `updated_at`.
+Every table except `messages`, `proposals` (only `created_at`) and `audit_log` also has `created_at` and `updated_at`.
 
 ### conversations and messages
 
@@ -159,9 +179,33 @@ Routines are weekly commitments: `kind` (`sleep`, `class`, `work`, `exercise`, `
 `end_time` as `HH:MM`. An end earlier than the start means it ends the next day (sleep
 from 23:00 to 07:00). `active = 0` turns a routine off.
 
+### blocks and proposals (the plan)
+
+A block is time set aside for a task. `status`:
+
+| Status | Meaning | Its time |
+| --- | --- | --- |
+| `planned` | To come, going on, or over and not answered yet | taken until it's over |
+| `done` | The user did it | counts as work done |
+| `missed` | Over, and nobody said it was done | planned again |
+| `skipped` | Not then | planned again, but not at that time |
+| `dropped` | Not needed after all | counts as work done |
+| `removed` | Taken out by a plan the user approved, or undone | free |
+
+`pinned` means that the user chose the time, so planning leaves it there. Minutes left to plan are
+the task's estimate, minus blocks that are done or dropped, minus those still to come.
+
+A proposal is what Friday suggested to change and what the user said: `open`, `approved`,
+`declined`, `replaced` (a newer one came) or `undone`. At most one is open (a unique index says so).
+`revision` goes up with every edit. `content` holds the changes (`block`, `task`, and `from` and `to`
+as pairs of instants), what doesn't fit, ways out, and what's planned later. `daily_minutes` and
+`buffer_hours` were allowed for that plan only. `needs` lists what it answers, or once it's decided,
+what it left open; Friday doesn't propose the same by herself again
+([ADR 0031](decisions/0031-plans-are-proposals.md)).
+
 ### audit_log
 
-One row per tool call: when, in which conversation, which tool, its input (JSON),
+One row per tool call, and per plan that's proposed, approved, declined or undone: when, in which conversation, which tool, its input (JSON),
 `outcome` (`ok`, `error`, `declined`, `unknown_tool`) and `detail` (the error message,
 or the first 500 characters of the output). For an integration's tool, `detail` only says how
 long the output was, because it may be personal. Rows are never updated.
@@ -210,11 +254,10 @@ in-process CLI can use the database at the same time.
 | 5 | `0005_imported_tasks.sql` | `tasks.description`, `link`, `submitted` and `gone`. |
 | 6 | `0006_imported_events.sql` | `events.description`, `link` and `gone`. |
 | 7 | `0007_event_availability.sql` | `events.shown_as` and `availability`. Events already here count as busy until the next import. |
+| 8 | `0008_plan.sql` | `blocks` and `proposals`. |
 
 ## Planned
 
-- **Phase 5**: planned study blocks (linking tasks to calendar events) and plan
-  proposals awaiting approval.
 - **Phase 7**: long-term memory (facts and embeddings with sqlite-vec); full-text search
   (FTS5) for conversations if `LIKE` search gets slow.
 - **Phase 10**: a `devices` table for paired remote devices (name, token hash, created,

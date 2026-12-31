@@ -9,6 +9,7 @@ pub mod conversations;
 pub mod imports;
 pub mod integrations;
 pub mod mail;
+pub mod planning;
 pub mod ports;
 pub mod schedule;
 pub mod settings;

@@ -8,6 +8,7 @@ import { App } from "../App";
 import type {
   Approval,
   AuditEntry,
+  Block,
   CalendarEvent,
   ClientMessage,
   ConversationSummary,
@@ -15,6 +16,8 @@ import type {
   Event,
   Goal,
   Integration,
+  Plan,
+  Proposal,
   Routine,
   Settings,
   Task,
@@ -88,6 +91,31 @@ export const EVENT: CalendarEvent = {
   external_id: null,
 };
 
+/** Later today, for the same reason. */
+export const BLOCK: Block = {
+  id: "77777777-abab",
+  task_id: TASK.id,
+  title: TASK.title,
+  start: new Date(noon.getTime() + 2 * 3_600_000).toISOString(),
+  end: new Date(noon.getTime() + 3 * 3_600_000).toISOString(),
+  status: "planned",
+  chosen: false,
+};
+
+export const PROPOSAL: Proposal = {
+  id: "88888888-cdcd",
+  version: 3,
+  changes: [
+    { block: BLOCK.id, task_id: TASK.id, title: TASK.title, to: { start: BLOCK.start, end: BLOCK.end } },
+  ],
+  short: [],
+  ways_out: [],
+  later: [],
+  overdue: [],
+  limits: {},
+  created_at: AT,
+};
+
 /** An assignment, copied from Moodle. */
 export const ESSAY: Task = {
   ...TASK,
@@ -145,6 +173,9 @@ export class FakeFriday implements Transport, Host {
   tasks = [TASK];
   events: CalendarEvent[] = [];
   routines: Routine[] = [];
+  plan: Plan = { blocks: [], can_undo: false, without_estimate: 0 };
+  /** What's at the time that a block is moved to. */
+  conflict: Extract<DaemonMessage, { type: "conflict" }> | undefined;
   audit: AuditEntry[] = [
     {
       id: 7,
@@ -228,6 +259,16 @@ export class FakeFriday implements Transport, Host {
         return { type: "schedule", events: this.events, routines: this.routines };
       case "set_event_busy":
         return { type: "calendar_event", event: EVENT };
+      case "edit_plan":
+      case "move_block":
+        return this.conflict ?? { type: "plan", plan: this.plan };
+      case "get_plan":
+      case "make_plan":
+      case "approve_plan":
+      case "decline_plan":
+      case "undo_plan":
+      case "set_block":
+        return { type: "plan", plan: this.plan };
       case "list_audit":
         return { type: "audit", items: this.audit };
       case "get_settings":

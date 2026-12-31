@@ -8,7 +8,7 @@ use std::path::PathBuf;
 
 use clap::builder::{PossibleValuesParser, TypedValueParser};
 use clap::{Args, Parser, Subcommand, ValueEnum};
-use friday_protocol::{AuditOutcome, GoalStatus, TaskStatus};
+use friday_protocol::{AuditOutcome, BlockStatus, GoalStatus, TaskStatus};
 use serde::de::DeserializeOwned;
 
 #[derive(Parser)]
@@ -114,6 +114,11 @@ pub enum Command {
         /// Include cancelled events.
         #[arg(long)]
         all: bool,
+    },
+    /// Show when your work is planned and what Friday proposes, or change it.
+    Plan {
+        #[command(subcommand)]
+        command: Option<PlanCommand>,
     },
     /// Show what Friday did, newest first.
     Audit {
@@ -256,6 +261,83 @@ pub enum Busy {
     Yes,
     No,
     Auto,
+}
+
+#[derive(Subcommand)]
+pub enum PlanCommand {
+    /// Have a plan made for your tasks that have an estimate. It's a proposal: nothing is planned
+    /// until you approve it.
+    Make {
+        /// Work at most this much a day, just this once.
+        #[arg(long, value_name = "MINUTES")]
+        daily: Option<u32>,
+        /// Be done this long before each deadline, just this once.
+        #[arg(long, value_name = "HOURS")]
+        buffer: Option<u32>,
+    },
+    /// Change a block in the proposed plan.
+    #[command(group = clap::ArgGroup::new("change").required(true).multiple(true))]
+    Edit {
+        /// An id, or the start of one, from `friday plan`.
+        block: String,
+        /// Another time, YYYY-MM-DDTHH:MM.
+        #[arg(long, value_name = "TIME", group = "change")]
+        start: Option<String>,
+        /// Another length.
+        #[arg(long, group = "change")]
+        minutes: Option<u32>,
+        /// Approve the rest without this change.
+        #[arg(long, group = "change", conflicts_with_all = ["start", "minutes"])]
+        leave_out: bool,
+    },
+    /// Approve the proposed plan, exactly as you saw it.
+    Approve {
+        /// The plan and its version, such as ab12cd34-1, from `friday plan`.
+        #[arg(value_parser = plan_version)]
+        plan: PlanVersion,
+    },
+    /// Say no to the proposed plan.
+    Decline {
+        #[arg(value_parser = plan_version)]
+        plan: PlanVersion,
+    },
+    /// Take back the last plan you approved. What you changed since stays.
+    Undo,
+    /// Say what became of a block.
+    Block {
+        block: String,
+        /// `skipped` finds another time for its work, `dropped` means that it isn't needed, and
+        /// `planned` takes back what you said.
+        #[arg(value_parser = named::<BlockStatus>(&["done", "skipped", "dropped", "planned"]))]
+        status: BlockStatus,
+    },
+    /// Give a block another time. Friday leaves it there.
+    #[command(group = clap::ArgGroup::new("time").required(true).multiple(true))]
+    Move {
+        block: String,
+        /// YYYY-MM-DDTHH:MM.
+        #[arg(long, value_name = "TIME", group = "time")]
+        start: Option<String>,
+        #[arg(long, group = "time")]
+        minutes: Option<u32>,
+    },
+}
+
+/// One version of a proposed plan, so that only what was seen can be approved.
+#[derive(Clone)]
+pub struct PlanVersion {
+    pub plan: String,
+    pub version: u32,
+}
+
+fn plan_version(text: &str) -> Result<PlanVersion, String> {
+    let parts = text.rsplit_once('-');
+    let version = parts.and_then(|(plan, version)| Some((plan, version.parse().ok()?)));
+    let (plan, version) = version.ok_or("copy it from `friday plan`, such as ab12cd34-1")?;
+    Ok(PlanVersion {
+        plan: plan.to_string(),
+        version,
+    })
 }
 
 #[derive(Subcommand)]

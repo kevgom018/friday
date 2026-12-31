@@ -5,11 +5,13 @@ use std::sync::Arc;
 
 use anyhow::{Result, bail};
 use friday_application::agent::said_by_user;
+use friday_application::planning::NewTime;
 use friday_domain::ClientSource;
 use friday_domain::audit::AuditQuery;
 use friday_domain::conversations::{ConversationQuery, unfinished_question};
 use friday_protocol::{ActiveTurn, ClientMessage, DaemonMessage, PROTOCOL_VERSION};
 
+use crate::convert::plan::plan_reply;
 use crate::{Friday, convert};
 
 const DEFAULT_CONVERSATIONS: u32 = 50;
@@ -119,6 +121,30 @@ pub async fn answer(friday: &Arc<Friday>, request: ClientMessage) -> Result<Daem
         ClientMessage::SetEventBusy { event, busy } => DaemonMessage::CalendarEvent {
             event: convert::set_event_busy(&friday.schedule, &event, busy).await?,
         },
+        ClientMessage::GetPlan { from, days } => plan_reply(friday.plans.view(from.as_deref(), days).await)?,
+        ClientMessage::MakePlan(limits) => plan_reply(friday.plans.make(convert::plan::to_limits(limits)).await)?,
+        ClientMessage::EditPlan {
+            plan,
+            version,
+            block,
+            start,
+            minutes,
+        } => {
+            let time = (start.is_some() || minutes.is_some()).then_some(NewTime { start, minutes });
+            plan_reply(friday.plans.edit(&plan, version, &block, time.as_ref()).await)?
+        }
+        ClientMessage::ApprovePlan { plan, version } => plan_reply(friday.plans.approve(&plan, version).await)?,
+        ClientMessage::DeclinePlan { plan, version } => plan_reply(friday.plans.decline(&plan, version).await)?,
+        ClientMessage::UndoPlan => plan_reply(friday.plans.undo().await)?,
+        ClientMessage::SetBlock { block, status } => plan_reply(
+            friday
+                .plans
+                .edit_block(&block, convert::plan::block_edit(status)?)
+                .await,
+        )?,
+        ClientMessage::MoveBlock { block, start, minutes } => {
+            plan_reply(friday.plans.move_block(&block, &NewTime { start, minutes }).await)?
+        }
         ClientMessage::ListAudit {
             limit,
             before,

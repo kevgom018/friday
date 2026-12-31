@@ -27,6 +27,18 @@ detail: string | null, };
 
 export type AuditOutcome = "ok" | "error" | "declined" | "unknown_tool";
 
+export type Block = { id: string, task_id: string, title: string, 
+/**
+ * Local time with UTC offset.
+ */
+start: string, end: string, status: BlockStatus, 
+/**
+ * The user chose this time, so planning leaves it alone.
+ */
+chosen: boolean, };
+
+export type BlockStatus = "planned" | "done" | "missed" | "skipped" | "dropped";
+
 export type CalendarEvent = { id: string, title: string, 
 /**
  * Local time with UTC offset, e.g. `2027-01-15T09:00-04:00`.
@@ -103,6 +115,34 @@ export type IntegrationState = "disconnected" | "connected" | "failing";
 
 export type KeySource = "keychain" | "environment" | "none";
 
+export type Plan = { 
+/**
+ * In order of time.
+ */
+blocks: Array<Block>, 
+/**
+ * What's waiting for the user's answer.
+ */
+proposal?: Proposal, 
+/**
+ * The last approved plan can be taken back.
+ */
+can_undo: boolean, 
+/**
+ * Open tasks that can't be planned, because nobody said how long they take.
+ */
+without_estimate: number, };
+
+export type PlanChange = { block: string, task_id: string, title: string, from?: TimeRange, to?: TimeRange, };
+
+export type PlanLimits = { daily_minutes?: number, buffer_hours?: number, };
+
+export type PlannedLater = { task_id: string, title: string, 
+/**
+ * Local `YYYY-MM-DD`.
+ */
+from: string, };
+
 export type PlannerChanges = { study_hours?: string, 
 /**
  * By weekday. An empty string makes the day like the others.
@@ -118,6 +158,32 @@ study_hours: string,
  * Weekdays that are different, such as `sat`.
  */
 days: { [key in string]: string }, longest_block_minutes: number, shortest_block_minutes: number, break_minutes: number, daily_minutes: number, buffer_hours: number, };
+
+export type Proposal = { id: string, 
+/**
+ * Goes up with every edit. Approving names the version that the user saw.
+ */
+version: number, changes: Array<PlanChange>, 
+/**
+ * What there's no time for before its deadline.
+ */
+short: Array<Shortage>, 
+/**
+ * What would make everything fit. Any one of them does.
+ */
+ways_out: Array<PlanLimits>, 
+/**
+ * Too far away to plan yet.
+ */
+later: Array<PlannedLater>, 
+/**
+ * Titles of tasks whose deadline has passed.
+ */
+overdue: Array<string>, 
+/**
+ * What was allowed for this plan only.
+ */
+limits: PlanLimits, created_at: string, };
 
 export type ProviderInfo = { name: string, model: string, };
 
@@ -165,6 +231,8 @@ export type SettingsChanges = { default_provider?: string, private_provider?: st
  */
 models: { [key in string]: string }, assistant_name?: string, user_name?: string, persona?: string, planner?: PlannerChanges, };
 
+export type Shortage = { task_id: string, title: string, minutes: number, };
+
 export type Task = { id: string, title: string, notes: string | null, status: TaskStatus, priority: number, 
 /**
  * Local `YYYY-MM-DD` or `YYYY-MM-DDTHH:MM`.
@@ -183,6 +251,8 @@ estimate_minutes?: number, goal_id?: string, };
 
 export type TaskStatus = "todo" | "in_progress" | "paused" | "done" | "dropped";
 
+export type TimeRange = { start: string, end: string, };
+
 export type TranscriptItem = { "kind": "user", seq: number, at: string, text: string, } | { "kind": "assistant", seq: number, at: string, text: string, 
 /**
  * The links in it that the user wrote or a search found. Any other may have been made
@@ -192,13 +262,17 @@ known_links?: Array<string>, } | { "kind": "tool_call", seq: number, at: string,
 
 export type WorkItem = "goal" | "task";
 
-export type ClientMessage = { "type": "chat", conversation?: string, text: string, source: string, } | { "type": "cancel_turn", conversation: string, } | { "type": "list_conversations", limit?: number, search?: string, include_archived: boolean, } | { "type": "get_conversation", conversation: string, } | { "type": "rename_conversation", conversation: string, title: string, } | { "type": "archive_conversation", conversation: string, archived: boolean, } | { "type": "delete_conversation", conversation: string, } | { "type": "list_approvals" } | { "type": "answer_approval", approval: string, approve: boolean, source: string, } | { "type": "list_work", include_closed: boolean, } | { "type": "save_goal" } & GoalChanges | { "type": "save_task" } & TaskChanges | { "type": "list_schedule", from?: string, days?: number, include_cancelled: boolean, } | { "type": "set_event_busy", event: string, busy?: boolean, } | { "type": "list_audit", limit?: number, before?: number, conversation?: string, outcome?: AuditOutcome, } | { "type": "get_settings" } | { "type": "update_settings" } & SettingsChanges | { "type": "init_config" } | { "type": "reload_credentials" } | { "type": "list_integrations" } | { "type": "connect_integration", name: string, } | { "type": "disconnect_integration", name: string, } | { "type": "refresh_integration", name: string, } | { "type": "subscribe" } | { "type": "status" };
+export type ClientMessage = { "type": "chat", conversation?: string, text: string, source: string, } | { "type": "cancel_turn", conversation: string, } | { "type": "list_conversations", limit?: number, search?: string, include_archived: boolean, } | { "type": "get_conversation", conversation: string, } | { "type": "rename_conversation", conversation: string, title: string, } | { "type": "archive_conversation", conversation: string, archived: boolean, } | { "type": "delete_conversation", conversation: string, } | { "type": "list_approvals" } | { "type": "answer_approval", approval: string, approve: boolean, source: string, } | { "type": "list_work", include_closed: boolean, } | { "type": "save_goal" } & GoalChanges | { "type": "save_task" } & TaskChanges | { "type": "list_schedule", from?: string, days?: number, include_cancelled: boolean, } | { "type": "set_event_busy", event: string, busy?: boolean, } | { "type": "get_plan", from?: string, days?: number, } | { "type": "make_plan" } & PlanLimits | { "type": "edit_plan", plan: string, version: number, block: string, 
+/**
+ * Local `YYYY-MM-DDTHH:MM`, or RFC 3339.
+ */
+start?: string, minutes?: number, } | { "type": "approve_plan", plan: string, version: number, } | { "type": "decline_plan", plan: string, version: number, } | { "type": "undo_plan" } | { "type": "set_block", block: string, status: BlockStatus, } | { "type": "move_block", block: string, start?: string, minutes?: number, } | { "type": "list_audit", limit?: number, before?: number, conversation?: string, outcome?: AuditOutcome, } | { "type": "get_settings" } | { "type": "update_settings" } & SettingsChanges | { "type": "init_config" } | { "type": "reload_credentials" } | { "type": "list_integrations" } | { "type": "connect_integration", name: string, } | { "type": "disconnect_integration", name: string, } | { "type": "refresh_integration", name: string, } | { "type": "subscribe" } | { "type": "status" };
 
 export type Event = { "kind": "turn_started", conversation: string, text: string, source: string, } | { "kind": "text_delta", conversation: string, text: string, } | { "kind": "text", conversation: string, text: string, } | { "kind": "tool_started", conversation: string, name: string, input: JsonValue, } | { "kind": "tool_finished", conversation: string, name: string, ok: boolean, } | { "kind": "confirm_requested", approval: Approval, } | { "kind": "approval_resolved", approval: string, conversation: string, approved?: boolean, by?: string, } | { "kind": "turn_finished", conversation: string, ok: boolean, 
 /**
  * The user stopped it, so `ok` is false but nothing went wrong.
  */
-stopped: boolean, error?: string, } | { "kind": "conversation_updated", conversation: ConversationSummary, } | { "kind": "conversation_deleted", conversation: string, } | { "kind": "work_updated", item: WorkItem, id: string, title: string, status: string, } | { "kind": "work_imported" } | { "kind": "schedule_updated" } | { "kind": "settings_updated" } | { "kind": "integration_updated", integration: Integration, } | { "kind": "status_updated", state: AssistantState, } | { "kind": "lagged", missed: number, };
+stopped: boolean, error?: string, } | { "kind": "conversation_updated", conversation: ConversationSummary, } | { "kind": "conversation_deleted", conversation: string, } | { "kind": "work_updated", item: WorkItem, id: string, title: string, status: string, } | { "kind": "work_imported" } | { "kind": "schedule_updated" } | { "kind": "plan_updated" } | { "kind": "settings_updated" } | { "kind": "integration_updated", integration: Integration, } | { "kind": "status_updated", state: AssistantState, } | { "kind": "lagged", missed: number, };
 
 export type DaemonMessage = { "type": "turn_started", conversation: string, } | { "type": "text_delta", text: string, } | { "type": "text", text: string, } | { "type": "tool_started", name: string, input: JsonValue, } | { "type": "tool_finished", name: string, ok: boolean, } | { "type": "confirm_request", approval: string, tool: string, input: JsonValue, 
 /**
@@ -225,7 +299,11 @@ unfinished?: string,
 /**
  * What Friday is answering right now. It isn't in the transcript until it's done.
  */
-active_turn?: ActiveTurn, } | { "type": "approvals", items: Array<Approval>, } | { "type": "work", goals: Array<Goal>, tasks: Array<Task>, } | { "type": "goal", goal: Goal, } | { "type": "task", task: Task, } | { "type": "schedule", events: Array<CalendarEvent>, routines: Array<Routine>, } | { "type": "calendar_event", event: CalendarEvent, } | { "type": "audit", items: Array<AuditEntry>, } | { "type": "settings", settings: Settings, } | { "type": "integrations", items: Array<Integration>, } | { "type": "integration", integration: Integration, } | { "type": "event", event: Event, } | { "type": "ok" };
+active_turn?: ActiveTurn, } | { "type": "approvals", items: Array<Approval>, } | { "type": "work", goals: Array<Goal>, tasks: Array<Task>, } | { "type": "goal", goal: Goal, } | { "type": "task", task: Task, } | { "type": "schedule", events: Array<CalendarEvent>, routines: Array<Routine>, } | { "type": "calendar_event", event: CalendarEvent, } | { "type": "plan", plan: Plan, } | { "type": "conflict", with: Array<string>, 
+/**
+ * Other times that are free, the closest first.
+ */
+free: Array<TimeRange>, } | { "type": "audit", items: Array<AuditEntry>, } | { "type": "settings", settings: Settings, } | { "type": "integrations", items: Array<Integration>, } | { "type": "integration", integration: Integration, } | { "type": "event", event: Event, } | { "type": "ok" };
 
 /** Everything the user can do (docs/decisions/0017). `parity.test.tsx` needs an entry for each. */
 export const CAPABILITIES = {
@@ -248,6 +326,13 @@ export const CAPABILITIES = {
   EditTask: ["save_task"],
   ViewSchedule: ["list_schedule"],
   SetEventBusy: ["set_event_busy"],
+  ViewPlan: ["get_plan"],
+  MakePlan: ["make_plan"],
+  EditPlan: ["get_plan", "edit_plan"],
+  AnswerPlan: ["approve_plan", "decline_plan"],
+  UndoPlan: ["undo_plan"],
+  SetBlock: ["set_block"],
+  MoveBlock: ["move_block"],
   ViewAudit: ["list_audit"],
   ViewSettings: ["get_settings"],
   EditSettings: ["update_settings"],

@@ -5,18 +5,20 @@
 //! (docs/decisions/0006-confirm-external-side-effects.md).
 
 mod mail;
+mod plan;
 mod web;
 
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use async_trait::async_trait;
+use friday_application::planning::{Conflict, PlanService};
 use friday_application::ports::{Tool, ToolContext, ToolOutput, ToolRegistry, ToolSpec};
 use friday_application::schedule::ScheduleService;
 use friday_application::work::WorkService;
 use friday_domain::conversations::PrivateSources;
 use friday_domain::work::Origin;
-use friday_protocol::{CalendarEvent, ImportedDetails, Task};
+use friday_protocol::{CalendarEvent, CalendarEventChanges, ImportedDetails, Task};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -26,14 +28,23 @@ use crate::convert;
 pub use mail::register_mail_tools;
 pub use web::register_web_tools;
 
-/// Adds the work-board and schedule tools.
-pub fn register_record_tools(registry: &mut ToolRegistry, work: Arc<WorkService>, schedule: Arc<ScheduleService>) {
+/// Adds the work-board, schedule and planning tools.
+pub fn register_record_tools(
+    registry: &mut ToolRegistry,
+    work: Arc<WorkService>,
+    schedule: Arc<ScheduleService>,
+    plans: Arc<PlanService>,
+) {
     registry.register(ListWork(work.clone()));
     registry.register(SaveTask(work.clone()));
     registry.register(SaveGoal(work));
     registry.register(ListSchedule(schedule.clone()));
-    registry.register(SaveEvent(schedule.clone()));
+    registry.register(SaveEvent {
+        schedule: schedule.clone(),
+        plans: plans.clone(),
+    });
     registry.register(SaveRoutine(schedule));
+    plan::register_plan_tools(registry, plans);
 }
 
 fn spec(name: &str, description: &str, properties: Value, required: &[&str]) -> ToolSpec {
@@ -67,6 +78,20 @@ fn records<'a>(text: String, origins: impl Iterator<Item = &'a Origin>, summary:
         private,
         ..text.into()
     }
+}
+
+/// A taken time, as an answer that the model can act on. Any other error stays one.
+fn conflict(err: anyhow::Error) -> Result<ToolOutput> {
+    let conflict = err.downcast::<Conflict>()?;
+    let output = records(
+        format!("Not saved: {conflict}. Ask the user which time they want, or whether to save it anyway."),
+        conflict.origins.iter(),
+        "something else is at that time".into(),
+    );
+    Ok(ToolOutput {
+        is_error: true,
+        ..output
+    })
 }
 
 fn shorter(mut task: Task) -> Task {
@@ -238,7 +263,19 @@ impl Tool for ListSchedule {
     }
 }
 
-struct SaveEvent(Arc<ScheduleService>);
+struct SaveEvent {
+    schedule: Arc<ScheduleService>,
+    plans: Arc<PlanService>,
+}
+
+#[derive(Deserialize)]
+struct SaveEventInput {
+    /// The user knows that something else is at that time.
+    #[serde(default)]
+    overlap_ok: bool,
+    #[serde(flatten)]
+    changes: CalendarEventChanges,
+}
 
 #[async_trait]
 impl Tool for SaveEvent {
@@ -248,7 +285,8 @@ impl Tool for SaveEvent {
             "Create an event in Friday's own schedule (an exam, appointment or one-off commitment), \
              or update one by id. Cancel with status cancelled. This does not touch the user's \
              external calendars, so an imported event's title, time and place can't be changed. Nothing is \
-             planned during an event that's busy.",
+             planned during an event that's busy. When something else is at that time, nothing is saved \
+             and you get what it is and other times: ask the user how to go on.",
             json!({
                 "id": id_property("event"),
                 "title": { "type": "string", "description": "Required for a new event." },
@@ -258,14 +296,20 @@ impl Tool for SaveEvent {
                 "location": { "type": "string", "description": CLEAR },
                 "notes": { "type": "string", "description": CLEAR },
                 "status": { "type": "string", "enum": ["confirmed", "cancelled"] },
-                "busy": { "type": "boolean", "description": "Whether it takes up the user's time. Leave out unless the user says." }
+                "busy": { "type": "boolean", "description": "Whether it takes up the user's time. Leave out unless the user says." },
+                "overlap_ok": { "type": "boolean", "description": "Save it although something else is at that time. Only after the user said so." }
             }),
             &[],
         )
     }
 
     async fn call(&self, input: Value, _context: &ToolContext) -> Result<ToolOutput> {
-        let event = convert::save_event(&self.0, parse(input)?).await?;
+        let SaveEventInput { overlap_ok, changes } = parse(input)?;
+        let plans = (!overlap_ok).then_some(self.plans.as_ref());
+        let event = match convert::save_event(&self.schedule, plans, changes).await {
+            Ok(event) => event,
+            Err(err) => return conflict(err),
+        };
         let origin = Origin {
             source: event.source.clone(),
             external_id: event.external_id.clone(),

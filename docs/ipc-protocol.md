@@ -41,6 +41,9 @@ daemon's answers are in `crates/friday-core/src/connection.rs` and `requests.rs`
 | `save_goal` | `goal` |
 | `save_task` | `task` |
 | `list_schedule` | `schedule` |
+| `set_event_busy` | `calendar_event` |
+| `get_plan`, `make_plan`, `approve_plan`, `decline_plan`, `undo_plan`, `set_block` | `plan` |
+| `edit_plan`, `move_block` | `plan`, or `conflict` |
 | `list_audit` | `audit` |
 | `get_settings` | `settings` |
 | `update_settings` | `settings` |
@@ -262,6 +265,53 @@ so or Friday worked it out.
 
 Without `busy`, Friday decides again.
 
+### The plan
+
+```json
+{"type": "get_plan", "from": "2027-01-11", "days": 7}
+{"type": "make_plan", "daily_minutes": 240, "buffer_hours": 6}
+{"type": "plan", "plan": {
+  "blocks": [{"id": "...", "task_id": "...", "title": "Read chapter 7", "start": "2027-01-11T16:00-04:00", "end": "...",
+              "status": "planned", "chosen": false}],
+  "proposal": {"id": "ab12...", "version": 1,
+    "changes": [{"block": "...", "task_id": "...", "title": "Read chapter 7",
+                 "from": {"start": "...", "end": "..."}, "to": {"start": "...", "end": "..."}}],
+    "short": [{"task_id": "...", "title": "Practice", "minutes": 60}],
+    "ways_out": [{"daily_minutes": 210}, {"buffer_hours": 6}],
+    "later": [{"task_id": "...", "title": "Final", "from": "2027-04-20"}],
+    "overdue": [], "limits": {}, "created_at": "..."},
+  "can_undo": false, "without_estimate": 2}}
+```
+
+Every message about the plan is answered with `plan`. `from` defaults to a week ago, and without
+`days` everything to come is included. `proposal` is missing when nothing waits for an answer.
+
+A change without `from` is a new block, and one without `to` takes a block out. `short` is what
+doesn't fit before its deadline; sending `make_plan` with any one of `ways_out` makes everything fit.
+Both fields of `make_plan` are optional and count for that plan only.
+
+```json
+{"type": "edit_plan", "plan": "ab12", "version": 1, "block": "cd34", "start": "2027-01-15T16:00", "minutes": 60}
+{"type": "approve_plan", "plan": "ab12", "version": 2}
+{"type": "decline_plan", "plan": "ab12", "version": 2}
+{"type": "undo_plan"}
+```
+
+`edit_plan` gives a block another time or length, or without both, leaves its change out. It makes a
+new `version`. `approve_plan` names the version that the user saw: with an old one, or when a time
+isn't free any more, the reply is an `error` and nothing is planned. In the second case there's a new
+proposal to look at.
+
+```json
+{"type": "set_block", "block": "cd34", "status": "done"}
+{"type": "move_block", "block": "cd34", "start": "2027-01-15T16:00"}
+{"type": "conflict", "with": ["Dentist"], "free": [{"start": "2027-01-15T17:00-04:00", "end": "..."}]}
+```
+
+A block is `planned`, `done`, `missed`, `skipped` or `dropped`
+([what they mean](data-model.md#blocks-and-proposals-the-plan)); `missed` can't be set. `conflict` says
+that something is at that time, so nothing changed, and which times are free.
+
 ### list_audit
 
 ```json
@@ -348,6 +398,7 @@ those.
 | `turn_finished` | `conversation`, `ok`, `stopped`, `error` (only for a failure) | A turn ended. Only for turns that had a `turn_started`: one that never began is news only to the client that asked for it. |
 | `work_updated` | `item` (`goal` or `task`), `id`, `title`, `status` | A goal or task was saved, by anyone |
 | `schedule_updated` | | An event or routine was saved |
+| `plan_updated` | | A block changed, or what's proposed |
 | `settings_updated` | | `friday.toml` was edited through the daemon |
 | `work_imported` | | An account's tasks were copied, and some are new or different |
 | `integration_updated` | `integration` (as in `list_integrations`) | Connected, disconnected, refreshed or failing |

@@ -13,6 +13,7 @@ mod integrations;
 mod link;
 #[cfg(all(test, unix))]
 mod parity;
+mod plan;
 mod records;
 mod render;
 mod settings;
@@ -75,6 +76,7 @@ async fn run(cli: Cli) -> Result<()> {
             ..
         } => records::set_busy(place, event, busy).await,
         Command::Schedule { from, days, all, .. } => records::schedule(place, from, days, all).await,
+        Command::Plan { command } => plan::plan(place, command).await,
         Command::Audit {
             limit,
             outcome,

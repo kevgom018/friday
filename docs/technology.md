@@ -37,6 +37,8 @@ of truth.
 | `chrono` | 0.4 | Dates, times and time zones | |
 | `md-5` | 0.11 | Checking that Moodle's sign-in link belongs to this sign-in | It's how Moodle signs it; used for nothing else. |
 | `rrule` | 0.14 | The dates of repeating events in a published calendar | Knows all of the standard's rules, and stops at those that never end ([ADR 0028](decisions/0028-outlook-two-ways.md)). |
+| `chrono-tz` (tests) | 0.10 | Planning in other time zones, on days when the clocks change | Friday herself uses the computer's zone. |
+| `proptest` (tests) | 1 | Random schedules for the scheduler | Checks what must hold for every plan (nothing overlaps, no minute goes missing), and shrinks a failure to a small example. |
 | `oauth2` | 5.1 | Signing in to Google and Microsoft | The usual crate for it: PKCE, `state` and token requests done right. Uses the `reqwest` we have. |
 | `uuid` | 1 (v4) | Record ids | Random ids keep short prefixes unique ([data-model.md](data-model.md)). |
 | `async-trait` | 0.1 | `async fn` in `dyn`-compatible traits (`Provider`, `Tool`, repositories) | Native async traits aren't object-safe yet. |

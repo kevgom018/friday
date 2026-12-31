@@ -166,6 +166,48 @@ capabilities! {
         cli: ["schedule busy ab12 yes", "schedule busy ab12 no", "schedule busy ab12 auto"],
         app: "Schedule → an event",
     }
+    ViewPlan {
+        title: "See when Friday plans your work, and what she proposes",
+        messages: ["get_plan"],
+        cli: ["plan"],
+        app: "Work board → Plan, and Schedule",
+    }
+    MakePlan {
+        title: "Have a plan made, with more time a day or a shorter buffer just this once",
+        messages: ["make_plan"],
+        cli: ["plan make", "plan make --daily 240 --buffer 6"],
+        app: "Work board → Plan my work",
+    }
+    EditPlan {
+        title: "Change a proposed plan: another time or length for a block, or leave it out",
+        messages: ["get_plan", "edit_plan"],
+        cli: ["plan edit ab12 --start 2027-01-15T16:00 --minutes 60", "plan edit ab12 --leave-out"],
+        app: "Work board → Plan → a change",
+    }
+    AnswerPlan {
+        title: "Approve or decline a proposed plan",
+        messages: ["approve_plan", "decline_plan"],
+        cli: ["plan approve ab12-1", "plan decline ab12-1"],
+        app: "Work board → Plan → Approve, Decline",
+    }
+    UndoPlan {
+        title: "Take back the last plan you approved",
+        messages: ["undo_plan"],
+        cli: ["plan undo"],
+        app: "Work board → Plan → Undo last plan",
+    }
+    SetBlock {
+        title: "Say that a planned block is done, skipped or not needed, or take that back",
+        messages: ["set_block"],
+        cli: ["plan block ab12 done", "plan block ab12 skipped", "plan block ab12 dropped", "plan block ab12 planned"],
+        app: "Schedule → a block",
+    }
+    MoveBlock {
+        title: "Move a planned block",
+        messages: ["move_block"],
+        cli: ["plan move ab12 --start 2027-01-15T16:00 --minutes 60"],
+        app: "Schedule → a block → Move",
+    }
     ViewAudit {
         title: "See everything Friday did, filtered and page by page",
         messages: ["list_audit"],
@@ -275,6 +317,13 @@ pub fn of(message: &ClientMessage) -> &'static [Capability] {
         ClientMessage::SaveTask(_) => &[CreateTask, EditTask],
         ClientMessage::ListSchedule { .. } => &[ViewSchedule],
         ClientMessage::SetEventBusy { .. } => &[SetEventBusy],
+        ClientMessage::GetPlan { .. } => &[ViewPlan, EditPlan],
+        ClientMessage::MakePlan(_) => &[MakePlan],
+        ClientMessage::EditPlan { .. } => &[EditPlan],
+        ClientMessage::ApprovePlan { .. } | ClientMessage::DeclinePlan { .. } => &[AnswerPlan],
+        ClientMessage::UndoPlan => &[UndoPlan],
+        ClientMessage::SetBlock { .. } => &[SetBlock],
+        ClientMessage::MoveBlock { .. } => &[MoveBlock],
         ClientMessage::ListAudit { .. } => &[ViewAudit],
         ClientMessage::GetSettings => &[ViewSettings],
         ClientMessage::UpdateSettings(_) => &[EditSettings],
@@ -350,10 +399,11 @@ mod tests {
     /// One of each message, built from what the capabilities say exists.
     fn example(kind: &str) -> ClientMessage {
         let mut wire = json!({
-            "text": "x", "conversation": "x", "title": "x", "approval": "x", "approve": true, "name": "x", "event": "x", "type": kind,
+            "text": "x", "conversation": "x", "title": "x", "approval": "x", "approve": true, "name": "x", "event": "x",
+            "plan": "x", "version": 1, "block": "x", "status": "done", "type": kind,
         });
-        if kind == "update_settings" {
-            wire = json!({"type": kind}); // refuses fields it doesn't know
+        if kind == "update_settings" || kind == "save_goal" || kind == "save_task" {
+            wire = json!({"type": kind}); // every field may be missing, and some mean something else here
         }
         serde_json::from_value(wire).unwrap_or_else(|err| panic!("`{kind}` isn't a message: {err}"))
     }

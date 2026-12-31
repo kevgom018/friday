@@ -50,6 +50,7 @@ accident.
 | [0028](0028-outlook-two-ways.md) | Outlook through a published link or Microsoft Graph | Accepted (Phase 4) |
 | [0029](0029-links-show-where-they-go.md) | Links in answers show where they go | Accepted (Phase 4) |
 | [0030](0030-failed-turns-keep-their-progress.md) | A failed turn keeps its progress | Accepted (Phase 4) |
+| [0031](0031-plans-are-proposals.md) | A plan is a proposal, and only the user can approve one | Accepted (Phase 5) |
 
 ## Template
 

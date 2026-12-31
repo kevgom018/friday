@@ -1,7 +1,7 @@
 // Where things go in the week view. Plain functions, so they're easy to test.
 
 import { addDays, startOfDay } from "../format";
-import type { CalendarEvent, Routine } from "../protocol";
+import type { Routine, TimeRange } from "../protocol";
 
 const DAY_NAMES = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
 const MINUTES = 24 * 60;
@@ -11,7 +11,7 @@ export function monday(date: Date): Date {
 }
 
 /** Events that touch a day; one past midnight is on both. */
-export function eventsOn(events: CalendarEvent[], day: Date): CalendarEvent[] {
+export function eventsOn<T extends TimeRange>(events: T[], day: Date): T[] {
   const from = startOfDay(day).getTime();
   const to = addDays(day, 1).getTime();
   return events.filter((event) => Date.parse(event.start) < to && Date.parse(event.end) > from);
@@ -26,10 +26,10 @@ function minuteOf(date: Date, day: Date): number {
   return date.getHours() * 60 + date.getMinutes();
 }
 
-export type Placed = { event: CalendarEvent; top: number; height: number; left: number; width: number };
+export type Placed<T> = { event: T; top: number; height: number; left: number; width: number };
 
 /** Positions in percent of the day. Events at the same time share the width. */
-export function place(events: CalendarEvent[], day: Date): Placed[] {
+export function place<T extends TimeRange>(events: T[], day: Date): Placed<T>[] {
   const spans = events
     .map((event) => {
       const start = minuteOf(new Date(event.start), day);
@@ -38,7 +38,7 @@ export function place(events: CalendarEvent[], day: Date): Placed[] {
       return { event, start, end, column: 0 };
     })
     .sort((a, b) => a.start - b.start || b.end - a.end);
-  const placed: Placed[] = [];
+  const placed: Placed<T>[] = [];
   let group: typeof spans = [];
   let groupEnd = 0;
   const finish = () => {

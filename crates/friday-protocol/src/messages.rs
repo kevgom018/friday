@@ -4,9 +4,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::records::{
-    ActiveTurn, Approval, AssistantState, AuditEntry, AuditOutcome, CalendarEvent, ConversationSummary, Goal,
-    GoalChanges, Integration, KeySource, Routine, Settings, SettingsChanges, Task, TaskChanges, TranscriptItem,
-    WorkItem,
+    ActiveTurn, Approval, AssistantState, AuditEntry, AuditOutcome, BlockStatus, CalendarEvent, ConversationSummary,
+    Goal, GoalChanges, Integration, KeySource, Plan, PlanLimits, Routine, Settings, SettingsChanges, Task, TaskChanges,
+    TimeRange, TranscriptItem, WorkItem,
 };
 
 /// Bumped when a message changes incompatibly. Clients check it when they connect.
@@ -99,6 +99,59 @@ pub enum ClientMessage {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(test, ts(optional))]
         busy: Option<bool>,
+    },
+    /// Blocks from `from` (default: a week ago), for `days` (default: all to come), and what's
+    /// proposed.
+    GetPlan {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        from: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        days: Option<u32>,
+    },
+    /// Work out a plan and propose it, in place of the one that's open.
+    MakePlan(PlanLimits),
+    /// Change one block of the open proposal. Without `start` and `minutes`, it's left out. Like
+    /// `move_block`, replies `conflict` when something else is at that time.
+    EditPlan {
+        plan: String,
+        version: u32,
+        block: String,
+        /// Local `YYYY-MM-DDTHH:MM`, or RFC 3339.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        start: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        minutes: Option<u32>,
+    },
+    /// Make the changes in the proposal. `version` is the one that the user saw: if it's another
+    /// by now, or its times aren't free any more, nothing happens.
+    ApprovePlan {
+        plan: String,
+        version: u32,
+    },
+    DeclinePlan {
+        plan: String,
+        version: u32,
+    },
+    /// Take back the last plan that was approved, except for what the user changed since.
+    UndoPlan,
+    /// Say what became of a block. `planned` takes it back, and `missed` can't be said.
+    SetBlock {
+        block: String,
+        status: BlockStatus,
+    },
+    /// Give a block another time, which planning leaves alone from then on.
+    MoveBlock {
+        block: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        start: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        minutes: Option<u32>,
     },
     /// Newest first. `before` is the id of the last entry already seen, for the next page.
     ListAudit {
@@ -255,6 +308,16 @@ pub enum DaemonMessage {
     CalendarEvent {
         event: CalendarEvent,
     },
+    /// The reply to every message about the plan.
+    Plan {
+        plan: Plan,
+    },
+    /// Something is at that time already, so nothing changed.
+    Conflict {
+        with: Vec<String>,
+        /// Other times that are free, the closest first.
+        free: Vec<TimeRange>,
+    },
     Audit {
         items: Vec<AuditEntry>,
     },
@@ -344,6 +407,8 @@ pub enum Event {
     WorkImported,
     /// An event or routine was saved.
     ScheduleUpdated,
+    /// The plan's blocks, or what's proposed.
+    PlanUpdated,
     SettingsUpdated,
     /// Connected, disconnected, refreshed or failing.
     IntegrationUpdated {

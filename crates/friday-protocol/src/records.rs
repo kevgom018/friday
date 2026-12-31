@@ -280,6 +280,125 @@ pub struct RoutineChanges {
     pub notes: Option<String>,
 }
 
+/// When Friday plans the user's work, and what she proposes to change about it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Plan {
+    /// In order of time.
+    pub blocks: Vec<Block>,
+    /// What's waiting for the user's answer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub proposal: Option<Proposal>,
+    /// The last approved plan can be taken back.
+    pub can_undo: bool,
+    /// Open tasks that can't be planned, because nobody said how long they take.
+    pub without_estimate: u32,
+}
+
+/// Time set aside for a task.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Block {
+    pub id: String,
+    pub task_id: String,
+    pub title: String,
+    /// Local time with UTC offset.
+    pub start: String,
+    pub end: String,
+    pub status: BlockStatus,
+    /// The user chose this time, so planning leaves it alone.
+    pub chosen: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum BlockStatus {
+    Planned,
+    Done,
+    /// Its time passed, and nobody said it was done.
+    Missed,
+    /// Not then: its work gets another time.
+    Skipped,
+    /// Its work isn't needed after all.
+    Dropped,
+}
+
+/// A plan that Friday made. Nothing in it happens until the user approves it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Proposal {
+    pub id: String,
+    /// Goes up with every edit. Approving names the version that the user saw.
+    pub version: u32,
+    pub changes: Vec<PlanChange>,
+    /// What there's no time for before its deadline.
+    pub short: Vec<Shortage>,
+    /// What would make everything fit. Any one of them does.
+    pub ways_out: Vec<PlanLimits>,
+    /// Too far away to plan yet.
+    pub later: Vec<PlannedLater>,
+    /// Titles of tasks whose deadline has passed.
+    pub overdue: Vec<String>,
+    /// What was allowed for this plan only.
+    pub limits: PlanLimits,
+    pub created_at: String,
+}
+
+/// A block that's added (no `from`), moved, or taken out (no `to`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct PlanChange {
+    pub block: String,
+    pub task_id: String,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub from: Option<TimeRange>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub to: Option<TimeRange>,
+}
+
+/// Local times with their UTC offset.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct TimeRange {
+    pub start: String,
+    pub end: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Shortage {
+    pub task_id: String,
+    pub title: String,
+    pub minutes: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct PlannedLater {
+    pub task_id: String,
+    pub title: String,
+    /// Local `YYYY-MM-DD`.
+    pub from: String,
+}
+
+/// In place of the user's preferences, for one plan. What's missing stays as it is.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(default)]
+pub struct PlanLimits {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub daily_minutes: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub buffer_hours: Option<u32>,
+}
+
 /// A turn that's running now.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]

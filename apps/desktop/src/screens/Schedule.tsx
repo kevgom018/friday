@@ -1,12 +1,13 @@
-// A week of events, with the routines the planner works around shaded behind them. Read-only:
-// events and routines are made by telling Friday.
+// A week of events and planned blocks, with the routines the planner works around shaded behind
+// them. Events and routines are made by telling Friday.
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button, Dialog, DialogTrigger, Popover } from "react-aria-components";
 import { addDays, isoDate, startOfDay, time, words } from "../format";
-import type { CalendarEvent, Routine } from "../protocol";
+import type { Block, BlockStatus, CalendarEvent, Routine } from "../protocol";
 import { useChange, useFriday, useRead } from "../state/friday";
 import { Action, Badge, Choice, IconAction, Problem, ScreenHeader, Toggle } from "../ui/parts";
+import { hours, TimeForm } from "./Plan";
 import { eventsOn, monday, place, routinesOn } from "./week";
 
 const HOURS = Array.from({ length: 24 }, (_, hour) => hour);
@@ -21,6 +22,8 @@ export function Schedule() {
   );
   const days = useMemo(() => Array.from({ length: 7 }, (_, index) => addDays(start, index)), [start]);
   const events = data?.events ?? [];
+  const planned = useRead({ type: "get_plan", from: isoDate(start), days: 7 }, "plan");
+  const blocks = planned.data?.plan.blocks ?? [];
   const routines = data?.routines ?? [];
   const grid = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -40,8 +43,8 @@ export function Schedule() {
         <Action onPress={() => setStart(monday(new Date()))}>This week</Action>
         <IconAction icon="next" label="Next week" onPress={() => setStart(addDays(start, 7))} />
       </ScreenHeader>
-      <Problem>{error?.message}</Problem>
-      {data && events.length === 0 && (
+      <Problem>{error?.message ?? planned.error?.message}</Problem>
+      {data && events.length === 0 && blocks.length === 0 && (
         <p className="hint padded">
           No events this week. Tell Friday about one in a chat: “dentist on Tuesday at 3”.
         </p>
@@ -60,6 +63,7 @@ export function Schedule() {
             key={day.getTime()}
             day={day}
             events={eventsOn(events, day)}
+            blocks={eventsOn(blocks, day)}
             routines={routinesOn(routines, day)}
           />
         ))}
@@ -71,10 +75,12 @@ export function Schedule() {
 function Day({
   day,
   events,
+  blocks,
   routines,
 }: {
   day: Date;
   events: CalendarEvent[];
+  blocks: Block[];
   routines: ReturnType<typeof routinesOn>;
 }) {
   const isToday = startOfDay(new Date()).getTime() === day.getTime();
@@ -103,17 +109,16 @@ function Day({
           />
         ))}
         <ul>
-          {place(
-            events.filter((event) => !event.all_day),
-            day,
-          ).map(({ event, top, height, left, width }) => (
-            <li
-              key={event.id}
-              style={{ top: `${top}%`, height: `${height}%`, left: `${left}%`, width: `${width}%` }}
-            >
-              <EventButton event={event} />
-            </li>
-          ))}
+          {place([...events.filter((event) => !event.all_day), ...blocks], day).map(
+            ({ event, top, height, left, width }) => (
+              <li
+                key={event.id}
+                style={{ top: `${top}%`, height: `${height}%`, left: `${left}%`, width: `${width}%` }}
+              >
+                {"task_id" in event ? <BlockButton block={event} /> : <EventButton event={event} />}
+              </li>
+            ),
+          )}
         </ul>
       </div>
     </section>
@@ -194,6 +199,69 @@ function EventButton({ event }: { event: CalendarEvent }) {
           {link && host && (
             <Action onPress={() => run(() => host.openLink(link))}>Open in {words(event.source)}</Action>
           )}
+          <Problem>{error}</Problem>
+        </Dialog>
+      </Popover>
+    </DialogTrigger>
+  );
+}
+
+const ANSWERS = [
+  { status: "done", label: "Done" },
+  { status: "skipped", label: "Skip" },
+  { status: "dropped", label: "Not needed" },
+  { status: "planned", label: "Take that back" },
+] as const satisfies { status: BlockStatus; label: string }[];
+
+const SAID: Record<BlockStatus, string | undefined> = {
+  planned: undefined,
+  done: "done",
+  missed: "missed",
+  skipped: "skipped",
+  dropped: "not needed",
+};
+
+/** Planned work. The user says here what became of it, or moves it. */
+function BlockButton({ block }: { block: Block }) {
+  const { busy, error, send } = useChange();
+  const said = SAID[block.status];
+  const isOff = block.status === "skipped" || block.status === "dropped";
+  return (
+    <DialogTrigger>
+      <Button className={`event block ${isOff ? "cancelled" : ""} ${block.status}`}>
+        <b>{block.title}</b>
+        <span className="mono">{hours(block)}</span>
+        {said && <span className="visually-hidden">{said}</span>}
+      </Button>
+      <Popover className="popover">
+        <Dialog className="event-details" aria-label={block.title}>
+          <h3>{block.title}</h3>
+          <p className="mono">{hours(block)}</p>
+          {said && <Badge tone={block.status === "done" ? "ok" : "idle"}>{said}</Badge>}
+          <div className="answers">
+            {ANSWERS.filter(
+              ({ status }) => (status === "planned") === (said !== undefined && said !== "missed"),
+            ).map(({ status, label }) => (
+              <Action
+                key={status}
+                tone={status === "done" ? "primary" : undefined}
+                isDisabled={busy}
+                onPress={() => send({ type: "set_block", block: block.id, status })}
+              >
+                {label}
+              </Action>
+            ))}
+          </div>
+          {block.status !== "done" && (
+            <TimeForm
+              key={block.start}
+              range={block}
+              request={(time) => ({ type: "move_block", block: block.id, ...time })}
+            />
+          )}
+          <p className="hint">
+            {block.chosen ? "You chose this time, so Friday leaves it there." : "Planned by Friday."}
+          </p>
           <Problem>{error}</Problem>
         </Dialog>
       </Popover>

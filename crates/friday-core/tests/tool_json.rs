@@ -1,14 +1,17 @@
 //! Pins the exact JSON the work-board and schedule tools return. The model reads these
 //! strings, so a refactor must not change them by accident.
 
+use std::path::Path;
 use std::sync::Arc;
 
+use friday_application::planning::{PlanService, Records};
 use friday_application::ports::{Clock, EventPublisher, SystemClock, ToolContext, ToolRegistry};
 use friday_application::schedule::ScheduleService;
 use friday_application::work::WorkService;
 use friday_core::tools::register_record_tools;
 use friday_domain::conversations::ConversationId;
 use friday_domain::events::DomainEvent;
+use friday_infrastructure::settings::TomlSettings;
 use friday_infrastructure::sqlite::Database;
 use serde_json::{Value, json};
 
@@ -23,9 +26,21 @@ fn registry() -> ToolRegistry {
     let events: Arc<dyn EventPublisher> = Arc::new(NoEvents);
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     let work = WorkService::new(database.clone(), database.clone(), events.clone(), clock.clone());
-    let schedule = ScheduleService::new(database.clone(), database, events, clock);
+    let schedule = ScheduleService::new(database.clone(), database.clone(), events.clone(), clock.clone());
+    // A path where there's nothing gives the default settings.
+    let settings = TomlSettings::locate(Some(Path::new("/nowhere/friday.toml"))).unwrap();
+    let records = Records {
+        goals: database.clone(),
+        tasks: database.clone(),
+        calendar: database.clone(),
+        routines: database.clone(),
+        settings: Arc::new(settings),
+        plans: database.clone(),
+        audit: database,
+    };
+    let plans = PlanService::new(records, events, clock);
     let mut registry = ToolRegistry::new();
-    register_record_tools(&mut registry, Arc::new(work), Arc::new(schedule));
+    register_record_tools(&mut registry, Arc::new(work), Arc::new(schedule), Arc::new(plans));
     registry
 }
 

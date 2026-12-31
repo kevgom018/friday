@@ -98,6 +98,26 @@ impl ScheduleService {
         Ok(event)
     }
 
+    /// The event as it would be saved, if that takes up time that it doesn't take up now.
+    pub async fn takes_time_anew(
+        &self,
+        id: Option<EventId>,
+        changes: &CalendarEventChanges,
+    ) -> Result<Option<CalendarEvent>> {
+        let Some(id) = id else {
+            return Ok(Some(CalendarEvent::create(changes.clone())?));
+        };
+        let now = self
+            .calendar
+            .find(id)
+            .await?
+            .with_context(|| format!("no event `{id}`"))?;
+        let mut then = now.clone();
+        then.edit(changes.clone())?;
+        let same = then.span == now.span && then.availability() == now.availability();
+        Ok((!same).then_some(then))
+    }
+
     pub async fn create_routine(&self, changes: RoutineChanges) -> Result<Routine> {
         let routine = Routine::create(changes)?;
         self.routines.add(&routine, self.clock.now()).await?;

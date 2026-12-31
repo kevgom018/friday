@@ -1,8 +1,11 @@
 //! Between the wire format and the domain model. Text from a client or the model becomes
 //! value objects here, so a bad date or priority is refused before any use case runs.
 
+pub mod plan;
+
 use anyhow::Result;
 use friday_application::integrations::IntegrationView;
+use friday_application::planning::PlanService;
 use friday_application::ports;
 use friday_application::schedule::ScheduleService;
 use friday_application::time::{parse_local_datetime, to_local};
@@ -397,7 +400,12 @@ pub async fn save_task(work: &WorkService, wire: TaskChanges) -> Result<Task> {
     Ok(task(&saved))
 }
 
-pub async fn save_event(schedule: &ScheduleService, wire: CalendarEventChanges) -> Result<CalendarEvent> {
+/// With `plans`, an event isn't saved on top of something else: that fails with a `Conflict`.
+pub async fn save_event(
+    schedule: &ScheduleService,
+    plans: Option<&PlanService>,
+    wire: CalendarEventChanges,
+) -> Result<CalendarEvent> {
     let id = match &wire.id {
         Some(id) => Some(schedule.resolve_event(id).await?),
         None => None,
@@ -412,6 +420,11 @@ pub async fn save_event(schedule: &ScheduleService, wire: CalendarEventChanges) 
         status: wire.status.map(to_event_status),
         availability: wire.busy.map_or(Change::Keep, |busy| Change::Set(availability(busy))),
     };
+    if let Some(plans) = plans
+        && let Some(event) = schedule.takes_time_anew(id, &changes).await?
+    {
+        plans.check_event(&event).await?;
+    }
     let saved = match id {
         Some(id) => schedule.edit_event(id, changes).await?,
         None => schedule.create_event(changes).await?,

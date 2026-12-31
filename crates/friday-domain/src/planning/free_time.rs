@@ -13,6 +13,8 @@ pub struct Commitments<'a> {
     pub routines: &'a [Routine],
     /// Blocks that stay where they are.
     pub blocks: &'a [TimeSpan],
+    /// When the user would rather not work.
+    pub unwanted: &'a [TimeSpan],
 }
 
 impl Commitments<'_> {
@@ -25,7 +27,7 @@ impl Commitments<'_> {
             .filter(|event| event.availability() == Availability::Busy);
         let mut taken: Vec<_> = busy
             .map(|event| event.span)
-            .chain(self.blocks.iter().copied())
+            .chain(self.blocks.iter().chain(self.unwanted).copied())
             .collect();
         // One that began the evening before can reach into the first day.
         let first = day_of(zone, window.start()) - TimeDelta::days(1);
@@ -200,6 +202,7 @@ mod tests {
             events: &events,
             routines: &routines,
             blocks: &blocks,
+            unwanted: &[],
         };
         let preferences = hours("09:00-21:00");
         assert_eq!(

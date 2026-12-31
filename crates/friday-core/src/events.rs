@@ -40,6 +40,7 @@ impl EventPublisher for Broadcast {
             DomainEvent::EventsImported | DomainEvent::EventSaved(_) | DomainEvent::RoutineSaved(_) => {
                 Event::ScheduleUpdated
             }
+            DomainEvent::PlanChanged => Event::PlanUpdated,
             DomainEvent::SettingsChanged => Event::SettingsUpdated,
             DomainEvent::IntegrationChanged { integration, tools } => Event::IntegrationUpdated {
                 integration: convert::integration(&integration, tools),

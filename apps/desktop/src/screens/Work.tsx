@@ -17,6 +17,7 @@ import { useChange, useFriday, useRead } from "../state/friday";
 import { go } from "../state/route";
 import { Icon } from "../ui/icons";
 import { Action, Badge, Choice, Empty, Field, Problem, ScreenHeader, Sheet, Toggle } from "../ui/parts";
+import { PlanPanel } from "./Plan";
 
 const GOAL_STATUSES = [
   { id: "active", label: "Active" },
@@ -66,6 +67,9 @@ export function Work({ id }: { id?: string }) {
         <Toggle isSelected={closed} onChange={setClosed}>
           Show closed
         </Toggle>
+        <Action icon="schedule" isDisabled={change.busy} onPress={() => change.send({ type: "make_plan" })}>
+          Plan my work
+        </Action>
         <Action icon="plus" onPress={() => setOpen({ kind: "goal" })}>
           New goal
         </Action>
@@ -74,6 +78,7 @@ export function Work({ id }: { id?: string }) {
         </Action>
       </ScreenHeader>
       <Problem>{error?.message ?? change.error}</Problem>
+      <PlanPanel />
       {data && goals.length === 0 && tasks.length === 0 ? (
         <Empty title="The board is clear">
           Add a goal and the tasks that lead to it, or tell Friday in a chat: “I have a Calculus exam on May

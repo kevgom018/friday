@@ -34,6 +34,13 @@ each thing is done in the app, to see that it sends these messages.
 | Edit, keep, pause, reprioritize, finish or drop a task | `friday task edit ab12 --title 'Read' --status done --priority normal --due '' --minutes 0 --goal '' --notes ''` | Work board → a task | `save_task` |
 | See events and routines, cancelled ones too | `friday schedule`<br>`friday schedule --from 2027-01-11 --days 14 --all` | Schedule, previous and next week, Show cancelled | `list_schedule` |
 | Say whether an event takes up your time | `friday schedule busy ab12 yes`<br>`friday schedule busy ab12 no`<br>`friday schedule busy ab12 auto` | Schedule → an event | `set_event_busy` |
+| See when Friday plans your work, and what she proposes | `friday plan` | Work board → Plan, and Schedule | `get_plan` |
+| Have a plan made, with more time a day or a shorter buffer just this once | `friday plan make`<br>`friday plan make --daily 240 --buffer 6` | Work board → Plan my work | `make_plan` |
+| Change a proposed plan: another time or length for a block, or leave it out | `friday plan edit ab12 --start 2027-01-15T16:00 --minutes 60`<br>`friday plan edit ab12 --leave-out` | Work board → Plan → a change | `get_plan`, `edit_plan` |
+| Approve or decline a proposed plan | `friday plan approve ab12-1`<br>`friday plan decline ab12-1` | Work board → Plan → Approve, Decline | `approve_plan`, `decline_plan` |
+| Take back the last plan you approved | `friday plan undo` | Work board → Plan → Undo last plan | `undo_plan` |
+| Say that a planned block is done, skipped or not needed, or take that back | `friday plan block ab12 done`<br>`friday plan block ab12 skipped`<br>`friday plan block ab12 dropped`<br>`friday plan block ab12 planned` | Schedule → a block | `set_block` |
+| Move a planned block | `friday plan move ab12 --start 2027-01-15T16:00 --minutes 60` | Schedule → a block → Move | `move_block` |
 | See everything Friday did, filtered and page by page | `friday audit`<br>`friday audit --outcome declined --conversation ab12 --before 40 -n 10` | Audit, filters, Show older | `list_audit` |
 | See the settings and where they are | `friday settings show`<br>`friday config path` | Settings | `get_settings` |
 | Change provider, provider for private content, model, names, persona, and how to plan | `friday settings set --provider claude --private-provider ollama --model claude-x --name Friday --user-name boss --persona ''`<br>`friday settings set --study-hours 09:00-21:00 --study-on sat=10:00-14:00 --study-on sun=off --longest-block 90 --shortest-block 30 --break 15 --daily-limit 180 --buffer 24` | Settings | `update_settings` |
@@ -64,6 +71,25 @@ Only in one client, on purpose:
 <!-- end of parity table -->
 
 ## Implemented
+
+### Planning your work
+
+*FR-14, FR-31, FR-32.* Friday works out when to do the tasks that have an estimate, around your
+events, routines and sleep, and proposes it. Ask her in a chat, press **Plan my work** on the work
+board, or run `friday plan make`. Nothing is planned until you approve it.
+
+- **You decide**: move a block in the proposal, leave one out, then approve or decline the rest. You
+  can undo the last plan.
+- **What doesn't fit is said**, with what would help: working longer each day, finishing closer to the
+  deadline, or a lower estimate.
+- **It starts early enough**: one week before a deadline, or up to eight, depending on how much there
+  is to do and how full those weeks are. Until then the plan says when preparing begins.
+- **It follows your day**: say that a block is done, skipped or not needed, or move it. When you plan
+  again, only what has to change does.
+- **A taken time is never used twice.** Friday says what's there and offers the closest free times,
+  also when you tell her about a new appointment in a chat.
+
+When and how you like to work is in [`[planner]`](configuration.md#planner).
 
 ### Desktop app
 
@@ -353,7 +379,7 @@ Service; `friday auth remove <name>` deletes it.
 
 | Feature | Phase | Requirements |
 | --- | --- | --- |
-| **Planner**: study plans with an adaptive 1–3+ week horizon, proposed for approval, written to a calendar | 5 | FR-14, FR-30–FR-33 |
+| **Planner**: turning goals and exams into tasks, planning again by herself, copying the plan to a calendar | 5 | FR-30–FR-33 |
 | **Suggestions**: what to consult before a quiz or test; milestones and concrete steps for yearly and abstract goals | 5 | FR-35, FR-36 |
 | **iPhone access**: chats, work board and approvals from anywhere, through the daemon on the Mac over a private network (Tailscale); device pairing and revocation | 10 | FR-60, FR-61, NFR-14 |
 | **Automatic backups**: nightly copies to a folder you choose; `friday backup` and `friday restore` | 10 | FR-62, NFR-15 |
