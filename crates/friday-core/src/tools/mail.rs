@@ -80,9 +80,11 @@ impl Tool for SearchMail {
             "search_mail",
             "Find emails in the user's connected mail, newest first, with their first words. Only when \
              the request is about their mail. With no input it lists the latest. Emails that look like \
-             sign-in codes or password resets come hidden.",
+             sign-in codes or password resets come hidden. `notes` says what's missing: tell the user. \
+             Google can also leave out an email without saying so (spam, confidential or suspicious \
+             ones): if one isn't found, it may still be in their mail.",
             json!({
-                "words": { "type": "string", "description": "Words that must all be in the email. Not search operators." },
+                "words": { "type": "string", "description": "Words that must all be in the email. Not search operators. Others of the same conversation can come too." },
                 "from": { "type": "string", "description": "Part of the sender's name or address." },
                 "unread": { "type": "boolean", "description": "Only unread ones." },
                 "since": { "type": "string", "description": "Local YYYY-MM-DD: from this day on." },
@@ -112,11 +114,19 @@ impl Tool for SearchMail {
             .iter()
             .map(|(account, problem)| format!("{account} wasn't searched: {problem}"))
             .collect();
-        let count = mail.len();
+        let notes: Vec<_> = found
+            .notes
+            .iter()
+            .map(|(account, note)| format!("{account}: {note}"))
+            .collect();
+        let mut summary = format!("{} emails", mail.len());
+        if !notes.is_empty() {
+            summary.push_str(", maybe not all");
+        }
         Ok(answer(
-            json!({ "mail": mail, "problems": problems }),
+            json!({ "mail": mail, "problems": problems, "notes": notes }),
             found.mail.iter().map(|(account, _)| *account),
-            format!("{count} emails"),
+            summary,
         ))
     }
 }

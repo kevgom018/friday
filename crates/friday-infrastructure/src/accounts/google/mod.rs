@@ -1,8 +1,8 @@
-//! Google Calendar and Gmail (docs/decisions/0026-google-sign-in.md).
+//! Google Calendar and Gmail, through Google's servers for AI agents (docs/decisions/0026-google-sign-in.md).
 
 mod check;
-mod client;
 mod events;
+mod mail;
 mod plan;
 mod reader;
 mod tools;
@@ -39,9 +39,9 @@ struct Addresses {
     sign_in: String,
     token: String,
     revoke: String,
-    mail: String,
-    /// Google's calendar server for AI agents, as programs get it that can't show its questions. It
-    /// has nothing that deletes.
+    /// Google's mail server for AI agents, as programs get it that can't show its questions.
+    mail_tools: String,
+    /// The same for calendars. It has nothing that deletes.
     calendar_tools: String,
     /// The same, with its questions.
     calendar_with_questions: String,
@@ -54,7 +54,7 @@ impl Addresses {
                 sign_in: "https://accounts.google.com/o/oauth2/v2/auth".into(),
                 token: "https://oauth2.googleapis.com/token".into(),
                 revoke: "https://oauth2.googleapis.com/revoke".into(),
-                mail: "https://gmail.googleapis.com/gmail/v1".into(),
+                mail_tools: "https://gmailmcp.googleapis.com/mcp/v1self".into(),
                 calendar_tools: "https://calendarmcp.googleapis.com/mcp/v1self".into(),
                 calendar_with_questions: "https://calendarmcp.googleapis.com/mcp/v1".into(),
             },
@@ -64,7 +64,7 @@ impl Addresses {
                     sign_in: format!("{server}/auth"),
                     token: format!("{server}/token"),
                     revoke: format!("{server}/revoke"),
-                    mail: format!("{server}/gmail/v1"),
+                    mail_tools: format!("{server}/gmailmcp/mcp/v1self"),
                     calendar_tools: format!("{server}/calendarmcp/mcp/v1self"),
                     calendar_with_questions: format!("{server}/calendarmcp/mcp/v1"),
                 }
@@ -107,7 +107,7 @@ pub async fn sign_in(settings: &GoogleSettings, client: OAuthClient) -> Result<S
 /// What the server gets from the daemon.
 pub(super) fn credential(settings: &GoogleSettings, access: &oauth::Access) -> Result<Value> {
     let addresses = Addresses::of(settings)?;
-    Ok(json!({ "token": access.token, "calendar": addresses.calendar_tools, "mail": addresses.mail }))
+    Ok(json!({ "token": access.token, "calendar": addresses.calendar_tools, "mail": addresses.mail_tools }))
 }
 
 /// Tells Google that Friday won't need this any more.

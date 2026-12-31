@@ -176,7 +176,7 @@ impl Server {
             StatusCode::UNAUTHORIZED => return Err(anyhow!(Refusal::SignedOut(self.purpose))),
             StatusCode::FORBIDDEN => bail!(
                 "{product} doesn't let Friday in. Check that the {product} MCP API is turned on in your Google Cloud \
-                 project (docs/operations.md, \"Connect Google\"), or {}",
+                 project (docs/operations.md, \"Connect Google\"), or {}, and tick every box",
                 how_to_sign_in(self.purpose)
             ),
             StatusCode::TOO_MANY_REQUESTS => return Err(too_often(product)),

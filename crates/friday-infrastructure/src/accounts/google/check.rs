@@ -15,8 +15,8 @@ use rusqlite::{Connection, OpenFlags};
 use serde_json::json;
 
 use super::GoogleReader;
-use crate::accounts::serve::{IMPORT, LOOK_FOR, Reader};
-use crate::accounts::{Accounts, Items, MissingItem, WhereaboutsItem};
+use crate::accounts::serve::{FIND_MAIL, IMPORT, LOOK_FOR, READ_MAIL, Reader};
+use crate::accounts::{Accounts, FoundMailItem, Items, MailSearch, MissingItem, WhereaboutsItem};
 
 /// The Google events that are here, by id, with when they start.
 fn here(database: &Path, from: DateTime<Utc>, to: DateTime<Utc>) -> Result<HashMap<String, DateTime<Utc>>> {
@@ -37,6 +37,30 @@ fn here(database: &Path, from: DateTime<Utc>, to: DateTime<Utc>) -> Result<HashM
         Ok((id, Timestamp::parse(&start)?.instant()))
     })
     .collect()
+}
+
+/// How reading mail goes, without a word of any.
+async fn mail(reader: &GoogleReader) -> Result<Vec<String>> {
+    let latest = MailSearch {
+        most: 10,
+        ..Default::default()
+    };
+    let found = reader.call(FIND_MAIL, &serde_json::to_value(latest)?).await?;
+    let found: FoundMailItem = serde_json::from_value(found)?;
+    let held_back = found.held_back.map_or(0, |held_back| held_back.at_least);
+    let mut lines = vec![
+        "Gmail".to_string(),
+        format!("  of your 10 latest emails, Friday finds: {}", found.mail.len()),
+        format!("    Google says that it left out: {held_back}"),
+    ];
+    if let Some(email) = found.mail.first() {
+        let read = reader.call(READ_MAIL, &json!({ "id": email.id })).await;
+        lines.push(match read {
+            Ok(_) => "  reading one whole: works".into(),
+            Err(err) => format!("  reading one whole: {err:#}"),
+        });
+    }
+    Ok(lines)
 }
 
 pub async fn check(accounts: &Accounts, database: &Path) -> Result<String> {
@@ -120,5 +144,10 @@ pub async fn check(accounts: &Accounts, database: &Path) -> Result<String> {
     if !complete {
         lines.push("  Google's answer wasn't complete, so the numbers are too low.".into());
     }
+    // One can work without the other.
+    lines.extend(match mail(&reader).await {
+        Ok(lines) => lines,
+        Err(err) => vec![format!("Gmail: {err:#}")],
+    });
     Ok(lines.join("\n"))
 }

@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::accounts::serve::{FIND_MAIL, IMPORT, READ_MAIL};
-use crate::accounts::{Items, MailItem};
+use crate::accounts::{FoundMailItem, Items};
 use crate::secrets::MemorySecrets;
 
 struct World {
@@ -159,7 +159,7 @@ async fn graph_finds_and_reads_mail() {
         "words": ["Examen", "OR"], "from": "Ana Díaz", "unread": true, "since": "2027-01-01", "until": "2027-01-31", "most": 5
     });
     let found = world.graph().call(FIND_MAIL, &search).await.unwrap();
-    let found: Vec<MailItem> = serde_json::from_value(found).unwrap();
+    let found = serde_json::from_value::<FoundMailItem>(found).unwrap().mail;
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!(
         (found[0].from.as_str(), found[0].to.as_str()),

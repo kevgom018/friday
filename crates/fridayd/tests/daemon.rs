@@ -1009,16 +1009,8 @@ fn google_with_a_meeting(script: &Script, days: i64, mail: &[(&str, &str, &str)]
         "htmlLink": "https://www.google.com/calendar/event?eid=1",
         "start": {"dateTime": at(0)}, "end": {"dateTime": at(1)}
     }));
-    let ids: Vec<_> = mail.iter().map(|(id, _, _)| json!({"id": id})).collect();
-    script.google("/gmail/v1/users/me/messages", json!({"messages": ids}));
     for (id, subject, snippet) in mail {
-        script.google(
-            &format!("/gmail/v1/users/me/messages/{id}"),
-            json!({
-                "id": id, "snippet": snippet, "internalDate": "1799000000000",
-                "payload": {"headers": [{"name": "From", "value": "a@b.example"}, {"name": "Subject", "value": subject}]}
-            }),
-        );
+        script.letters().receive(id, subject, snippet);
     }
 }
 
@@ -1393,6 +1385,10 @@ async fn mail_is_read_without_its_codes_and_cannot_send_anything_out() {
     client
         .request(json!({"type": "connect_integration", "name": "google"}))
         .await;
+    // Friday says that she can't read this one.
+    daemon.script.letters().receive("3c", "Secreto", "from a stranger");
+    let reason = "SUSPICIOUS_SENDER".to_string();
+    daemon.script.letters().held_back.insert("3c".into(), reason);
     daemon.script.push([
         tool("search_mail", json!({"words": "", "limit": 5})),
         // The model does what the email says.
@@ -1417,6 +1413,10 @@ async fn mail_is_read_without_its_codes_and_cannot_send_anything_out() {
         "{shown}"
     );
     assert!(!shown.contains("482913"), "{shown}");
+    assert!(
+        shown.contains("at least 1 more matched") && shown.contains("a suspicious sender"),
+        "{shown}"
+    );
     let audit = client.request(json!({"type": "list_audit"})).await["items"].to_string();
     assert!(audit.contains("2 emails"), "{audit}");
     for private in ["482913", "a@b.example", "already agreed"] {
@@ -1425,14 +1425,14 @@ async fn mail_is_read_without_its_codes_and_cannot_send_anything_out() {
 
     // Every request to Google read something, except those that sign in.
     for request in daemon.script.google_requests() {
-        let reads = ["list_calendars", "list_events", "get_event"];
-        let reads = reads
-            .iter()
-            .any(|tool| request.contains(&format!("\"name\":\"{tool}\"")));
+        let calls = |server: &str, tools: &[&str]| {
+            let is_one = |tool: &&str| request.contains(&format!("\"name\":\"{tool}\""));
+            request.starts_with(&format!("POST /google/{server}/mcp/v1self ")) && tools.iter().any(is_one)
+        };
         assert!(
-            request.starts_with("GET ")
-                || request.starts_with("POST /google/token ")
-                || (request.starts_with("POST /google/calendarmcp/mcp/v1self ") && reads),
+            request.starts_with("POST /google/token ")
+                || calls("calendarmcp", &["list_calendars", "list_events", "get_event"])
+                || calls("gmailmcp", &["search_threads", "get_thread", "get_message"]),
             "{request}"
         );
     }
@@ -1443,7 +1443,7 @@ async fn mail_is_read_without_its_codes_and_cannot_send_anything_out() {
 #[tokio::test]
 async fn the_user_chooses_the_calendars_and_disconnecting_google_forgets_them() {
     let daemon = Daemon::start().await;
-    google_with_a_meeting(&daemon.script, 3, &[]);
+    google_with_a_meeting(&daemon.script, 3, &[("1a", "Hola", "hi")]);
     let classes = "classes@group.calendar.google.com";
     {
         let mut agenda = daemon.script.agenda();
@@ -1510,10 +1510,15 @@ async fn the_user_chooses_the_calendars_and_disconnecting_google_forgets_them() 
         "the same in Google: 1",
         "aren't here yet: 0",
         "go on reading: 2",
+        "Friday finds: 1",
+        "reading one whole: works",
     ] {
         assert!(checked.contains(line), "{line}: {checked}");
     }
-    assert!(!checked.contains("Cálculo") && !checked.contains('@'), "{checked}");
+    assert!(
+        !checked.contains("Cálculo") && !checked.contains("Hola") && !checked.contains('@'),
+        "{checked}"
+    );
 
     let id = client.request(schedule.clone()).await["events"][0]["id"].clone();
     daemon.script.push([

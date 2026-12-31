@@ -96,15 +96,26 @@ SELECT id, title, updated_at FROM conversations ORDER BY updated_at DESC LIMIT 1
 
 Once, about five minutes ([why a client of your own](decisions/0026-google-sign-in.md)):
 
-1. Open Google Cloud's [Personal mode](https://console.cloud.google.com/auth/overview/personal) with
-   the Google account Friday should read. Let it create a new project: this mode can't be changed
-   later, and Friday's client shouldn't share one.
-2. Choose **Desktop app** as the application type, accept the terms and press **Continue**.
+1. Open [this page of Google Cloud](https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp,tasksmcp&clientType=desktop&isAgent=true)
+   with the Google account Friday should read. Let it create a new project: this mode can't be changed
+   later, and Friday's client shouldn't share one. The page also turns on the APIs that Friday needs.
+2. Choose **Desktop app** as the application type, keep **Use this client for an AI-powered agent** ticked,
+   accept the terms and press **Continue**.
 3. Copy the **Client ID** and the **Client secret**. Google shows the secret only this once.
-4. In the [API library](https://console.cloud.google.com/apis/library), with that project selected,
-   find and enable the **Gmail API** and the **Google Calendar API**.
-5. Run `friday integrations connect google`, or Settings → Connections → Connect. Give the ID and
+4. Run `friday integrations connect google`, or Settings → Connections → Connect. Give the ID and
    the secret, and allow everything on the page that opens.
+
+**If you connected Google before**, you don't need another project, another client, or to sign in again. On each page,
+look at the top that **Friday's project** is the one selected:
+
+1. Turn on the [Gmail MCP API](https://console.cloud.google.com/flows/enableapi?apiid=gmailmcp.googleapis.com) and the
+   [Google Calendar MCP API](https://console.cloud.google.com/flows/enableapi?apiid=calendarmcp.googleapis.com). The
+   **Gmail API** and the **Google Calendar API** have to stay on too.
+2. On the [clients' page](https://console.cloud.google.com/auth/clients), open the client that Friday reads with, and
+   check that **Use this client for an AI-powered agent** is ticked. If it isn't, tick it and save. If Google doesn't
+   let you change it, create another client in the same project, and give Friday that one.
+
+It can take a few minutes to work.
 
 If you lose the secret, add another in the [client's page](https://console.cloud.google.com/auth/clients)
 and give Friday that one (**Use another client**, or `friday auth remove google-client` first).
@@ -121,7 +132,7 @@ cargo run --release -p fridayd -- check-google
 
 It uses the sign-in that Friday has (macOS may ask whether this program can use it: choose **Allow**), reads
 your calendars, and prints only numbers. "Dates of repeating events" should be about as many as you have, and "gone
-there" about 0. If many are "held back", your school or company doesn't let programs like Friday read them: Friday
+there" about 0. For Gmail it says how many of your 10 latest emails Friday finds, and whether she can read one. If many events are "held back", your school or company doesn't let programs like Friday read them: Friday
 keeps them as they are, but won't see changes.
 
 ## The plan in Google Calendar
@@ -132,9 +143,9 @@ Optional, and apart from reading your calendar ([why](decisions/0033-the-plan-in
    calendar**, and call it **Friday**.
 2. Open [this page of Google Cloud](https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp,tasksmcp&clientType=desktop&isAgent=true)
    with the same account, and **select the project you already have** for Friday, if it lets you: a new one isn't
-   needed. Create a second client in it for a **Desktop app**, with **Use this client for an AI-powered agent**
-   ticked. Google wants this one to be apart from the client that reads. The page also turns on the Google
-   Calendar MCP API.
+   needed. Create a client in it for a **Desktop app**, with **Use this client for an AI-powered agent** ticked.
+   The page also turns on the Google Calendar MCP API. The client that reads your calendar works here too, if you
+   still have its secret; the sign-ins stay apart either way.
 3. Copy the **Client ID** and the **Client secret**.
 4. Run `friday plan calendar on`, or Settings → Connections → Plan in Google Calendar → **Turn on**. Give the
    ID and the secret, and allow what the page asks for. It says that Friday can change events in all your
@@ -214,7 +225,8 @@ The app uses the same variables, and may run next to your usual one:
 | "there is no program ..." for an integration that works in a terminal | launchd and systemd have a shorter `PATH` than your shell. Use the full path in `command` (`which <program>`). |
 | Moodle "doesn't accept Friday's sign-in any more" | The sign-in ended; Moodle does that after some weeks. Run `friday integrations connect moodle`, or Settings → Connections → Sign in again. Your tasks and notes stay. |
 | Google "doesn't accept Friday's sign-in any more" | You removed Friday from your account, changed something in the client, or the sign-in ended. Connect again; the client is remembered. |
-| "your Google Cloud project doesn't have the Gmail API and the Google Calendar API turned on" | Step 4 of [Connect Google](#connect-google). It can take a few minutes to work. |
+| "Gmail doesn't let Friday in" | The Gmail MCP API isn't on in the client's project, or you left a box unticked. [Turn it on](https://console.cloud.google.com/flows/enableapi?apiid=gmailmcp.googleapis.com) and wait a few minutes, or sign in again. |
+| Friday can't find an email that's in Gmail | Google keeps some from programs like Friday: spam, confidential, encrypted or suspicious ones, or by a rule of your school or company. Open it in Gmail. |
 | Google's page says `client_user_mismatch` | Personal mode only works with the Google account that created the project. Choose that one in the browser. |
 | "there's no calendar called "Friday"" | Friday writes only to a calendar that you made and own, with that name. See [The plan in Google Calendar](#the-plan-in-google-calendar). |
 | "Google Calendar doesn't let Friday in" | The Google Calendar MCP API isn't on in the client's project, or you left a box unticked. [Turn it on](https://console.cloud.google.com/flows/enableapi?apiid=calendarmcp.googleapis.com), or sign in again. |

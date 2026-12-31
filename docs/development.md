@@ -132,13 +132,14 @@ answer too much.
 only functions that read.
 
 One that signs in in the browser uses `accounts/oauth.rs`; one with mail, `Account::has_mail`, and
-returns `MailItem`s for `FIND_MAIL` and `READ_MAIL`.
+returns a `FoundMailItem` for `FIND_MAIL` and a `MailItem` for `READ_MAIL`.
 
 `friday-testkit` has a fake Google at `/google` (`Script::google(path, answer)`,
 `google_requests()`), used when `test_server` under `[google]` names it. That setting only accepts an
 address on this computer. `Script::agenda()` is Google's calendar server, for reading and for the plan's copy. It
 keeps the events (`meet` adds one to the user's own calendar), takes only the arguments that Google's public tool list
-has, and can lose answers, refuse, ask, break, or hold events back. Its fake Microsoft at `/outlook` works the same way (`Script::outlook`,
+has, and can lose answers, refuse, ask, break, or hold events back. `Script::letters()` is Gmail's, as strict: it finds
+conversations, two on a page and five emails of each, and counts what it holds back. The fake Microsoft at `/outlook` works the same way (`Script::outlook`,
 `outlook_requests()`), and `Scratch::with_calendar_link` connects Outlook with a published calendar
 instead. It also has a fake Moodle at `/moodle`: `Script::moodle(function, answer)` says what a
 function answers, and `moodle_requests()` what was asked.

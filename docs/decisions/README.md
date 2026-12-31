@@ -59,6 +59,7 @@ accident.
 | [0037](0037-dragging-and-an-order-of-ones-own.md) | Dragging does what the forms do, and the board can have an order of its own | Accepted |
 | [0038](0038-friday-deletes-her-own-events.md) | Friday deletes the events she made, and Google's questions go to the user | Accepted |
 | [0039](0039-reading-google-calendar-over-mcp.md) | Google Calendar is read through Google's MCP server, and the user chooses the calendars | Accepted |
+| [0040](0040-reading-gmail-over-mcp.md) | Gmail is read through Google's MCP server, and Friday says what's missing | Accepted |
 
 ## Template
 

@@ -9,7 +9,7 @@ use url::Url;
 use super::*;
 use crate::accounts::oauth::SavedSignIn;
 use crate::accounts::serve::{FIND_MAIL, IMPORT, LOOK_FOR, READ_MAIL, Reader};
-use crate::accounts::{Items, MailItem};
+use crate::accounts::{FoundMailItem, Items, MailItem};
 use crate::secrets::MemorySecrets;
 
 struct World {
@@ -31,7 +31,7 @@ impl World {
     fn reader(&self) -> GoogleReader {
         let addresses = Addresses::of(&self.settings).unwrap();
         let credential =
-            json!({"token": "an-access-token", "calendar": addresses.calendar_tools, "mail": addresses.mail});
+            json!({"token": "an-access-token", "calendar": addresses.calendar_tools, "mail": addresses.mail_tools});
         GoogleReader::new(credential).unwrap()
     }
 
@@ -212,60 +212,59 @@ async fn what_is_missing_is_looked_for_before_it_counts_as_gone() {
     );
 }
 
-fn coded(text: &str) -> String {
-    // Written the slow way: only the decoder is Friday's.
-    const LETTERS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-    let bits: Vec<u8> = text
-        .bytes()
-        .flat_map(|byte| (0..8).rev().map(move |at| byte >> at & 1))
-        .collect();
-    let letter = |six: &[u8]| {
-        let value = (0..6).fold(0, |value, at| value << 1 | six.get(at).copied().unwrap_or(0));
-        char::from(LETTERS[usize::from(value)])
-    };
-    bits.chunks(6).map(letter).collect()
+/// An email with everything that Google sends of one.
+fn letter(id: &str, thread: &str, at: &str, labels: &[&str]) -> Value {
+    json!({
+        "id": id, "threadId": thread, "date": at, "labelIds": labels,
+        "subject": "Final exam", "snippet": "It&#39;s on Friday",
+        "plaintextBody": "It's on Friday at 9.\nSalón 104\n", "sender": "ana@upr.edu", "toRecipients": ["me@example.com"],
+        "addressDisplayNames": [{"displayName": "Ana  Díaz", "emailAddress": "ana@upr.edu"}],
+        "attachments": [{"filename": "topics.pdf", "id": "x", "mimeType": "application/pdf"}],
+        "viewUrl": format!("https://mail.google.com/mail/?authuser=me#all/{id}"),
+    })
+}
+
+async fn find(world: &World, search: Value) -> FoundMailItem {
+    serde_json::from_value(world.reader().call(FIND_MAIL, &search).await.unwrap()).unwrap()
+}
+
+fn ids(found: &FoundMailItem) -> Vec<&str> {
+    found.mail.iter().map(|email| email.id.as_str()).collect()
+}
+
+/// Local, as the user says it.
+fn local(text: &str) -> String {
+    let at = text.parse::<chrono::NaiveDateTime>().unwrap();
+    at.and_local_timezone(chrono::Local).unwrap().to_utc().to_rfc3339()
 }
 
 #[tokio::test]
 async fn mail_is_found_and_read_as_text() {
     let world = World::new().await;
-    world.script.google(
-        "/gmail/v1/users/me/messages",
-        json!({"messages": [{"id": "18c1"}, {"id": "gone"}]}),
-    );
-    world
-        .script
-        .google("/gmail/v1/users/me/messages/gone", json!({"error": {"code": 404}}));
-    world.script.google(
-        "/gmail/v1/users/me/messages/18c1",
-        json!({
-            "id": "18c1", "labelIds": ["INBOX", "UNREAD"], "snippet": "It&#39;s on Friday", "internalDate": "1799000000000",
-            "payload": {
-                "mimeType": "multipart/mixed",
-                "headers": [{"name": "from", "value": "Ana Díaz <ana@upr.edu>"}, {"name": "Subject", "value": "Final exam"}],
-                "parts": [
-                    {"mimeType": "multipart/alternative", "parts": [
-                        {"mimeType": "text/plain", "body": {"data": coded("It's on Friday at 9.\nSalón 104")}},
-                        {"mimeType": "text/html", "body": {"data": coded("<p>It's on <b>Friday</b></p>")}},
-                    ]},
-                    {"mimeType": "application/pdf", "filename": "topics.pdf", "body": {"attachmentId": "x"}},
-                ],
-            },
-        }),
-    );
+    world.script.letters().messages = vec![
+        letter("18c1", "18c1", &local("2027-01-31T23:30:00"), &["INBOX", "UNREAD"]),
+        letter("18c2", "18c2", &local("2027-02-01T00:30:00"), &["UNREAD"]),
+        letter("18c3", "18c3", &local("2027-01-01T00:30:00"), &["UNREAD"]),
+        letter("18c4", "18c4", &local("2026-12-31T23:30:00"), &["UNREAD"]),
+        letter("18c5", "18c5", &local("2027-01-15T12:00:00"), &["INBOX"]),
+        letter("18c6", "18c6", &local("2027-01-15T12:00:00"), &["UNREAD", "TRASH"]),
+    ];
     let search = json!({
-        "words": ["final", "OR"], "from": "ana", "unread": true, "since": "2027-01-01", "until": "2027-01-31", "most": 5
+        "words": ["final", "exam"], "from": "Ana", "unread": true, "since": "2027-01-01", "until": "2027-01-31", "most": 5
     });
-    let found: Vec<MailItem> = serde_json::from_value(world.reader().call(FIND_MAIL, &search).await.unwrap()).unwrap();
-    assert_eq!(found.len(), 1);
-    assert_eq!(found[0].from, "Ana Díaz <ana@upr.edu>");
-    assert_eq!((found[0].text.as_str(), found[0].unread), ("It's on Friday", true));
-    let asked = world.script.google_requests().remove(0);
-    assert!(
-        asked.contains("q=%22final%22+%22OR%22+from%3A%22ana%22+is%3Aunread+after%3A"),
-        "{asked}"
+    let found = find(&world, search).await;
+    // The user's days, wherever Google's begin.
+    assert_eq!(ids(&found), ["18c1", "18c3"]);
+    assert!(found.held_back.is_none() && !found.stopped_early);
+    let first = &found.mail[0];
+    assert_eq!(
+        (first.from.as_str(), first.to.as_str()),
+        ("Ana Díaz <ana@upr.edu>", "me@example.com")
     );
-    assert!(asked.contains("maxResults=5"), "{asked}");
+    assert_eq!((first.text.as_str(), first.unread), ("It's on Friday", true));
+    let asked = world.script.google_requests().remove(0);
+    let query = r#"\"final\" \"exam\" from:\"Ana\" is:unread after:2026/12/31 before:2027/02/02"#;
+    assert!(asked.contains(query), "{asked}");
 
     let read = world.reader().call(READ_MAIL, &json!({"id": "18c1"})).await.unwrap();
     let read: MailItem = serde_json::from_value(read).unwrap();
@@ -273,28 +272,109 @@ async fn mail_is_found_and_read_as_text() {
         read.text,
         "It's on Friday at 9.\nSalón 104\n\n(Attached, not read: topics.pdf)"
     );
+    assert_eq!(
+        read.link.as_deref(),
+        Some("https://mail.google.com/mail/?authuser=me#all/18c1")
+    );
     for bad in ["", "../../me/profile", "18c1?format=raw"] {
-        assert!(
-            world.reader().call(READ_MAIL, &json!({"id": bad})).await.is_err(),
-            "{bad}"
-        );
+        let read = world.reader().call(READ_MAIL, &json!({"id": bad})).await;
+        assert!(read.is_err(), "{bad}");
     }
+    // Every request went to the address that can't change anything without the user.
+    for request in world.script.google_requests() {
+        assert!(request.starts_with("POST /google/gmailmcp/mcp/v1self "), "{request}");
+    }
+}
+
+/// Google finds conversations, and shows five of their emails.
+#[tokio::test]
+async fn a_long_conversation_has_its_newest_emails_and_only_those_that_were_asked_for() {
+    let world = World::new().await;
+    let messages: Vec<_> = (1..=8)
+        .map(|day| {
+            let labels: &[&str] = if day == 8 { &["UNREAD"] } else { &[] };
+            let mut message = letter(&format!("a{day}"), "a1", &format!("2027-01-0{day}T12:00:00Z"), labels);
+            if day % 2 == 0 {
+                message["sender"] = json!("me@example.com");
+            }
+            message
+        })
+        .collect();
+    world.script.letters().messages = messages;
+    let latest = find(&world, json!({"most": 3})).await;
+    assert_eq!(ids(&latest), ["a8", "a7", "a6"]);
+    let unread = find(&world, json!({"unread": true, "most": 3})).await;
+    assert_eq!(ids(&unread), ["a8"]);
+    let from_ana = find(&world, json!({"from": "ana", "most": 3})).await;
+    assert_eq!(ids(&from_ana), ["a7", "a5", "a3"]);
+    // With words, those that Google showed are enough.
+    let before = world.script.google_requests().len();
+    let words = find(&world, json!({"words": ["exam"], "most": 9})).await;
+    assert_eq!(ids(&words), ["a5", "a4", "a3", "a2", "a1"]);
+    assert_eq!(world.script.google_requests().len(), before + 1);
+}
+
+#[tokio::test]
+async fn what_google_leaves_out_is_counted() {
+    let world = World::new().await;
+    {
+        let mut letters = world.script.letters();
+        for day in 1..=9 {
+            let id = format!("a{day}");
+            letters
+                .messages
+                .push(letter(&id, &id, &format!("2027-01-0{day}T12:00:00Z"), &[]));
+        }
+        // The first page has nothing else, and isn't the last.
+        for (id, reason) in [("a9", "ENCRYPTED"), ("a8", "SUSPICIOUS_SENDER"), ("a5", "ENCRYPTED")] {
+            letters.held_back.insert(id.into(), reason.into());
+        }
+    }
+    let found = find(&world, json!({"most": 3})).await;
+    assert_eq!(ids(&found), ["a7", "a6", "a4"]);
+    let held_back = found.held_back.unwrap();
+    assert_eq!(held_back.at_least, 3);
+    assert_eq!(held_back.why, ["a suspicious sender", "encrypted"]);
+
+    let read = world.reader().call(READ_MAIL, &json!({"id": "a9"})).await;
+    let err = format!("{:#}", read.unwrap_err());
+    assert!(err.contains("open it in Gmail") && !err.contains("secret"), "{err}");
+    let read = world.reader().call(READ_MAIL, &json!({"id": "b1"})).await;
+    let err = format!("{:#}", read.unwrap_err());
+    assert!(err.contains("doesn't have that") && !err.contains("secret"), "{err}");
+
+    // Too many to look through.
+    {
+        let mut letters = world.script.letters();
+        letters.held_back.clear();
+        letters.messages = (0..40)
+            .map(|at| {
+                let id = format!("b{at}");
+                letter(&id, &id, &format!("2027-01-01T12:{at:02}:00Z"), &[])
+            })
+            .collect();
+    }
+    let found = find(&world, json!({"most": 25})).await;
+    assert!(found.stopped_early && found.mail.len() == 16, "{}", found.mail.len());
 }
 
 #[tokio::test]
 async fn problems_say_what_to_do_and_quote_nothing() {
-    let refusal = |code: u16, reason: &str| json!({"error": {"code": code, "message": "a private detail", "errors": [{"reason": reason}]}});
-    let mail = "/gmail/v1/users/me/messages";
+    let refusal = |code: u16| json!({"error": {"code": code, "message": "a private detail"}});
+    let result = |result: Value| json!({"jsonrpc": "2.0", "id": 1, "result": result});
     for (answer, expected) in [
-        (refusal(401, "authError"), "friday integrations connect google"),
-        (refusal(403, "accessNotConfigured"), "Gmail API"),
-        (refusal(403, "insufficientPermissions"), "tick every box"),
-        (refusal(403, "rateLimitExceeded"), "too often"),
-        (refusal(503, "backendError"), "isn't working right now"),
-        (json!({"messages": "a private detail"}), "wasn't what Friday expected"),
+        (refusal(401), "friday integrations connect google"),
+        (refusal(403), "Gmail MCP API"),
+        (refusal(403), "tick every box"),
+        (refusal(429), "too often"),
+        (refusal(503), "Gmail isn't working right now"),
+        (
+            result(json!({"structuredContent": {"threads": "a private detail"}})),
+            "wasn't what Friday expected",
+        ),
     ] {
         let world = World::new().await;
-        world.script.google(mail, answer);
+        world.script.google("/gmailmcp/mcp/v1self", answer);
         let search = json!({"words": [], "unread": false, "most": 5});
         let err = format!("{:#}", world.reader().call(FIND_MAIL, &search).await.unwrap_err());
         assert!(err.contains(expected), "{expected}: {err}");
@@ -328,7 +408,13 @@ fn only_a_test_can_send_the_sign_in_elsewhere() {
         assert!(Addresses::of(&settings).is_err(), "{bad}");
     }
     let real = Addresses::of(&GoogleSettings::default()).unwrap();
-    for address in [real.sign_in, real.token, real.revoke, real.calendar_tools, real.mail] {
+    for address in [
+        real.sign_in,
+        real.token,
+        real.revoke,
+        real.calendar_tools,
+        real.mail_tools,
+    ] {
         assert!(
             address.starts_with("https://") && address.contains("google"),
             "{address}"

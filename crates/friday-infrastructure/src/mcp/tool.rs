@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use anyhow::{Result, anyhow, bail};
 use async_trait::async_trait;
+use friday_application::mail::Matches;
 use friday_application::ports::{
     AccountItems, FoundItems, IntegrationKind, Mailbox, MissingEvent, Tool, ToolContext, ToolOutput, ToolSpec,
     Whereabouts,
@@ -18,7 +19,7 @@ use serde_json::{Value, json};
 
 use super::server::Server;
 use crate::accounts::{
-    FIND_MAIL, IMPORT, Items, LOOK_FOR, MailItem, MailSearch, MissingItem, READ_MAIL, WhereaboutsItem,
+    FIND_MAIL, FoundMailItem, IMPORT, Items, LOOK_FOR, MailItem, MailSearch, MissingItem, READ_MAIL, WhereaboutsItem,
 };
 
 /// Every tool costs the model attention, so a server can't add hundreds.
@@ -173,15 +174,12 @@ pub struct AccountMail(pub Arc<Server>);
 
 #[async_trait]
 impl Mailbox for AccountMail {
-    async fn find(&self, query: &MailQuery) -> Result<Vec<Email>> {
+    async fn find(&self, query: &MailQuery) -> Result<Matches> {
         let Value::Object(input) = serde_json::to_value(MailSearch::from(query))? else {
             unreachable!()
         };
-        let found: Vec<MailItem> = ask(&self.0, FIND_MAIL, input).await?;
-        found
-            .into_iter()
-            .map(|email| Ok(Email::new(email.received()?)))
-            .collect()
+        let found: FoundMailItem = ask(&self.0, FIND_MAIL, input).await?;
+        found.matches()
     }
 
     async fn read(&self, id: &str) -> Result<Email> {

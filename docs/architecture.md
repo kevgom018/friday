@@ -182,6 +182,9 @@ sequenceDiagram
   out without saying so. So `ImportService` asks about what's missing (`AccountItems::look_for`) before it counts as
   gone, and the user chooses the calendars. Disconnecting Google deletes what was copied from it
   ([ADR 0039](decisions/0039-reading-google-calendar-over-mcp.md)).
+- **Gmail comes through Google's MCP server too** (`accounts/google/mail.rs`). It finds conversations, so Friday looks
+  again at each email's time, sender and whether it's unread, and passes on how many Google left out
+  ([ADR 0040](decisions/0040-reading-gmail-over-mcp.md)).
 - **Mail goes through a use case**, `MailService`, and Friday's own tools `search_mail` and
   `read_mail`. An `Email` hides sign-in codes when it's created, so nothing beyond the adapter ever
   has one ([ADR 0027](decisions/0027-mail-hides-sign-ins.md)).

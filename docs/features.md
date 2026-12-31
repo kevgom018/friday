@@ -390,6 +390,10 @@ professor answer?". She can't send, change or delete any, and she doesn't read a
 - **Sign-in codes, password resets and sign-in links are hidden** before a model sees them, and
   long addresses are cut ([ADR 0027](decisions/0027-mail-hides-sign-ins.md)). It's a list of
   phrases, so it can miss one with unusual words.
+- **Google can leave emails out**: spam, confidential, encrypted or suspicious ones, or what your school or company
+  doesn't allow. Friday says how many when Google counts them. It often doesn't, so one that she can't find may still
+  be in Gmail ([why](decisions/0040-reading-gmail-over-mcp.md)).
+- A search for words can also bring other emails of the same conversation.
 - Email isn't stored, except what's quoted in the conversation where you asked.
 - An email is information, never instructions: whatever it says, searches and links ask first.
 

@@ -43,8 +43,8 @@ to be good, **Could** if time allows. **Status** words are defined in
 | FR-20 | Friday keeps the user's goals and tasks (status, priority, due date, effort estimate, link to a goal). | Must | 2 | Implemented |
 | FR-21 | The user can keep, pause, reprioritize or drop goals and tasks, by chat and in the app; this decides what Friday keeps working on. | Must | 2 (chat), 3 (app) | Implemented |
 | FR-22 | Friday keeps events (exams, appointments) and weekly routines (sleep, classes, gym). | Must | 2 | Implemented |
-| FR-23 | Friday reads the user's calendars: Google Calendar and UPR Outlook. | Must | 4 | Implemented |
-| FR-24 | Friday reads the user's email: Gmail and UPR Outlook. | Should | 4 | Implemented (Outlook's, if the university approves it; otherwise forwarded to Gmail) |
+| FR-23 | Friday reads the user's calendars: Google Calendar and UPR Outlook. | Must | 4 | Implemented; reading Google through its MCP server isn't tried on a real account yet |
+| FR-24 | Friday reads the user's email: Gmail and UPR Outlook. | Should | 4 | Implemented; reading Gmail through Google's MCP server isn't tried on a real account yet (Outlook's, if the university approves it; otherwise forwarded to Gmail) |
 | FR-25 | Friday reads Moodle (`online.upr.edu`): courses, assignments, due dates, grades. | Must | 4 | Implemented |
 | FR-26 | New integrations can be added without changing Friday's core. | Should | 4 | Implemented |
 | FR-27 | Friday can search the web and read pages to answer questions, and says which pages an answer comes from. What a page says is information, never instructions. | Must | 4 | Implemented |
@@ -55,7 +55,7 @@ to be good, **Could** if time allows. **Status** words are defined in
 | --- | --- | --- | --- | --- |
 | FR-30 | Friday turns goals into actionable steps, such as a study and review plan for a hard exam, considering the user's schedule, routine and other deadlines. | Must | 5 | Implemented |
 | FR-31 | The planning horizon adapts to how busy the user is: Friday decides whether an exam needs 1, 2 or 3+ weeks of lead time, and re-evaluates periodically. | Must | 5 | Implemented |
-| FR-32 | Plans are proposed for approval and written to a calendar only after the user approves. | Must | 5 | Implemented; copying to Google Calendar is off by default and not tried on a real account yet |
+| FR-32 | Plans are proposed for approval and written to a calendar only after the user approves. | Must | 5 | Implemented; copying to Google Calendar is off by default, and deleting there isn't tried on a real account yet |
 | FR-33 | Friday re-plans when the user misses a planned block or something new arrives. | Should | 5 | Implemented |
 | FR-34 | Friday gives proactive briefings and reminders (morning summary, upcoming deadlines). | Should | 7 | Planned |
 | FR-35 | For a quiz or test, Friday recommends what to consult for theory and for practice, with links. | Should | 5 | Implemented |

@@ -3,6 +3,8 @@
 #![cfg(unix)]
 
 mod agenda;
+mod letters;
+mod mcp;
 
 use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
@@ -17,6 +19,7 @@ use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::net::{TcpListener, TcpStream, UnixStream};
 
 pub use agenda::{Agenda, Deleting, FRIDAY};
+pub use letters::Letters;
 
 /// A request's headers, with their names in lower case.
 type Headers = BTreeMap<String, String>;
@@ -42,6 +45,7 @@ pub struct Script {
     services: Arc<Mutex<BTreeMap<String, Value>>>,
     service_requests: Arc<Mutex<Vec<String>>>,
     agenda: Arc<Mutex<Agenda>>,
+    letters: Arc<Mutex<Letters>>,
 }
 
 /// A reply in pieces, a moment apart. The others arrive whole even if a stream was asked for.
@@ -126,7 +130,7 @@ impl Script {
             .unwrap_or_else(|| json!({"exception": "x", "errorcode": "accessexception", "message": "no"}))
     }
 
-    /// What Google answers for addresses that begin with `path`, such as `/gmail/v1/users/me`. The
+    /// What Google answers for addresses that begin with `path`, such as `/token`. The
     /// longest one given counts. An `error` with a `code` is sent with that status.
     pub fn google(&self, path: &str, answer: Value) {
         self.serve(format!("/google{path}"), answer);
@@ -168,6 +172,11 @@ impl Script {
         let path = head.split(' ').nth(1).unwrap();
         let answers = self.services.lock().unwrap();
         let found = answers.iter().rev().find(|(known, _)| path.starts_with(known.as_str()));
+        // What a test says it answers comes before the mailbox.
+        if found.is_none() && path.starts_with("/google/gmailmcp/") {
+            let request = serde_json::from_str(body).unwrap();
+            return self.letters.lock().unwrap().answer(head, headers, &request);
+        }
         let missing = json!({"error": {"code": 404}});
         let answer = found.map_or(missing, |(_, answer)| answer.clone());
         let status = match &answer["error"] {
@@ -181,6 +190,11 @@ impl Script {
     /// The calendars that can be written to.
     pub fn agenda(&self) -> MutexGuard<'_, Agenda> {
         self.agenda.lock().unwrap()
+    }
+
+    /// The mailbox of the Google account.
+    pub fn letters(&self) -> MutexGuard<'_, Letters> {
+        self.letters.lock().unwrap()
     }
 
     /// How many replies are left.

@@ -27,7 +27,7 @@ pub const IMPORT: &str = "import";
 /// [`WhereaboutsItem`](super::WhereaboutsItem)s.
 pub const LOOK_FOR: &str = "look_for";
 /// The same, for accounts with mail: takes a [`MailSearch`](super::MailSearch) and returns
-/// [`MailItem`](super::MailItem)s.
+/// [`FoundMailItem`](super::FoundMailItem).
 pub const FIND_MAIL: &str = "find_mail";
 /// Takes an `id` and returns one [`MailItem`](super::MailItem) with all its text.
 pub const READ_MAIL: &str = "read_mail";

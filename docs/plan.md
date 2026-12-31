@@ -20,7 +20,7 @@ the reasons behind major choices are in [decisions/](decisions/README.md).
 | 2 | Database: saved conversations, work board, schedule, audit log, event stream | Done |
 | 3 | Desktop app v1 | Done |
 | 4 | Web access and read-only integrations: calendars, email, Moodle | Done |
-| 5 | Planner and calendar writes | Built; to be checked with real accounts. Then, before 10: reading Google through its MCP servers |
+| 5 | Planner and calendar writes; then, before 10, dragging and Google through its MCP servers | Built; to be checked with real accounts |
 | 10 | Remote access and iPhone, with the Mac as the server; automatic backups | Planned |
 | 11 | Cloud storage on Supabase Postgres | Planned |
 | 6 | Voice | Planned |
@@ -187,8 +187,8 @@ Agreed on 2026-12-31:
   separate "Friday" Google calendar that the user creates. The published Outlook link can't be written to.
 - Google's [terms for AI tools](https://workspace.google.com/terms/ai-tools) (from February 1, 2027)
   say that a program driven by an AI agent must use Google's own MCP servers. So writing goes through
-  those, is built switched off, and waits for the owner to try it. **The reading built in phase 4 uses
-  the direct API**, and needs a decision of its own before that date.
+  those, and is built switched off. The reading built in phase 4 used the direct API; it moved to those
+  servers too, [before Phase 10](#between-5-and-10-google-and-the-schedule).
 - Preferences are in `[planner]` in `friday.toml`. The user approves a whole plan, after moving or
   dropping single blocks.
 - An event marked free, or all day, doesn't take up time unless the user says so.
@@ -202,10 +202,31 @@ Progress, by slice:
 | a | Preferences; whether an event takes up time; free time | Done |
 | b | The scheduler; proposals to approve, edit, decline and undo, in Friday's own schedule ([ADR 0031](decisions/0031-plans-are-proposals.md)) | Done |
 | c | Goals and exams into tasks with estimates; records remember private content ([ADR 0032](decisions/0032-records-stay-private.md)) | Done |
-| d | Copying an approved plan to Google Calendar, switched off ([ADR 0033](decisions/0033-the-plan-in-google-calendar.md)) | Done; not tried on a real account |
+| d | Copying an approved plan to Google Calendar, switched off ([ADR 0033](decisions/0033-the-plan-in-google-calendar.md)) | Done; the owner has used the copy. Deleting is [new](#between-5-and-10-google-and-the-schedule) |
 | e | Re-planning: missed blocks, what's new, the nightly run ([ADR 0034](decisions/0034-planning-again.md)) | Done |
 | f | Study material and milestones ([ADR 0035](decisions/0035-milestones-and-material.md)) | Done |
 | g | Docs and an end-to-end run, on a test instance with a pretend model | Done; not run with a real model or real accounts |
+
+### Between 5 and 10: Google and the schedule
+
+What the owner found when they tried the planner, and Google's new rule. Built on 2026-12-31, on the branch of Phase 5.
+
+| Slice | Delivers | Status |
+| --- | --- | --- |
+| A | Refreshing Google also brings what was moved in the plan's calendar; opening the schedule looks there too | Done |
+| B | Dragging blocks and tasks, and an order of one's own on the work board ([ADR 0037](decisions/0037-dragging-and-an-order-of-ones-own.md)) | Done |
+| C | Friday deletes her own events, and Google's questions reach the user ([ADR 0038](decisions/0038-friday-deletes-her-own-events.md)) | Done |
+| D | Google Calendar through Google's MCP server; choosing calendars; disconnecting deletes what was copied ([ADR 0039](decisions/0039-reading-google-calendar-over-mcp.md)) | Done |
+| E | Gmail through Google's MCP server ([ADR 0040](decisions/0040-reading-gmail-over-mcp.md)) | Done |
+
+Tests only use pretend services, so the owner still has to try C, D and E on a real account, and B in the app's own
+window. What Phase 10 has to decide because of this:
+
+- Whether a paired phone may answer Google's questions about deleting. They're about something outside Friday, as
+  approvals are; today they're answered in the app or the CLI.
+- Choosing calendars and disconnecting are for accounts, so they stay on the Mac.
+- Dragging in the schedule works by pressing for a moment, and on the board it's the browser's own. Neither has been
+  tried on an iPhone; the menus and forms do the same.
 
 ### 10. Remote access and iPhone
 
@@ -300,8 +321,6 @@ Everything local ([ADR 0012](decisions/0012-local-speech.md)).
 
 - Phase 4: will UPR's Microsoft 365 allow a personal app to read mail, or forwarding it? Publishing
   the calendar works.
-- Before Phase 10: do Google's MCP servers offer everything that Friday reads from Google Calendar and
-  Gmail? The plan is to move the reading there before February 1, 2027, when Google's terms ask for it.
 - Phase 11: Supabase Free (500 MB, no automatic backups, pauses after a week idle) or
   Pro ($25/month, daily backups)?
 - Phase 11: encrypt message content before it leaves the daemon (more private, but no
@@ -316,8 +335,8 @@ TypeScript for the app; local speech; Google and UPR Outlook both; Moodle at
 the iPhone through one always-on daemon (the Mac for now) over a private network; move
 storage to Supabase Postgres eventually so data survives losing a machine; web search
 through a separate search service (Tavily), not the model provider's; Gemini's free tier for
-personal data too; Google is read through its MCP servers from February 2027, moved in a session of its
-own before Phase 10.
+personal data too; Google is read through its MCP servers, which Google asks for from February 1, 2027
+([ADR 0039](decisions/0039-reading-google-calendar-over-mcp.md), [ADR 0040](decisions/0040-reading-gmail-over-mcp.md)).
 
 For Phase 10 (2026-12-31, to be written up as decision records when it's built): a web app on the
 iPhone, not a native one; the owner's MacBook as the server; everyday use from the phone, with keys,

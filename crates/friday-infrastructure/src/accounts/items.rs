@@ -4,10 +4,11 @@ use std::collections::BTreeSet;
 
 use anyhow::Result;
 use chrono::TimeDelta;
+use friday_application::mail::{HeldBack, Matches};
 use friday_application::ports::{FoundItems, MissingEvent, Whereabouts};
 use friday_application::time::parse_local_datetime;
 use friday_domain::integrations::FoundCalendar;
-use friday_domain::mail::{MailQuery, ReceivedEmail};
+use friday_domain::mail::{Email, MailQuery, ReceivedEmail};
 use friday_domain::schedule::{Availability, EventImport, ImportedEvent, TimeSpan};
 use friday_domain::work::{DueDate, ImportedTask, TaskImport};
 use friday_domain::{Timestamp, Title};
@@ -142,6 +143,35 @@ pub struct MailItem {
     pub unread: bool,
     pub text: String,
     pub link: Option<String>,
+}
+
+/// The answer to a [`MailSearch`]: see [`Matches`](friday_application::mail::Matches).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FoundMailItem {
+    pub mail: Vec<MailItem>,
+    pub held_back: Option<HeldBackItem>,
+    pub stopped_early: bool,
+}
+
+/// A [`HeldBack`].
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct HeldBackItem {
+    pub at_least: usize,
+    pub why: Vec<String>,
+}
+
+impl FoundMailItem {
+    pub fn matches(self) -> Result<Matches> {
+        let mail = self.mail.into_iter().map(|email| Ok(Email::new(email.received()?)));
+        Ok(Matches {
+            mail: mail.collect::<Result<_>>()?,
+            held_back: self
+                .held_back
+                .map(|HeldBackItem { at_least, why }| HeldBack { at_least, why }),
+            stopped_early: self.stopped_early,
+        })
+    }
 }
 
 impl MailItem {

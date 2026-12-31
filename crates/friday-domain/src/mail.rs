@@ -67,6 +67,13 @@ fn plain_words(text: &str) -> Vec<String> {
         .collect()
 }
 
+/// Whether what the user knows of a sender is in how the email writes them, such as `ana diaz` in
+/// `Ana Díaz <ana@upr.edu>`.
+pub fn is_from(wanted: &str, sender: &str) -> bool {
+    let sender = folded(sender);
+    folded(wanted).split(' ').all(|word| sender.contains(word))
+}
+
 /// An email as its service sent it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReceivedEmail {
@@ -401,6 +408,15 @@ mod tests {
         assert_eq!(query.from(), Some("prof@upr.edu"));
         assert_eq!(query.most(), MOST_FOUND);
         assert!(MailQuery::new("", None, None).unwrap().words().is_empty());
+    }
+
+    #[test]
+    fn a_sender_is_found_by_part_of_their_name_or_address() {
+        let ana = "Ana M. Díaz <ana.diaz@upr.edu>";
+        for wanted in ["ana", "diaz ANA", "upr.edu", "ana.diaz@upr.edu", "Díaz"] {
+            assert!(is_from(wanted, ana), "{wanted}");
+        }
+        assert!(!is_from("ana ortiz", ana));
     }
 
     #[test]

@@ -7,6 +7,7 @@ use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
 use serde_json::{Value, json};
 
 use crate::Headers;
+use crate::mcp::{mismatch, with_id};
 
 /// The id of the calendar that the user made for Friday.
 pub const FRIDAY: &str = "friday@group.calendar.google.com";
@@ -173,23 +174,8 @@ impl Agenda {
 
     pub(crate) fn answer(&mut self, head: &str, headers: &Headers, request: &Value) -> (String, String) {
         assert!(head.starts_with("POST "));
-        // As the real one does, before it looks at the sign-in: the headers have to say what the
-        // body says.
-        let params = &request["params"];
-        let said = [
-            (
-                "mcp-protocol-version",
-                &params["_meta"]["io.modelcontextprotocol/protocolVersion"],
-            ),
-            ("mcp-method", &request["method"]),
-            ("mcp-name", &params["name"]),
-        ];
-        if said
-            .iter()
-            .any(|(name, value)| headers.get(*name).map(String::as_str) != value.as_str())
-        {
-            let error = json!({ "error": { "code": -32020, "message": "Header mismatch" } });
-            return ("400 Bad Request".into(), with_id(request, error).to_string());
+        if let Some(refused) = mismatch(headers, request) {
+            return refused;
         }
         if self.refuse_sign_in {
             return ("401 Unauthorized".into(), "{}".into());
@@ -416,10 +402,4 @@ fn change(event: &mut Value, given: &Value) {
             event[end] = json!({ "dateTime": given[field], "timeZone": "UTC" });
         }
     }
-}
-
-fn with_id(request: &Value, mut answer: Value) -> Value {
-    answer["jsonrpc"] = json!("2.0");
-    answer["id"] = request["id"].clone();
-    answer
 }

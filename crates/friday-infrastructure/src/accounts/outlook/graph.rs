@@ -18,7 +18,9 @@ use url::Url;
 
 use crate::accounts::api::Api;
 use crate::accounts::how_to_sign_in;
-use crate::accounts::items::{EventItem, Items, LONGEST_DESCRIPTION, MOST_EVENTS, MailItem, MailSearch, one_line};
+use crate::accounts::items::{
+    EventItem, FoundMailItem, Items, LONGEST_DESCRIPTION, MOST_EVENTS, MailItem, MailSearch, one_line,
+};
 use crate::accounts::serve::{FIND_MAIL, IMPORT, READ_MAIL, Reader, window};
 use crate::web::text::plain;
 
@@ -197,7 +199,7 @@ impl GraphReader {
         Ok(items)
     }
 
-    async fn find(&self, search: &MailSearch) -> Result<Vec<MailItem>> {
+    async fn find(&self, search: &MailSearch) -> Result<FoundMailItem> {
         let since = search.since.as_deref().map(parse_date).transpose()?.map(start_of);
         let until = search.until.as_deref().map(parse_date).transpose()?;
         let until = until.map(|day| start_of(day + TimeDelta::days(1)));
@@ -234,7 +236,10 @@ impl GraphReader {
                 && until.is_none_or(|until| at < until)
         };
         let found = found.value.into_iter().filter(is_wanted).take(search.most);
-        Ok(found.map(Message::item).collect())
+        Ok(FoundMailItem {
+            mail: found.map(Message::item).collect(),
+            ..Default::default()
+        })
     }
 
     async fn message(&self, id: &str) -> Result<MailItem> {

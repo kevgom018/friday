@@ -76,7 +76,7 @@ In `apps/desktop/package.json`, exact versions in `package-lock.json`
 | **vLLM** | Self-hosted model provider | For a GPU box on the network. |
 | **Tavily** | Web search | `https://api.tavily.com`; 1,000 basic searches a month free, without a card. It sees what is searched for ([ADR 0020](decisions/0020-separate-search-service.md)). |
 | **Moodle web services** | Courses, assignments, grades | The mobile app's service on `https://online.upr.edu`; read-only functions ([ADR 0025](decisions/0025-moodle-sign-in.md)). |
-| **Google Calendar and Gmail APIs** | Events and mail | Read-only permissions, through the user's own client; free ([ADR 0026](decisions/0026-google-sign-in.md)). |
+| **Google's MCP servers** for Calendar and Gmail | Events and mail | Read-only permissions to read, through the user's own client; free up to 5,000 requests a day ([ADR 0026](decisions/0026-google-sign-in.md), [0039](decisions/0039-reading-google-calendar-over-mcp.md), [0040](decisions/0040-reading-gmail-over-mcp.md)). Don't enroll the project in Google's Scaled Tier: it's billed. |
 | **Microsoft Graph**, or a calendar published by Outlook | Events and mail, or only events | Read-only permissions, through the user's own client; the link needs none ([ADR 0028](decisions/0028-outlook-two-ways.md)). |
 | launchd / systemd | Runs `fridayd` at login | `packaging/`, installed by `scripts/install.sh`. |
 

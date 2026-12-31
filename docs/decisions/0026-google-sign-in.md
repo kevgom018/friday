@@ -1,7 +1,7 @@
 # 0026. Google through a client of the user's own
 
 - **Status**: Accepted (Phase 4). [ADR 0039](0039-reading-google-calendar-over-mcp.md) changes how the calendar is
-  read, and what disconnecting deletes
+  read, and what disconnecting deletes; [ADR 0040](0040-reading-gmail-over-mcp.md), how mail is read
 - **Date**: 2026-12-30
 - **Requirements**: FR-23, FR-24, NFR-5, NFR-9
 

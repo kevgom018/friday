@@ -16,9 +16,48 @@ use crate::integrations::Toolbox;
 #[async_trait]
 pub trait Mailbox: Send + Sync {
     /// The newest that match, with their first words.
-    async fn find(&self, query: &MailQuery) -> Result<Vec<Email>>;
+    async fn find(&self, query: &MailQuery) -> Result<Matches>;
     /// One email with all its text.
     async fn read(&self, id: &str) -> Result<Email>;
+}
+
+/// What one account answers.
+#[derive(Debug, Default)]
+pub struct Matches {
+    pub mail: Vec<Email>,
+    pub held_back: Option<HeldBack>,
+    /// There can be more that match: there were too many to look through.
+    pub stopped_early: bool,
+}
+
+/// Emails that match, and that the account doesn't let Friday read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HeldBack {
+    /// It doesn't always count them all.
+    pub at_least: usize,
+    /// In words, such as "a suspicious sender".
+    pub why: Vec<String>,
+}
+
+impl Matches {
+    /// What the user should know, so that the answer doesn't look complete when it isn't.
+    fn notes(&self) -> Vec<String> {
+        let mut notes = Vec::new();
+        if let Some(HeldBack { at_least, why }) = &self.held_back {
+            let because = match why.is_empty() {
+                true => String::new(),
+                false => format!(" ({})", why.join(", ")),
+            };
+            notes.push(format!(
+                "at least {at_least} more matched that Friday isn't allowed to read{because}; the user can look in \
+                 their mail"
+            ));
+        }
+        if self.stopped_early {
+            notes.push("not everything was looked through; dates or other words would narrow it down".into());
+        }
+        notes
+    }
 }
 
 #[derive(Debug, Default)]
@@ -27,6 +66,8 @@ pub struct FoundMail {
     pub mail: Vec<(Account, Email)>,
     /// The accounts that couldn't be searched, and why.
     pub problems: Vec<(Account, String)>,
+    /// What's missing from the accounts that were.
+    pub notes: Vec<(Account, String)>,
 }
 
 pub struct MailService {
@@ -44,7 +85,13 @@ impl MailService {
         let mut found = FoundMail::default();
         for (account, mailbox) in self.mailboxes(account)? {
             match mailbox.find(query).await {
-                Ok(mail) => found.mail.extend(mail.into_iter().map(|email| (account, email))),
+                Ok(matches) => {
+                    let notes = matches.notes().into_iter().map(|note| (account, note));
+                    found.notes.extend(notes);
+                    found
+                        .mail
+                        .extend(matches.mail.into_iter().map(|email| (account, email)));
+                }
                 Err(err) => found.problems.push((account, format!("{err:#}"))),
             }
         }
@@ -90,7 +137,7 @@ mod tests {
 
     #[async_trait]
     impl Mailbox for Pretend {
-        async fn find(&self, _query: &MailQuery) -> Result<Vec<Email>> {
+        async fn find(&self, _query: &MailQuery) -> Result<Matches> {
             let subject = self.0.map_err(|err| anyhow!(err))?;
             let email = |day: u32| {
                 Email::new(ReceivedEmail {
@@ -104,7 +151,14 @@ mod tests {
                     link: None,
                 })
             };
-            Ok(vec![email(1), email(3)])
+            Ok(Matches {
+                mail: vec![email(1), email(3)],
+                held_back: Some(HeldBack {
+                    at_least: 2,
+                    why: vec!["encrypted".into()],
+                }),
+                stopped_early: subject == "many",
+            })
         }
         async fn read(&self, _id: &str) -> Result<Email> {
             bail!("no such email")
@@ -127,8 +181,18 @@ mod tests {
         let ids: Vec<_> = found.mail.iter().map(|(_, email)| email.id.as_str()).collect();
         assert_eq!(ids, ["3", "1"]);
         assert_eq!(service.find(None, &query(1)).await.unwrap().mail.len(), 1);
+        let [(Account::Google, note)] = &found.notes[..] else {
+            panic!("{:?}", found.notes);
+        };
+        assert!(
+            note.contains("at least 2 more") && note.contains("(encrypted)"),
+            "{note}"
+        );
         let err = service.read(Account::Google, "9").await.unwrap_err();
         assert!(format!("{err:#}").contains("no such email"));
+
+        toolbox.set_mailbox(Account::Google, Arc::new(Pretend(Ok("many"))));
+        assert_eq!(service.find(None, &query(5)).await.unwrap().notes.len(), 2);
 
         toolbox.set_mailbox(Account::Google, Arc::new(Pretend(Err("signed out"))));
         let failed = service.find(None, &query(5)).await.unwrap_err().to_string();
