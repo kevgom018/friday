@@ -82,6 +82,8 @@ export const EVENT: CalendarEvent = {
   location: "Suite 4",
   notes: null,
   status: "confirmed",
+  busy: true,
+  busy_chosen: false,
   source: "user",
   external_id: null,
 };
@@ -171,6 +173,15 @@ export class FakeFriday implements Transport, Host {
     assistant_name: "Friday",
     user_name: null,
     persona: null,
+    planner: {
+      study_hours: "09:00-21:00",
+      days: { sun: "off" },
+      longest_block_minutes: 90,
+      shortest_block_minutes: 30,
+      break_minutes: 15,
+      daily_minutes: 180,
+      buffer_hours: 24,
+    },
   };
   status: Extract<DaemonMessage, { type: "status" }> = {
     type: "status",
@@ -215,6 +226,8 @@ export class FakeFriday implements Transport, Host {
         return { type: "task", task: TASK };
       case "list_schedule":
         return { type: "schedule", events: this.events, routines: this.routines };
+      case "set_event_busy":
+        return { type: "calendar_event", event: EVENT };
       case "list_audit":
         return { type: "audit", items: this.audit };
       case "get_settings":

@@ -7,7 +7,7 @@ use chrono::TimeDelta;
 use friday_application::ports::FoundItems;
 use friday_application::time::parse_local_datetime;
 use friday_domain::mail::{MailQuery, ReceivedEmail};
-use friday_domain::schedule::{EventImport, ImportedEvent, TimeSpan};
+use friday_domain::schedule::{Availability, EventImport, ImportedEvent, TimeSpan};
 use friday_domain::work::{DueDate, ImportedTask, TaskImport};
 use friday_domain::{Timestamp, Title};
 use serde::{Deserialize, Serialize};
@@ -45,6 +45,9 @@ pub struct EventItem {
     pub location: Option<String>,
     pub description: Option<String>,
     pub link: Option<String>,
+    /// Marked as not taking up the user's time.
+    #[serde(default)]
+    pub free: bool,
 }
 
 /// A [`MailQuery`].
@@ -147,6 +150,11 @@ impl EventItem {
             location: self.location.filter(|text| !text.is_empty()),
             description: self.description.filter(|text| !text.is_empty()),
             link: self.link.filter(|link| link.starts_with("https://")),
+            availability: if self.free {
+                Availability::Free
+            } else {
+                Availability::Busy
+            },
         })
     }
 }

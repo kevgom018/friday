@@ -64,6 +64,8 @@ erDiagram
         text description
         text link
         int gone
+        text shown_as
+        text availability
     }
     integrations {
         text name PK
@@ -147,6 +149,11 @@ the user's ([ADR 0024](decisions/0024-who-owns-imported-items.md)). Each occurre
 event is a row of its own. All-day events are read as dates at every import, so they keep their day
 when the computer's time zone changes.
 
+`shown_as` (`busy` or `free`) is how the event's calendar marks it, and `availability` the user's
+own answer, if they gave one. Whether an event takes up the user's time follows from both: the
+user's answer first; then a timed event does unless it's shown as free, and an all-day one
+doesn't. Cancelled events never do (`CalendarEvent::availability` in `friday-domain`).
+
 Routines are weekly commitments: `kind` (`sleep`, `class`, `work`, `exercise`, `meal`,
 `study`, `other`), `days` (comma-separated `mon`…`sun`), and local `start_time` /
 `end_time` as `HH:MM`. An end earlier than the start means it ends the next day (sleep
@@ -202,10 +209,10 @@ in-process CLI can use the database at the same time.
 | 4 | `0004_private_conversations.sql` | `conversations.private_sources`. |
 | 5 | `0005_imported_tasks.sql` | `tasks.description`, `link`, `submitted` and `gone`. |
 | 6 | `0006_imported_events.sql` | `events.description`, `link` and `gone`. |
+| 7 | `0007_event_availability.sql` | `events.shown_as` and `availability`. Events already here count as busy until the next import. |
 
 ## Planned
 
-- **Phase 3**: no schema change expected; the app reads through the daemon.
 - **Phase 5**: planned study blocks (linking tasks to calendar events) and plan
   proposals awaiting approval.
 - **Phase 7**: long-term memory (facts and embeddings with sqlite-vec); full-text search

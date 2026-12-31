@@ -126,6 +126,22 @@ Nothing here has to be set, except `tenant` for a client that only one organizat
 | `tenant` | `"organizations"` | Who can sign in: any organization, or one, by its domain, such as `"upr.edu"`. |
 | `sign_in_env` | `"OUTLOOK_SIGN_IN"` | An environment variable with what connecting would save in the keychain: `{"calendar_link": "..."}`, or the same as Google's without the secret. |
 
+### [planner]
+
+When and how you like to work. Friday plans blocks of work around your events, routines and sleep.
+Settings → Planning and `friday settings set` change these too.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `study_hours` | `"09:00-21:00"` | The part of a day in which work can be planned, in local time, or `"off"`. It can end after midnight: `"18:00-01:00"`. |
+| `longest_block_minutes` | `90` | The longest block of work. |
+| `shortest_block_minutes` | `30` | The shortest, except for what's left of a task. |
+| `break_minutes` | `15` | Between two blocks. |
+| `daily_minutes` | `180` | Most work to plan in one day. |
+| `buffer_hours` | `24` | How long before its deadline work should be done. |
+
+`[planner.days]` has the days that are different, such as `sat = "10:00-14:00"` or `sun = "off"`.
+
 ### [integrations.NAME]
 
 An MCP server that Friday may use, once you connect it (`friday integrations connect NAME`, or

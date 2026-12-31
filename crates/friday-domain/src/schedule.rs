@@ -9,7 +9,7 @@ use std::fmt;
 
 use anyhow::{Context, Result, bail};
 use async_trait::async_trait;
-use chrono::{DateTime, Duration, NaiveTime, Utc};
+use chrono::{DateTime, Duration, NaiveTime, Utc, Weekday};
 
 use crate::shared::{Change, Timestamp, Title, aggregate, named_enum, typed_id};
 use crate::work::{Edit, Origin, Reconcile};
@@ -21,6 +21,14 @@ named_enum!(EventStatus {
     Confirmed = "confirmed",
     Cancelled = "cancelled",
 });
+
+named_enum!(
+    /// Whether something takes up the user's time, or can happen beside other things.
+    Availability {
+        Busy = "busy",
+        Free = "free",
+    }
+);
 
 named_enum!(RoutineKind {
     Sleep = "sleep",
@@ -80,18 +88,34 @@ pub struct CalendarEventState {
     pub notes: Option<String>,
     /// The user's own decision: an imported event they cancel here stays in its calendar.
     pub status: EventStatus,
+    /// The user's own answer to whether it takes up their time. `None` leaves it to
+    /// [`CalendarEvent::availability`].
+    pub availability: Option<Availability>,
     pub origin: Origin,
     pub details: EventDetails,
 }
 
 /// What the calendar an event was imported from says about it, besides its title, time and place.
 /// All of those belong to that calendar (docs/decisions/0024-who-owns-imported-items.md).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EventDetails {
     pub description: Option<String>,
     pub link: Option<String>,
+    /// How it's marked there. Calendars call it "show as".
+    pub availability: Availability,
     /// Cancelled, removed or declined there.
     pub gone: bool,
+}
+
+impl Default for EventDetails {
+    fn default() -> Self {
+        Self {
+            description: None,
+            link: None,
+            availability: Availability::Busy,
+            gone: false,
+        }
+    }
 }
 
 aggregate!(CalendarEvent, CalendarEventState);
@@ -107,6 +131,7 @@ pub struct ImportedEvent {
     pub location: Option<String>,
     pub description: Option<String>,
     pub link: Option<String>,
+    pub availability: Availability,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -162,9 +187,25 @@ pub struct CalendarEventChanges {
     pub location: Change<String>,
     pub notes: Change<String>,
     pub status: Option<EventStatus>,
+    /// `Clear` goes back to deciding by itself.
+    pub availability: Change<Availability>,
 }
 
 impl CalendarEvent {
+    /// Whether the planner has to keep this time free. Unless the user said, a timed event does,
+    /// except when its calendar marks it as free. An all-day event doesn't: most are birthdays,
+    /// holidays and deadlines.
+    pub fn availability(&self) -> Availability {
+        let state = &self.state;
+        if state.status == EventStatus::Cancelled || state.details.gone {
+            return Availability::Free;
+        }
+        state.availability.unwrap_or(match state.all_day {
+            true => Availability::Free,
+            false => state.details.availability,
+        })
+    }
+
     /// Without an end, an event lasts an hour, or a day when it's all-day.
     pub fn create(changes: CalendarEventChanges) -> Result<Self> {
         let start = changes.start.context("a new event needs a start")?;
@@ -179,11 +220,13 @@ impl CalendarEvent {
             location: None,
             notes: None,
             status: changes.status.unwrap_or(EventStatus::Confirmed),
+            availability: None,
             origin: Origin::user(),
             details: EventDetails::default(),
         };
         changes.location.apply(&mut state.location);
         changes.notes.apply(&mut state.notes);
+        changes.availability.apply(&mut state.availability);
         Ok(Self { state })
     }
 
@@ -197,6 +240,7 @@ impl CalendarEvent {
                 location: None,
                 notes: None,
                 status: EventStatus::Confirmed,
+                availability: None,
                 origin: Origin {
                     source: source.to_string(),
                     external_id: Some(item.external_id.clone()),
@@ -219,6 +263,7 @@ impl CalendarEvent {
         state.details = EventDetails {
             description: item.description.clone(),
             link: item.link.clone(),
+            availability: item.availability,
             gone: false,
         };
         self.state != before
@@ -245,13 +290,14 @@ impl CalendarEvent {
         let same = state == self.state;
         if self.state.origin.is_imported() && !same {
             bail!(
-                "this event comes from {}, so its title, time and place can only be changed there; its notes and \
-                 whether it's cancelled for you can be changed here",
+                "this event comes from {}, so its title, time and place can only be changed there; its notes, whether \
+                 it takes up your time and whether it's cancelled for you can be changed here",
                 state.origin.source
             );
         }
         changes.notes.apply(&mut state.notes);
         state.status = changes.status.unwrap_or(state.status);
+        changes.availability.apply(&mut state.availability);
         self.state = state;
         Ok(())
     }
@@ -268,6 +314,10 @@ impl ClockTime {
             Err(_) => bail!("`{text}` is not a time; use HH:MM (24-hour)"),
         }
     }
+
+    pub fn time(self) -> NaiveTime {
+        self.0
+    }
 }
 
 impl fmt::Display for ClockTime {
@@ -277,6 +327,11 @@ impl fmt::Display for ClockTime {
 }
 
 const WEEKDAYS: [&str; 7] = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+
+/// `mon`, `tue`...
+pub fn short_name(day: Weekday) -> &'static str {
+    WEEKDAYS[day.num_days_from_monday() as usize]
+}
 
 /// At least one day of the week, in order, without repeats.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -307,6 +362,10 @@ impl Weekdays {
 
     pub fn as_slice(&self) -> &[&'static str] {
         &self.0
+    }
+
+    pub fn includes(&self, day: Weekday) -> bool {
+        self.0.contains(&short_name(day))
     }
 }
 
@@ -471,6 +530,7 @@ mod tests {
             location: Some("Room 2".into()),
             description: None,
             link: None,
+            availability: Availability::Busy,
         }
     }
 
@@ -505,6 +565,42 @@ mod tests {
         assert!(lost.details.gone);
         assert_eq!(import(vec![lost.clone()], &all(&[])), []);
         assert!(!import(vec![lost], &all(&[meeting(14)]))[0].details.gone);
+    }
+
+    #[test]
+    fn an_event_takes_time_unless_it_is_free_all_day_or_the_user_says_otherwise() {
+        let mut event = CalendarEvent::import("google", &meeting(9));
+        assert_eq!(event.availability(), Availability::Busy);
+        let free = ImportedEvent {
+            availability: Availability::Free,
+            ..meeting(9)
+        };
+        assert!(event.follow(&free));
+        assert_eq!(event.availability(), Availability::Free);
+
+        let say = |availability| CalendarEventChanges {
+            availability,
+            ..Default::default()
+        };
+        event.edit(say(Change::Set(Availability::Busy))).unwrap();
+        event.follow(&free);
+        assert_eq!(
+            event.availability(),
+            Availability::Busy,
+            "an import keeps the user's answer"
+        );
+        event.edit(say(Change::Clear)).unwrap();
+        assert_eq!(event.availability(), Availability::Free);
+
+        let all_day = ImportedEvent {
+            all_day: true,
+            ..meeting(9)
+        };
+        let mut holiday = CalendarEvent::import("google", &all_day);
+        assert_eq!(holiday.availability(), Availability::Free);
+        holiday.edit(say(Change::Set(Availability::Busy))).unwrap();
+        assert_eq!(holiday.availability(), Availability::Busy);
+        assert_eq!(holiday.lose().unwrap().availability(), Availability::Free);
     }
 
     #[test]

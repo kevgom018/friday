@@ -1,5 +1,6 @@
 //! Against a pretend Microsoft.
 
+use chrono::TimeZone;
 use friday_testkit::{Script, fake_services};
 use serde_json::{Value, json};
 
@@ -70,7 +71,7 @@ async fn graph_gives_the_calendar_page_by_page() {
     world.script.outlook(
         "/v1.0/me/calendar/more",
         json!({"value": [{"id": "trip", "subject": null, "isAllDay": true, "location": null,
-            "start": when("2027-03-01T00:00:00"), "end": when("2027-03-03T00:00:00")}]}),
+            "start": when("2027-03-01T00:00:00"), "end": when("2027-03-03T00:00:00"), "showAs": "free"}]}),
     );
     let items = import(&world.graph()).await.unwrap();
     assert!(items.events_complete);
@@ -507,4 +508,18 @@ async fn a_link_that_stopped_working_or_broke_off_says_so() {
         let err = format!("{:#}", import(&world.link()).await.unwrap_err());
         assert!(err.contains(expected) && !err.contains("a-secret"), "{expected}: {err}");
     }
+}
+
+#[test]
+fn a_file_says_which_events_are_free() {
+    let free = |lines: &str| {
+        let file = one_event(&format!("DTSTART:20270115T130000Z\nDTEND:20270115T140000Z\n{lines}"));
+        let day = |day| chrono::Utc.with_ymd_and_hms(2027, 1, day, 0, 0, 0).unwrap();
+        super::file::read(&file, day(1)..day(31)).unwrap().events[0].free
+    };
+    assert!(!free("STATUS:CONFIRMED"));
+    assert!(free("TRANSP:TRANSPARENT"));
+    assert!(free("X-MICROSOFT-CDO-BUSYSTATUS:FREE"));
+    assert!(free("TRANSP:OPAQUE\nX-MICROSOFT-CDO-BUSYSTATUS:WORKINGELSEWHERE"));
+    assert!(!free("TRANSP:TRANSPARENT\nX-MICROSOFT-CDO-BUSYSTATUS:TENTATIVE"));
 }

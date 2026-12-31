@@ -7,7 +7,7 @@
 use std::path::PathBuf;
 
 use clap::builder::{PossibleValuesParser, TypedValueParser};
-use clap::{Args, Parser, Subcommand};
+use clap::{Args, Parser, Subcommand, ValueEnum};
 use friday_protocol::{AuditOutcome, GoalStatus, TaskStatus};
 use serde::de::DeserializeOwned;
 
@@ -100,8 +100,11 @@ pub enum Command {
     /// Add or edit a task.
     #[command(subcommand)]
     Task(TaskCommand),
-    /// Show your events and weekly routines.
+    /// Show your events and weekly routines, or say whether an event takes up your time.
+    #[command(args_conflicts_with_subcommands = true)]
     Schedule {
+        #[command(subcommand)]
+        command: Option<ScheduleCommand>,
         /// The first day, YYYY-MM-DD (default: today).
         #[arg(long)]
         from: Option<String>,
@@ -236,15 +239,35 @@ pub struct TaskFields {
 }
 
 #[derive(Subcommand)]
+pub enum ScheduleCommand {
+    /// Say whether an event takes up your time, so that Friday plans around it.
+    Busy {
+        /// An id, or the start of one, from `friday schedule`.
+        event: String,
+        /// `auto` lets Friday decide: a timed event does unless its calendar marks it as free, and
+        /// an all-day one doesn't.
+        #[arg(value_enum)]
+        busy: Busy,
+    },
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+pub enum Busy {
+    Yes,
+    No,
+    Auto,
+}
+
+#[derive(Subcommand)]
 pub enum SettingsCommand {
     /// Show the settings and where they are.
     Show,
     /// Change settings. They apply at once, and the file's comments stay.
-    Set(SettingsFields),
+    #[command(arg_required_else_help = true)]
+    Set(Box<SettingsFields>),
 }
 
 #[derive(Args)]
-#[group(required = true, multiple = true)]
 pub struct SettingsFields {
     /// Use this provider, one of those in `friday settings show`.
     #[arg(long)]
@@ -265,6 +288,41 @@ pub struct SettingsFields {
     /// Extra standing instructions. "" clears them.
     #[arg(long)]
     pub persona: Option<String>,
+    #[command(flatten)]
+    pub planner: PlannerFields,
+}
+
+#[derive(Args)]
+pub struct PlannerFields {
+    /// When you can work, such as 09:00-21:00. `off` for never.
+    #[arg(long, value_name = "HOURS")]
+    pub study_hours: Option<String>,
+    /// Different hours on one day, such as sat=10:00-14:00 or sun=off. `sat=` makes it like the
+    /// others. Repeat it for more days.
+    #[arg(long, value_name = "DAY=HOURS", value_parser = day_and_hours)]
+    pub study_on: Vec<(String, String)>,
+    /// Minutes in the longest block of work.
+    #[arg(long, value_name = "MINUTES")]
+    pub longest_block: Option<u32>,
+    /// Minutes in the shortest one.
+    #[arg(long, value_name = "MINUTES")]
+    pub shortest_block: Option<u32>,
+    /// Minutes between blocks.
+    #[arg(long = "break", value_name = "MINUTES")]
+    pub pause: Option<u32>,
+    /// Most minutes of work to plan in a day.
+    #[arg(long, value_name = "MINUTES")]
+    pub daily_limit: Option<u32>,
+    /// Hours before its deadline that work should be done.
+    #[arg(long, value_name = "HOURS")]
+    pub buffer: Option<u32>,
+}
+
+fn day_and_hours(text: &str) -> Result<(String, String), String> {
+    let (day, hours) = text
+        .split_once('=')
+        .ok_or("write a day and its hours, such as sat=10:00-14:00")?;
+    Ok((day.to_string(), hours.to_string()))
 }
 
 #[derive(Subcommand)]

@@ -11,15 +11,16 @@ use friday_domain::audit as domain_audit;
 use friday_domain::conversations::{Conversation, StoredMessage};
 use friday_domain::integrations::{self as domain_integrations, Integration as DomainIntegration};
 use friday_domain::messages::{ContentBlock, Role, is_runtime_context};
-use friday_domain::schedule::{self as domain_schedule, ClockTime, Weekdays};
+use friday_domain::schedule::{self as domain_schedule, Availability, ClockTime, Weekdays};
 use friday_domain::settings as domain_settings;
 use friday_domain::web::WebAddress;
 use friday_domain::work::{self as domain_work, DueDate, Estimate, Priority, TargetDate};
 use friday_domain::{Change, Title};
 use friday_protocol::{
     Approval, AuditEntry, AuditOutcome, CalendarEvent, CalendarEventChanges, ConversationSummary, EventStatus, Goal,
-    GoalChanges, GoalStatus, ImportedDetails, Integration, IntegrationState, KeyInfo, KeySource, KeyUse, ProviderInfo,
-    Routine, RoutineChanges, RoutineKind, Settings, SettingsChanges, Task, TaskChanges, TaskStatus, TranscriptItem,
+    GoalChanges, GoalStatus, ImportedDetails, Integration, IntegrationState, KeyInfo, KeySource, KeyUse,
+    PlannerChanges, PlannerSettings, ProviderInfo, Routine, RoutineChanges, RoutineKind, Settings, SettingsChanges,
+    Task, TaskChanges, TaskStatus, TranscriptItem,
 };
 
 /// Converts between a wire enum and the domain enum with the same variants. Each `match`
@@ -156,6 +157,31 @@ pub fn settings(settings: &domain_settings::Settings, location: String, exists: 
         assistant_name: assistant.name.clone(),
         user_name: assistant.user_name.clone(),
         persona: assistant.persona.clone(),
+        planner: planner(&settings.planner),
+    }
+}
+
+fn planner(planner: &domain_settings::PlannerSettings) -> PlannerSettings {
+    PlannerSettings {
+        study_hours: planner.study_hours.clone(),
+        days: planner.days.clone(),
+        longest_block_minutes: planner.longest_block_minutes,
+        shortest_block_minutes: planner.shortest_block_minutes,
+        break_minutes: planner.break_minutes,
+        daily_minutes: planner.daily_minutes,
+        buffer_hours: planner.buffer_hours,
+    }
+}
+
+fn planner_changes(wire: PlannerChanges) -> domain_settings::PlannerChanges {
+    domain_settings::PlannerChanges {
+        study_hours: wire.study_hours,
+        days: wire.days,
+        longest_block_minutes: wire.longest_block_minutes,
+        shortest_block_minutes: wire.shortest_block_minutes,
+        break_minutes: wire.break_minutes,
+        daily_minutes: wire.daily_minutes,
+        buffer_hours: wire.buffer_hours,
     }
 }
 
@@ -167,6 +193,7 @@ pub fn settings_changes(wire: SettingsChanges) -> domain_settings::SettingsChang
         assistant_name: wire.assistant_name,
         user_name: text_change(wire.user_name),
         persona: text_change(wire.persona),
+        planner: wire.planner.map(planner_changes).unwrap_or_default(),
     }
 }
 
@@ -276,6 +303,8 @@ pub fn event(event: &domain_schedule::CalendarEvent) -> CalendarEvent {
         location: event.location.clone(),
         notes: event.notes.clone(),
         status: event_status(event.status),
+        busy: event.availability() == Availability::Busy,
+        busy_chosen: event.availability.is_some(),
         source: event.origin.source.clone(),
         external_id: event.origin.external_id.clone(),
         imported: event.origin.is_imported().then(|| ImportedDetails {
@@ -381,12 +410,26 @@ pub async fn save_event(schedule: &ScheduleService, wire: CalendarEventChanges) 
         location: text_change(wire.location),
         notes: text_change(wire.notes),
         status: wire.status.map(to_event_status),
+        availability: wire.busy.map_or(Change::Keep, |busy| Change::Set(availability(busy))),
     };
     let saved = match id {
         Some(id) => schedule.edit_event(id, changes).await?,
         None => schedule.create_event(changes).await?,
     };
     Ok(event(&saved))
+}
+
+fn availability(busy: bool) -> Availability {
+    if busy { Availability::Busy } else { Availability::Free }
+}
+
+pub async fn set_event_busy(schedule: &ScheduleService, given: &str, busy: Option<bool>) -> Result<CalendarEvent> {
+    let id = schedule.resolve_event(given).await?;
+    let changes = domain_schedule::CalendarEventChanges {
+        availability: busy.map_or(Change::Clear, |busy| Change::Set(availability(busy))),
+        ..Default::default()
+    };
+    Ok(event(&schedule.edit_event(id, changes).await?))
 }
 
 pub async fn save_routine(schedule: &ScheduleService, wire: RoutineChanges) -> Result<Routine> {

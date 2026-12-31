@@ -102,7 +102,8 @@ async fn saved_records_keep_their_shape() {
     .unwrap();
     let event: Value = serde_json::from_str(&event).unwrap();
     let keys: Vec<&String> = event.as_object().unwrap().keys().collect();
-    assert_eq!(keys.len(), 10);
+    assert_eq!(keys.len(), 12);
+    assert_eq!((&event["busy"], &event["busy_chosen"]), (&json!(true), &json!(false)));
     assert_eq!(event["all_day"], false);
     assert_eq!(event["status"], "confirmed");
     assert_eq!(event["source"], "user");

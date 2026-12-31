@@ -160,6 +160,12 @@ capabilities! {
         cli: ["schedule", "schedule --from 2027-01-11 --days 14 --all"],
         app: "Schedule, previous and next week, Show cancelled",
     }
+    SetEventBusy {
+        title: "Say whether an event takes up your time",
+        messages: ["set_event_busy"],
+        cli: ["schedule busy ab12 yes", "schedule busy ab12 no", "schedule busy ab12 auto"],
+        app: "Schedule → an event",
+    }
     ViewAudit {
         title: "See everything Friday did, filtered and page by page",
         messages: ["list_audit"],
@@ -173,9 +179,10 @@ capabilities! {
         app: "Settings",
     }
     EditSettings {
-        title: "Change provider, provider for private content, model, names and persona",
+        title: "Change provider, provider for private content, model, names, persona, and how to plan",
         messages: ["update_settings"],
-        cli: ["settings set --provider claude --private-provider ollama --model claude-x --name Friday --user-name boss --persona ''"],
+        cli: ["settings set --provider claude --private-provider ollama --model claude-x --name Friday --user-name boss --persona ''",
+            "settings set --study-hours 09:00-21:00 --study-on sat=10:00-14:00 --study-on sun=off --longest-block 90 --shortest-block 30 --break 15 --daily-limit 180 --buffer 24"],
         app: "Settings",
     }
     InitConfig {
@@ -267,6 +274,7 @@ pub fn of(message: &ClientMessage) -> &'static [Capability] {
         ClientMessage::SaveGoal(_) => &[CreateGoal, EditGoal],
         ClientMessage::SaveTask(_) => &[CreateTask, EditTask],
         ClientMessage::ListSchedule { .. } => &[ViewSchedule],
+        ClientMessage::SetEventBusy { .. } => &[SetEventBusy],
         ClientMessage::ListAudit { .. } => &[ViewAudit],
         ClientMessage::GetSettings => &[ViewSettings],
         ClientMessage::UpdateSettings(_) => &[EditSettings],
@@ -342,7 +350,7 @@ mod tests {
     /// One of each message, built from what the capabilities say exists.
     fn example(kind: &str) -> ClientMessage {
         let mut wire = json!({
-            "text": "x", "conversation": "x", "title": "x", "approval": "x", "approve": true, "name": "x", "type": kind,
+            "text": "x", "conversation": "x", "title": "x", "approval": "x", "approve": true, "name": "x", "event": "x", "type": kind,
         });
         if kind == "update_settings" {
             wire = json!({"type": kind}); // refuses fields it doesn't know

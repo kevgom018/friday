@@ -63,7 +63,7 @@ async fn events_come_from_the_visible_calendars_as_the_user_sees_them() {
             {"id": "a_20270115T130000Z", "status": "confirmed", "summary": "Class <MATE>  3031",
              "description": "<b>Bring</b> a calculator", "location": "Room 104", "htmlLink": "https://www.google.com/calendar/event?eid=1",
              "start": {"dateTime": "2027-01-15T09:00:00-04:00"}, "end": {"dateTime": "2027-01-15T10:20:00-04:00"}},
-            {"id": "trip", "start": {"date": "2027-03-01"}, "end": {"date": "2027-03-03"}},
+            {"id": "trip", "start": {"date": "2027-03-01"}, "end": {"date": "2027-03-03"}, "transparency": "transparent"},
             {"id": "no", "summary": "Declined", "attendees": [{"self": true, "responseStatus": "declined"}],
              "start": {"date": "2027-03-01"}, "end": {"date": "2027-03-02"}},
             {"id": "home", "summary": "Home", "eventType": "workingLocation",
@@ -81,6 +81,7 @@ async fn events_come_from_the_visible_calendars_as_the_user_sees_them() {
         panic!("{items:?}");
     };
     assert_eq!(class.title, "Class <MATE> 3031");
+    assert_eq!((class.free, trip.free), (false, true));
     assert_eq!(class.description.as_deref(), Some("Bring a calculator"));
     assert_eq!((trip.title.as_str(), trip.all_day), ("(no title)", true));
     assert_eq!(
@@ -109,7 +110,7 @@ async fn events_come_from_the_visible_calendars_as_the_user_sees_them() {
     assert!(requests.iter().all(|request| !request.contains("an-access-token")));
     let asked = requests.iter().find(|request| request.contains("/events?")).unwrap();
     assert!(
-        asked.contains("singleEvents=true") && asked.contains("timeMin=2027-01-01T"),
+        asked.contains("singleEvents=true") && asked.contains("transparency") && asked.contains("timeMin=2027-01-01T"),
         "{asked}"
     );
     assert!(

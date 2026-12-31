@@ -22,7 +22,7 @@ use clap::Parser;
 use friday_infrastructure::paths;
 use friday_protocol::ClientMessage;
 
-use args::{Cli, Command, DaemonCommand};
+use args::{Cli, Command, DaemonCommand, ScheduleCommand};
 use link::Place;
 
 #[tokio::main]
@@ -70,7 +70,11 @@ async fn run(cli: Cli) -> Result<()> {
         Command::Board { all } => records::board(place, all).await,
         Command::Goal(command) => records::goal(place, command).await,
         Command::Task(command) => records::task(place, command).await,
-        Command::Schedule { from, days, all } => records::schedule(place, from, days, all).await,
+        Command::Schedule {
+            command: Some(ScheduleCommand::Busy { event, busy }),
+            ..
+        } => records::set_busy(place, event, busy).await,
+        Command::Schedule { from, days, all, .. } => records::schedule(place, from, days, all).await,
         Command::Audit {
             limit,
             outcome,

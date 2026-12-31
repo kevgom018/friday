@@ -92,6 +92,14 @@ pub enum ClientMessage {
         #[serde(default)]
         include_cancelled: bool,
     },
+    /// Whether an event, by id or a unique prefix, takes up the user's time. Missing `busy` lets
+    /// Friday decide again.
+    SetEventBusy {
+        event: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        busy: Option<bool>,
+    },
     /// Newest first. `before` is the id of the last entry already seen, for the next page.
     ListAudit {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -243,6 +251,9 @@ pub enum DaemonMessage {
     Schedule {
         events: Vec<CalendarEvent>,
         routines: Vec<Routine>,
+    },
+    CalendarEvent {
+        event: CalendarEvent,
     },
     Audit {
         items: Vec<AuditEntry>,

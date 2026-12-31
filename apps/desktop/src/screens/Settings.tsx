@@ -1,5 +1,11 @@
 import { useState } from "react";
-import type { KeyInfo, KeyUse, Settings as SettingsRecord } from "../protocol";
+import type {
+  KeyInfo,
+  KeyUse,
+  PlannerChanges,
+  PlannerSettings,
+  Settings as SettingsRecord,
+} from "../protocol";
 import { APPEARANCES, type Appearance } from "../state/appearance";
 import { useChange, useFriday, useRead } from "../state/friday";
 import { Action, Badge, Choice, Field, Problem, ScreenHeader } from "../ui/parts";
@@ -21,6 +27,7 @@ export function Settings({ appearance, onAppearance }: Props) {
             <Location settings={settings} />
             {/* A new key makes a new form when the file changes elsewhere. */}
             <Assistant key={JSON.stringify(settings)} settings={settings} />
+            <Planning key={JSON.stringify(settings.planner)} planner={settings.planner} />
             <Connections />
             {host && <Keys keys={settings.keys} />}
           </>
@@ -128,6 +135,96 @@ function Assistant({ settings }: { settings: SettingsRecord }) {
         <Problem>{error}</Problem>
         <footer>
           <Action tone="primary" type="submit" isDisabled={busy || !isChanged}>
+            Save
+          </Action>
+        </footer>
+      </form>
+    </section>
+  );
+}
+
+const DAYS = [
+  { id: "mon", label: "Monday" },
+  { id: "tue", label: "Tuesday" },
+  { id: "wed", label: "Wednesday" },
+  { id: "thu", label: "Thursday" },
+  { id: "fri", label: "Friday" },
+  { id: "sat", label: "Saturday" },
+  { id: "sun", label: "Sunday" },
+] as const;
+
+type Numbers =
+  "longest_block_minutes" | "shortest_block_minutes" | "break_minutes" | "daily_minutes" | "buffer_hours";
+
+const NUMBERS: { id: Numbers; label: string }[] = [
+  { id: "longest_block_minutes", label: "Longest block (minutes)" },
+  { id: "shortest_block_minutes", label: "Shortest block (minutes)" },
+  { id: "break_minutes", label: "Break between blocks (minutes)" },
+  { id: "daily_minutes", label: "Most work in a day (minutes)" },
+  { id: "buffer_hours", label: "Done before a deadline (hours)" },
+];
+
+function Planning({ planner }: { planner: PlannerSettings }) {
+  const [form, setForm] = useState(planner);
+  const { busy, error, send } = useChange();
+  const set = (changes: Partial<PlannerSettings>) => setForm({ ...form, ...changes });
+  const days: Record<string, string> = {};
+  for (const { id } of DAYS) {
+    const hours = form.days[id]?.trim() ?? "";
+    if (hours !== (planner.days[id] ?? "")) days[id] = hours;
+  }
+  const numbers = NUMBERS.filter(({ id }) => form[id] !== planner[id]).map(({ id }) => [id, form[id]]);
+  const changes: PlannerChanges = {
+    ...(form.study_hours === planner.study_hours ? {} : { study_hours: form.study_hours }),
+    ...(Object.keys(days).length > 0 ? { days } : {}),
+    ...Object.fromEntries(numbers),
+  };
+  return (
+    <section className="panel" aria-labelledby="planning">
+      <h2 id="planning">Planning</h2>
+      <p className="hint">
+        When and how you like to work. Friday plans around your events, routines and sleep, and asks before
+        anything goes in your schedule.
+      </p>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          void send({ type: "update_settings", models: {}, planner: changes });
+        }}
+      >
+        <Field
+          label="Study hours"
+          mono
+          value={form.study_hours}
+          onChange={(study_hours) => set({ study_hours })}
+          hint="Such as 09:00-21:00. Days below can be different, or “off”."
+        />
+        <div className="field-grid">
+          {DAYS.map(({ id, label }) => (
+            <Field
+              key={id}
+              label={label}
+              mono
+              placeholder="the same"
+              value={form.days[id] ?? ""}
+              onChange={(hours) => set({ days: { ...form.days, [id]: hours } })}
+            />
+          ))}
+        </div>
+        <div className="field-grid">
+          {NUMBERS.map(({ id, label }) => (
+            <Field
+              key={id}
+              label={label}
+              type="number"
+              value={String(form[id])}
+              onChange={(text) => set({ [id]: Math.max(0, Math.round(Number(text))) })}
+            />
+          ))}
+        </div>
+        <Problem>{error}</Problem>
+        <footer>
+          <Action tone="primary" type="submit" isDisabled={busy || Object.keys(changes).length === 0}>
             Save
           </Action>
         </footer>

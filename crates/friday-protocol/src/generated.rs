@@ -44,6 +44,8 @@ fn typescript() -> String {
         Integration,
         IntegrationState,
         KeySource,
+        PlannerChanges,
+        PlannerSettings,
         ProviderInfo,
         KeyUse,
         KeyInfo,

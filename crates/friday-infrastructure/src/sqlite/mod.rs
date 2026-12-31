@@ -28,6 +28,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0004_private_conversations.sql"),
     include_str!("migrations/0005_imported_tasks.sql"),
     include_str!("migrations/0006_imported_events.sql"),
+    include_str!("migrations/0007_event_availability.sql"),
 ];
 
 pub struct Database {

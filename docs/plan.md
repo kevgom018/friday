@@ -19,8 +19,8 @@ the reasons behind major choices are in [decisions/](decisions/README.md).
 | 1 | Daemon, CLI, providers, agent loop | Done |
 | 2 | Database: saved conversations, work board, schedule, audit log, event stream | Done |
 | 3 | Desktop app v1 | Done |
-| 4 | Web access and read-only integrations: calendars, email, Moodle | Built; left to check with the real accounts |
-| 5 | Planner and calendar writes | Planned |
+| 4 | Web access and read-only integrations: calendars, email, Moodle | Done |
+| 5 | Planner and calendar writes | In progress |
 | 10 | Remote access and iPhone, with the Mac as the server; automatic backups | Planned |
 | 11 | Cloud storage on Supabase Postgres | Planned |
 | 6 | Voice | Planned |
@@ -181,6 +181,32 @@ The core feature ([ADR 0010](decisions/0010-planner-llm-estimates-code-schedules
 - **Done when** Friday proposes a sensible two-week study plan for a real exam around a
   real calendar, and writes it after approval.
 
+Agreed on 2026-12-31:
+
+- Plans always live in Friday's own schedule. Copying them to a calendar is optional, and goes to a
+  separate "Friday" Google calendar that the user creates. The published Outlook link can't be written to.
+- Google's [terms for AI tools](https://workspace.google.com/terms/ai-tools) (from February 1, 2027)
+  say that a program driven by an AI agent must use Google's own MCP servers. So writing goes through
+  those, is built switched off, and waits for the owner to try it. **The reading built in phase 4 uses
+  the direct API**, and needs a decision of its own before that date.
+- Preferences are in `[planner]` in `friday.toml`. The user approves a whole plan, after moving or
+  dropping single blocks.
+- An event marked free, or all day, doesn't take up time unless the user says so.
+- The nightly run is the first moment the Mac is awake after 03:00, and only makes proposals.
+- The scheduler, not the model, decides how early to start (a change to ADR 0010).
+
+Progress, by slice:
+
+| Slice | Delivers | Status |
+| --- | --- | --- |
+| a | Preferences; whether an event takes up time; free time | Done |
+| b | The scheduler; proposals to approve, edit, decline and undo, in Friday's own schedule | Planned |
+| c | Goals and exams into tasks with estimates; how early to start | Planned |
+| d | Copying an approved plan to a calendar, switched off | Planned |
+| e | Re-planning: missed blocks, what's new, the nightly run | Planned |
+| f | Study material and milestones | Planned |
+| g | Docs and an end-to-end run | Planned |
+
 ### 10. Remote access and iPhone
 
 Use Friday from the iPhone, anywhere, with the same memory, while the Mac acts as the
@@ -262,9 +288,10 @@ Everything local ([ADR 0012](decisions/0012-local-speech.md)).
 
 ## Open questions
 
-- Phase 4: will UPR's Microsoft 365 allow a personal app to read mail and calendar? If not, does it
-  let people publish their calendar and forward their mail? Both ways are built.
-- Phase 5: which calendar do plans get written to (Google, Outlook, or Friday's own)?
+- Phase 4: will UPR's Microsoft 365 allow a personal app to read mail, or forwarding it? Publishing
+  the calendar works.
+- Phase 5: how should reading Google Calendar and Gmail respond to Google's terms from February 1,
+  2027: through Google's MCP servers, or not at all?
 - Phase 10: iPhone client as an installable web app (no Apple developer account; web
   push for approvals) or a native Tauri iOS app (shares the desktop UI; the $99/year
   Apple Developer Program, or reinstalling every 7 days)?

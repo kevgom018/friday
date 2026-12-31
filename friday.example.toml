@@ -69,6 +69,23 @@ kind = "tavily"
 [moodle]
 url = "https://online.upr.edu"
 
+# When and how you like to work. Friday plans blocks of work in these hours, around your events,
+# routines and sleep, and never without asking you.
+[planner]
+# "off" for no hours at all. Hours can go on past midnight: "18:00-01:00".
+study_hours = "09:00-21:00"
+longest_block_minutes = 90
+shortest_block_minutes = 30
+break_minutes = 15
+# Most work to plan in one day.
+daily_minutes = 180
+# How long before its deadline work should be done.
+buffer_hours = 24
+# Days that are different.
+# [planner.days]
+# sat = "10:00-14:00"
+# sun = "off"
+
 # An integration: an MCP server Friday may use after you connect it, with
 # `friday integrations connect weather` or in Settings. It's a program that runs as you.
 # [integrations.weather]

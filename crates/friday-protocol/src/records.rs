@@ -219,6 +219,12 @@ pub struct CalendarEvent {
     pub location: Option<String>,
     pub notes: Option<String>,
     pub status: EventStatus,
+    /// Whether it takes up the user's time, so that nothing is planned then.
+    #[serde(default)]
+    pub busy: bool,
+    /// The user said so. Otherwise Friday decided, from how its calendar marks it.
+    #[serde(default)]
+    pub busy_chosen: bool,
     pub source: String,
     pub external_id: Option<String>,
     /// For an event from `source`, which owns its title, times, place and this.
@@ -241,6 +247,8 @@ pub struct CalendarEventChanges {
     pub location: Option<String>,
     pub notes: Option<String>,
     pub status: Option<EventStatus>,
+    /// Whether it takes up the user's time.
+    pub busy: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -397,6 +405,52 @@ pub struct Settings {
     pub assistant_name: String,
     pub user_name: Option<String>,
     pub persona: Option<String>,
+    #[serde(default)]
+    pub planner: PlannerSettings,
+}
+
+/// When and how the user likes to work.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct PlannerSettings {
+    /// Local `HH:MM-HH:MM`, or `off`.
+    pub study_hours: String,
+    /// Weekdays that are different, such as `sat`.
+    pub days: BTreeMap<String, String>,
+    pub longest_block_minutes: u32,
+    pub shortest_block_minutes: u32,
+    pub break_minutes: u32,
+    pub daily_minutes: u32,
+    pub buffer_hours: u32,
+}
+
+/// What's missing is left alone.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(default, deny_unknown_fields)]
+pub struct PlannerChanges {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub study_hours: Option<String>,
+    /// By weekday. An empty string makes the day like the others.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    #[cfg_attr(test, ts(optional, as = "Option<BTreeMap<String, String>>"))]
+    pub days: BTreeMap<String, String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub longest_block_minutes: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub shortest_block_minutes: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub break_minutes: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub daily_minutes: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub buffer_hours: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -448,4 +502,7 @@ pub struct SettingsChanges {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub persona: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub planner: Option<PlannerChanges>,
 }

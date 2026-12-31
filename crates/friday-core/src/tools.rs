@@ -207,7 +207,8 @@ impl Tool for ListSchedule {
             "List events in a date range plus the user's active weekly routines (sleep, classes, \
              gym...), with ids. Times are local with their UTC offset. Events with `imported` were \
              copied from the calendar in `source`, such as Google; `gone` means cancelled or removed \
-             there. Work that's due is in list_work, not here.",
+             there. `busy` says whether an event takes up the user's time. Work that's due is in list_work, \
+             not here.",
             json!({
                 "from": { "type": "string", "description": "Local YYYY-MM-DD (or date-time). Default: today." },
                 "days": { "type": "integer", "description": "How many days to cover. Default 7, at most 62." },
@@ -246,7 +247,8 @@ impl Tool for SaveEvent {
             "save_event",
             "Create an event in Friday's own schedule (an exam, appointment or one-off commitment), \
              or update one by id. Cancel with status cancelled. This does not touch the user's \
-             external calendars, so an imported event's title, time and place can't be changed.",
+             external calendars, so an imported event's title, time and place can't be changed. Nothing is \
+             planned during an event that's busy.",
             json!({
                 "id": id_property("event"),
                 "title": { "type": "string", "description": "Required for a new event." },
@@ -255,7 +257,8 @@ impl Tool for SaveEvent {
                 "all_day": { "type": "boolean" },
                 "location": { "type": "string", "description": CLEAR },
                 "notes": { "type": "string", "description": CLEAR },
-                "status": { "type": "string", "enum": ["confirmed", "cancelled"] }
+                "status": { "type": "string", "enum": ["confirmed", "cancelled"] },
+                "busy": { "type": "boolean", "description": "Whether it takes up the user's time. Leave out unless the user says." }
             }),
             &[],
         )

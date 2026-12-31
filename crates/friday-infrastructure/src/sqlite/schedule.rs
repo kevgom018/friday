@@ -5,16 +5,16 @@ use async_trait::async_trait;
 use chrono::{DateTime, SecondsFormat, Utc};
 use friday_domain::Timestamp;
 use friday_domain::schedule::{
-    CalendarEvent, CalendarEventState, ClockTime, EventDetails, EventId, EventRepository, EventStatus, Routine,
-    RoutineId, RoutineKind, RoutineRepository, RoutineState, TimeSpan, Weekdays,
+    Availability, CalendarEvent, CalendarEventState, ClockTime, EventDetails, EventId, EventRepository, EventStatus,
+    Routine, RoutineId, RoutineKind, RoutineRepository, RoutineState, TimeSpan, Weekdays,
 };
 use friday_domain::work::{Edit, Origin, Reconcile};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
-use super::{Database, read, timestamp, title};
+use super::{Database, read, read_optional, timestamp, title};
 
 const EVENT_COLUMNS: &str = "id, title, starts_at, ends_at, all_day, location, notes, status, source, external_id, \
-                             description, link, gone";
+                             description, link, gone, shown_as, availability";
 const ROUTINE_COLUMNS: &str = "id, title, kind, days, start_time, end_time, active, notes";
 
 fn utc(instant: DateTime<Utc>) -> String {
@@ -39,7 +39,9 @@ fn event_row(row: &Row<'_>) -> rusqlite::Result<CalendarEvent> {
             description: row.get(10)?,
             link: row.get(11)?,
             gone: row.get(12)?,
+            availability: read(row.get(13)?, Availability::parse)?,
         },
+        availability: read_optional(row.get(14)?, Availability::parse)?,
     }))
 }
 
@@ -64,11 +66,12 @@ fn find_event(db: &Connection, id: EventId) -> Result<Option<CalendarEvent>> {
 fn save_event(db: &Connection, event: &CalendarEvent, now: Timestamp) -> Result<()> {
     db.execute(
         "INSERT INTO events (id, title, starts_at, ends_at, all_day, location, notes, status, source,
-                             external_id, created_at, updated_at, description, link, gone)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11, ?12, ?13, ?14)
+                             external_id, created_at, updated_at, description, link, gone, shown_as,
+                             availability)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11, ?12, ?13, ?14, ?15, ?16)
          ON CONFLICT (id) DO UPDATE SET title = ?2, starts_at = ?3, ends_at = ?4, all_day = ?5,
              location = ?6, notes = ?7, status = ?8, updated_at = ?11, description = ?12, link = ?13,
-             gone = ?14",
+             gone = ?14, shown_as = ?15, availability = ?16",
         params![
             event.id.to_string(),
             event.title.as_str(),
@@ -84,6 +87,8 @@ fn save_event(db: &Connection, event: &CalendarEvent, now: Timestamp) -> Result<
             event.details.description,
             event.details.link,
             event.details.gone,
+            event.details.availability.as_str(),
+            event.availability.map(Availability::as_str),
         ],
     )?;
     Ok(())
@@ -273,6 +278,7 @@ mod tests {
             location: Some("Room 2".into()),
             description: Some("Bring the form".into()),
             link: Some("https://calendar.example/1".into()),
+            availability: Availability::Free,
         };
         let import = async |events: Vec<ImportedEvent>| {
             let found = EventImport { events, complete: true };
@@ -286,6 +292,16 @@ mod tests {
         assert_eq!(import(vec![meeting]).await, 0);
         let saved = list(false).await.remove(0);
         assert_eq!(saved.details.description.as_deref(), Some("Bring the form"));
+        assert_eq!(saved.availability(), Availability::Free);
+        let busy = &mut |event: &mut CalendarEvent| {
+            event.edit(CalendarEventChanges {
+                availability: friday_domain::Change::Set(Availability::Busy),
+                ..Default::default()
+            })
+        };
+        let set = EventRepository::update(&database, saved.id, now(), busy).await.unwrap();
+        assert_eq!(set.as_ref(), Some(&list(false).await[0]));
+        assert_eq!(set.unwrap().availability(), Availability::Busy);
         assert_eq!(import(vec![]).await, 1);
         assert!(list(false).await.is_empty());
         assert!(list(true).await[0].details.gone);

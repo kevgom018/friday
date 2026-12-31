@@ -380,6 +380,18 @@ struct Planned {
     start: When,
     length: TimeDelta,
     is_cancelled: bool,
+    is_free: bool,
+}
+
+/// Outlook's own field says more than the standard one, which calls "working elsewhere" busy.
+fn is_free(event: &Component) -> bool {
+    match event.line("X-MICROSOFT-CDO-BUSYSTATUS") {
+        Some(line) => matches!(
+            line.value.trim().to_ascii_uppercase().as_str(),
+            "FREE" | "WORKINGELSEWHERE"
+        ),
+        None => event.text("TRANSP").trim().eq_ignore_ascii_case("TRANSPARENT"),
+    }
 }
 
 impl Planned {
@@ -411,6 +423,7 @@ impl Planned {
             start,
             length,
             is_cancelled: event.text("STATUS").eq_ignore_ascii_case("CANCELLED"),
+            is_free: is_free(event),
         })
     }
 
@@ -476,6 +489,7 @@ impl Planned {
             description: Some(self.description.clone()),
             // The file has none.
             link: None,
+            free: self.is_free,
         })
     }
 }

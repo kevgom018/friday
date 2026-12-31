@@ -542,6 +542,13 @@ kbd {
   gap: 12px;
 }
 
+.field-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 0 12px;
+  align-items: end;
+}
+
 .choice {
   display: flex;
   align-items: center;

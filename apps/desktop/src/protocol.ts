@@ -31,7 +31,15 @@ export type CalendarEvent = { id: string, title: string,
 /**
  * Local time with UTC offset, e.g. `2027-01-15T09:00-04:00`.
  */
-start: string, end: string, all_day: boolean, location: string | null, notes: string | null, status: EventStatus, source: string, external_id: string | null, 
+start: string, end: string, all_day: boolean, location: string | null, notes: string | null, status: EventStatus, 
+/**
+ * Whether it takes up the user's time, so that nothing is planned then.
+ */
+busy: boolean, 
+/**
+ * The user said so. Otherwise Friday decided, from how its calendar marks it.
+ */
+busy_chosen: boolean, source: string, external_id: string | null, 
 /**
  * For an event from `source`, which owns its title, times, place and this.
  */
@@ -95,6 +103,22 @@ export type IntegrationState = "disconnected" | "connected" | "failing";
 
 export type KeySource = "keychain" | "environment" | "none";
 
+export type PlannerChanges = { study_hours?: string, 
+/**
+ * By weekday. An empty string makes the day like the others.
+ */
+days?: { [key in string]: string }, longest_block_minutes?: number, shortest_block_minutes?: number, break_minutes?: number, daily_minutes?: number, buffer_hours?: number, };
+
+export type PlannerSettings = { 
+/**
+ * Local `HH:MM-HH:MM`, or `off`.
+ */
+study_hours: string, 
+/**
+ * Weekdays that are different, such as `sat`.
+ */
+days: { [key in string]: string }, longest_block_minutes: number, shortest_block_minutes: number, break_minutes: number, daily_minutes: number, buffer_hours: number, };
+
 export type ProviderInfo = { name: string, model: string, };
 
 export type KeyUse = "model" | "search";
@@ -133,13 +157,13 @@ private_provider?: string, providers: Array<ProviderInfo>,
 /**
  * The keys Friday can use. Never the keys themselves, nor whether they're saved.
  */
-keys: Array<KeyInfo>, assistant_name: string, user_name: string | null, persona: string | null, };
+keys: Array<KeyInfo>, assistant_name: string, user_name: string | null, persona: string | null, planner: PlannerSettings, };
 
 export type SettingsChanges = { default_provider?: string, private_provider?: string, 
 /**
  * New models, by provider.
  */
-models: { [key in string]: string }, assistant_name?: string, user_name?: string, persona?: string, };
+models: { [key in string]: string }, assistant_name?: string, user_name?: string, persona?: string, planner?: PlannerChanges, };
 
 export type Task = { id: string, title: string, notes: string | null, status: TaskStatus, priority: number, 
 /**
@@ -168,7 +192,7 @@ known_links?: Array<string>, } | { "kind": "tool_call", seq: number, at: string,
 
 export type WorkItem = "goal" | "task";
 
-export type ClientMessage = { "type": "chat", conversation?: string, text: string, source: string, } | { "type": "cancel_turn", conversation: string, } | { "type": "list_conversations", limit?: number, search?: string, include_archived: boolean, } | { "type": "get_conversation", conversation: string, } | { "type": "rename_conversation", conversation: string, title: string, } | { "type": "archive_conversation", conversation: string, archived: boolean, } | { "type": "delete_conversation", conversation: string, } | { "type": "list_approvals" } | { "type": "answer_approval", approval: string, approve: boolean, source: string, } | { "type": "list_work", include_closed: boolean, } | { "type": "save_goal" } & GoalChanges | { "type": "save_task" } & TaskChanges | { "type": "list_schedule", from?: string, days?: number, include_cancelled: boolean, } | { "type": "list_audit", limit?: number, before?: number, conversation?: string, outcome?: AuditOutcome, } | { "type": "get_settings" } | { "type": "update_settings" } & SettingsChanges | { "type": "init_config" } | { "type": "reload_credentials" } | { "type": "list_integrations" } | { "type": "connect_integration", name: string, } | { "type": "disconnect_integration", name: string, } | { "type": "refresh_integration", name: string, } | { "type": "subscribe" } | { "type": "status" };
+export type ClientMessage = { "type": "chat", conversation?: string, text: string, source: string, } | { "type": "cancel_turn", conversation: string, } | { "type": "list_conversations", limit?: number, search?: string, include_archived: boolean, } | { "type": "get_conversation", conversation: string, } | { "type": "rename_conversation", conversation: string, title: string, } | { "type": "archive_conversation", conversation: string, archived: boolean, } | { "type": "delete_conversation", conversation: string, } | { "type": "list_approvals" } | { "type": "answer_approval", approval: string, approve: boolean, source: string, } | { "type": "list_work", include_closed: boolean, } | { "type": "save_goal" } & GoalChanges | { "type": "save_task" } & TaskChanges | { "type": "list_schedule", from?: string, days?: number, include_cancelled: boolean, } | { "type": "set_event_busy", event: string, busy?: boolean, } | { "type": "list_audit", limit?: number, before?: number, conversation?: string, outcome?: AuditOutcome, } | { "type": "get_settings" } | { "type": "update_settings" } & SettingsChanges | { "type": "init_config" } | { "type": "reload_credentials" } | { "type": "list_integrations" } | { "type": "connect_integration", name: string, } | { "type": "disconnect_integration", name: string, } | { "type": "refresh_integration", name: string, } | { "type": "subscribe" } | { "type": "status" };
 
 export type Event = { "kind": "turn_started", conversation: string, text: string, source: string, } | { "kind": "text_delta", conversation: string, text: string, } | { "kind": "text", conversation: string, text: string, } | { "kind": "tool_started", conversation: string, name: string, input: JsonValue, } | { "kind": "tool_finished", conversation: string, name: string, ok: boolean, } | { "kind": "confirm_requested", approval: Approval, } | { "kind": "approval_resolved", approval: string, conversation: string, approved?: boolean, by?: string, } | { "kind": "turn_finished", conversation: string, ok: boolean, 
 /**
@@ -201,7 +225,7 @@ unfinished?: string,
 /**
  * What Friday is answering right now. It isn't in the transcript until it's done.
  */
-active_turn?: ActiveTurn, } | { "type": "approvals", items: Array<Approval>, } | { "type": "work", goals: Array<Goal>, tasks: Array<Task>, } | { "type": "goal", goal: Goal, } | { "type": "task", task: Task, } | { "type": "schedule", events: Array<CalendarEvent>, routines: Array<Routine>, } | { "type": "audit", items: Array<AuditEntry>, } | { "type": "settings", settings: Settings, } | { "type": "integrations", items: Array<Integration>, } | { "type": "integration", integration: Integration, } | { "type": "event", event: Event, } | { "type": "ok" };
+active_turn?: ActiveTurn, } | { "type": "approvals", items: Array<Approval>, } | { "type": "work", goals: Array<Goal>, tasks: Array<Task>, } | { "type": "goal", goal: Goal, } | { "type": "task", task: Task, } | { "type": "schedule", events: Array<CalendarEvent>, routines: Array<Routine>, } | { "type": "calendar_event", event: CalendarEvent, } | { "type": "audit", items: Array<AuditEntry>, } | { "type": "settings", settings: Settings, } | { "type": "integrations", items: Array<Integration>, } | { "type": "integration", integration: Integration, } | { "type": "event", event: Event, } | { "type": "ok" };
 
 /** Everything the user can do (docs/decisions/0017). `parity.test.tsx` needs an entry for each. */
 export const CAPABILITIES = {
@@ -223,6 +247,7 @@ export const CAPABILITIES = {
   CreateTask: ["save_task"],
   EditTask: ["save_task"],
   ViewSchedule: ["list_schedule"],
+  SetEventBusy: ["set_event_busy"],
   ViewAudit: ["list_audit"],
   ViewSettings: ["get_settings"],
   EditSettings: ["update_settings"],

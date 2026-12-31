@@ -18,6 +18,8 @@ const event = (start: string, end: string): CalendarEvent => ({
   location: null,
   notes: null,
   status: "confirmed",
+  busy: true,
+  busy_chosen: false,
   source: "user",
   external_id: null,
 });

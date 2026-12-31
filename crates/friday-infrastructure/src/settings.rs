@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use friday_domain::Change;
-use friday_domain::settings::{Settings, SettingsChanges, SettingsRepository};
-use toml_edit::{DocumentMut, Item, Table, value};
+use friday_domain::settings::{PlannerChanges, PlannerSettings, Settings, SettingsChanges, SettingsRepository};
+use toml_edit::{DocumentMut, Item, Table, Value, value};
 
 use crate::paths;
 
@@ -77,8 +77,8 @@ fn table<'a>(parent: &'a mut Table, name: &str) -> Result<&'a mut Table> {
 
 /// Sets a value and keeps the comments around it: the one above belongs to the key, the one
 /// after to the value.
-fn set(table: &mut Table, key: &str, text: &str) {
-    let mut new = value(text);
+fn set(table: &mut Table, key: &str, to: impl Into<Value>) {
+    let mut new = value(to);
     match table.get_mut(key) {
         Some(current) => {
             if let (Some(old), Some(new)) = (current.as_value(), new.as_value_mut()) {
@@ -102,6 +102,51 @@ fn change(table: &mut Table, key: &str, change: &Change<String>) {
     }
 }
 
+/// Writes what changed. `now` has the days under the names Friday uses.
+fn edit_planner(root: &mut Table, changes: &PlannerChanges, now: &PlannerSettings) -> Result<()> {
+    if *changes == PlannerChanges::default() {
+        return Ok(());
+    }
+    let planner = table(root, "planner")?;
+    if changes.study_hours.is_some() {
+        set(planner, "study_hours", now.study_hours.as_str());
+    }
+    for (key, changed, minutes) in [
+        (
+            "longest_block_minutes",
+            changes.longest_block_minutes,
+            now.longest_block_minutes,
+        ),
+        (
+            "shortest_block_minutes",
+            changes.shortest_block_minutes,
+            now.shortest_block_minutes,
+        ),
+        ("break_minutes", changes.break_minutes, now.break_minutes),
+        ("daily_minutes", changes.daily_minutes, now.daily_minutes),
+        ("buffer_hours", changes.buffer_hours, now.buffer_hours),
+    ] {
+        if changed.is_some() {
+            set(planner, key, i64::from(minutes));
+        }
+    }
+    if !changes.days.is_empty() {
+        let days = table(planner, "days")?;
+        let gone: Vec<_> = days
+            .iter()
+            .map(|(day, _)| day.to_string())
+            .filter(|day| !now.days.contains_key(day))
+            .collect();
+        for day in gone {
+            days.remove(&day);
+        }
+        for (day, hours) in &now.days {
+            set(days, day, hours.as_str());
+        }
+    }
+    Ok(())
+}
+
 #[async_trait]
 impl SettingsRepository for TomlSettings {
     async fn load(&self) -> Result<Settings> {
@@ -114,7 +159,7 @@ impl SettingsRepository for TomlSettings {
     async fn edit(&self, changes: &SettingsChanges) -> Result<Settings> {
         // With no file yet, start from the annotated example, not a bare one.
         let text = self.read()?.unwrap_or_else(|| EXAMPLE.to_string());
-        self.parse_file(&text)?.edited(changes)?;
+        let edited = self.parse_file(&text)?.edited(changes)?;
 
         let mut document: DocumentMut = text.parse().context("invalid config")?;
         let root = document.as_table_mut();
@@ -133,6 +178,7 @@ impl SettingsRepository for TomlSettings {
         }
         change(assistant, "user_name", &changes.user_name);
         change(assistant, "persona", &changes.persona);
+        edit_planner(root, &changes.planner, &edited.planner)?;
 
         let text = document.to_string();
         // Nothing is written unless what we're about to write loads.
@@ -162,7 +208,7 @@ impl SettingsRepository for TomlSettings {
 mod tests {
     use std::collections::BTreeMap;
 
-    use friday_domain::settings::ProviderSettings;
+    use friday_domain::settings::{PlannerChanges, ProviderSettings};
 
     use super::*;
 
@@ -232,6 +278,41 @@ mod tests {
         };
         assert!(settings.edit(&bad).await.is_err());
         assert_eq!(std::fs::read_to_string(&settings.path).unwrap(), text);
+    }
+
+    #[tokio::test]
+    async fn planning_preferences_are_edited_in_place() {
+        let dir = tempfile::tempdir().unwrap();
+        let settings = TomlSettings {
+            path: dir.path().join("friday.toml"),
+        };
+        settings.create_example().await.unwrap();
+        let edit = async |planner: PlannerChanges| {
+            let changes = SettingsChanges {
+                planner,
+                ..Default::default()
+            };
+            settings.edit(&changes).await.map(|saved| saved.planner)
+        };
+        let day = |hours: &str| PlannerChanges {
+            days: BTreeMap::from([("Sunday".into(), hours.into())]),
+            ..Default::default()
+        };
+        let saved = edit(PlannerChanges {
+            study_hours: Some("16:00-22:00".into()),
+            daily_minutes: Some(240),
+            ..day("off")
+        });
+        let saved = saved.await.unwrap();
+        assert_eq!((saved.study_hours.as_str(), saved.daily_minutes), ("16:00-22:00", 240));
+        assert_eq!(saved.days, BTreeMap::from([("sun".into(), "off".into())]));
+        let text = std::fs::read_to_string(&settings.path).unwrap();
+        assert!(
+            text.contains("# Most work to plan in one day.\ndaily_minutes = 240"),
+            "{text}"
+        );
+        assert!(edit(day("")).await.unwrap().days.is_empty());
+        assert!(edit(day("late")).await.is_err());
     }
 
     #[tokio::test]

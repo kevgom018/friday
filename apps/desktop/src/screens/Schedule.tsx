@@ -6,7 +6,7 @@ import { Button, Dialog, DialogTrigger, Popover } from "react-aria-components";
 import { addDays, isoDate, startOfDay, time, words } from "../format";
 import type { CalendarEvent, Routine } from "../protocol";
 import { useChange, useFriday, useRead } from "../state/friday";
-import { Action, Badge, IconAction, Problem, ScreenHeader, Toggle } from "../ui/parts";
+import { Action, Badge, Choice, IconAction, Problem, ScreenHeader, Toggle } from "../ui/parts";
 import { eventsOn, monday, place, routinesOn } from "./week";
 
 const HOURS = Array.from({ length: 24 }, (_, hour) => hour);
@@ -131,6 +131,36 @@ function RoutineBand({ routine, style }: { routine: Routine; style: React.CSSPro
   );
 }
 
+const BUSY = [
+  { id: "auto", label: "Decide by itself" },
+  { id: "yes", label: "Busy" },
+  { id: "no", label: "Free" },
+] as const;
+
+/** Whether Friday plans around it. */
+function TakesTime({ event }: { event: CalendarEvent }) {
+  const { error, send } = useChange();
+  const now = event.busy ? "Friday plans around this." : "Friday may plan work during this.";
+  return (
+    <>
+      <Choice
+        label="Your time"
+        value={event.busy_chosen ? (event.busy ? "yes" : "no") : "auto"}
+        options={BUSY}
+        onChange={(choice) =>
+          send({
+            type: "set_event_busy",
+            event: event.id,
+            busy: choice === "auto" ? undefined : choice === "yes",
+          })
+        }
+      />
+      <p className="hint">{now}</p>
+      <Problem>{error}</Problem>
+    </>
+  );
+}
+
 function EventButton({ event }: { event: CalendarEvent }) {
   const start = new Date(event.start);
   const end = new Date(event.end);
@@ -160,6 +190,7 @@ function EventButton({ event }: { event: CalendarEvent }) {
           {event.notes && <p>{event.notes}</p>}
           {imported?.description && <p className="description">{imported.description}</p>}
           {imported && <p className="mono hint">{words(event.source)}</p>}
+          {!isCancelled && <TakesTime event={event} />}
           {link && host && (
             <Action onPress={() => run(() => host.openLink(link))}>Open in {words(event.source)}</Action>
           )}

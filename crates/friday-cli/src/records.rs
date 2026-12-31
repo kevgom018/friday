@@ -8,7 +8,7 @@ use friday_protocol::{
     Routine, Task, TaskChanges, TaskStatus,
 };
 
-use crate::args::{GoalCommand, GoalFields, TaskCommand, TaskFields};
+use crate::args::{Busy, GoalCommand, GoalFields, TaskCommand, TaskFields};
 use crate::link::{Link, Place, unexpected};
 use crate::render::{dim, local_time, short};
 
@@ -126,6 +126,22 @@ pub async fn schedule(place: &Place, from: Option<String>, days: u32, include_ca
     }
 }
 
+pub async fn set_busy(place: &Place, event: String, busy: Busy) -> Result<()> {
+    let busy = match busy {
+        Busy::Yes => Some(true),
+        Busy::No => Some(false),
+        Busy::Auto => None,
+    };
+    let set = ClientMessage::SetEventBusy { event, busy };
+    match Link::open(place).await?.request(set).await? {
+        DaemonMessage::CalendarEvent { event } => {
+            println!("{}", event_line(&event));
+            Ok(())
+        }
+        other => unexpected(other),
+    }
+}
+
 pub async fn audit(place: &Place, list: ClientMessage) -> Result<()> {
     match Link::open(place).await?.request(list).await? {
         DaemonMessage::Audit { items } => {
@@ -196,7 +212,7 @@ fn priority(priority: u8) -> Option<&'static str> {
     }
 }
 
-fn duration(minutes: u32) -> String {
+pub fn duration(minutes: u32) -> String {
     match (minutes / 60, minutes % 60) {
         (0, minutes) => format!("{minutes} min"),
         (hours, 0) => format!("{hours} h"),
@@ -233,7 +249,16 @@ fn event_line(event: &CalendarEvent) -> String {
             gone = format!(" [no longer in {}]", event.source);
         }
     }
-    format!("{day}  {time:<11}  {}{cancelled}{gone}{place}{from}", event.title)
+    let free = if event.busy {
+        String::new()
+    } else {
+        format!("  {}", dim("free"))
+    };
+    format!(
+        "{}  {day}  {time:<11}  {}{cancelled}{gone}{free}{place}{from}",
+        short(&event.id),
+        event.title
+    )
 }
 
 fn routine_line(routine: &Routine) -> String {

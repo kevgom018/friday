@@ -21,7 +21,8 @@ fn everything(command: &Command, path: &str, found: &mut BTreeSet<String>) {
         leaf = false;
         everything(sub, &name(sub), found);
     }
-    if leaf {
+    // `friday schedule` does something by itself, besides having commands under it.
+    if leaf || (!path.is_empty() && !command.is_subcommand_required_set()) {
         found.insert(path.to_string());
         for arg in command.get_arguments() {
             let id = arg.get_id().as_str();

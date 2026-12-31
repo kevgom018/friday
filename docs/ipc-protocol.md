@@ -250,6 +250,18 @@ estimate. The reply is the saved record. A task copied from an account has `impo
 copied from a calendar has `imported`, as tasks do; with `gone`, it's listed only with
 `include_cancelled`.
 
+An event has `busy`, whether it takes up the user's time, and `busy_chosen`, whether the user said
+so or Friday worked it out.
+
+### set_event_busy
+
+```json
+{"type": "set_event_busy", "event": "ab12", "busy": false}
+{"type": "calendar_event", "event": {"id": "ab12...", "busy": false, "busy_chosen": true, "...": "..."}}
+```
+
+Without `busy`, Friday decides again.
+
 ### list_audit
 
 ```json
@@ -278,7 +290,8 @@ page, send the last `id` as `before`.
 
 `update_settings` edits `friday.toml`, keeping its comments, and applies the change at once
 (running turns finish as they began). An empty string clears `private_provider`, `user_name` or
-`persona`. `keys` lists what a key can be saved for, not whether there is one.
+`persona`. `planner` has the [preferences for planning](configuration.md#planner), and in an update
+only those that change; an empty string in its `days` makes that day like the others. `keys` lists what a key can be saved for, not whether there is one.
 Unknown fields are refused: in particular a provider's address can only be changed in the
 file, because pointing a provider at another server would send it the user's key.
 

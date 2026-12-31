@@ -33,9 +33,10 @@ each thing is done in the app, to see that it sends these messages.
 | Create a task | `friday task add 'Read chapter 7' --status todo --priority high --due 2027-01-15 --minutes 90 --goal ab12 --notes ''` | Work board → New task | `save_task` |
 | Edit, keep, pause, reprioritize, finish or drop a task | `friday task edit ab12 --title 'Read' --status done --priority normal --due '' --minutes 0 --goal '' --notes ''` | Work board → a task | `save_task` |
 | See events and routines, cancelled ones too | `friday schedule`<br>`friday schedule --from 2027-01-11 --days 14 --all` | Schedule, previous and next week, Show cancelled | `list_schedule` |
+| Say whether an event takes up your time | `friday schedule busy ab12 yes`<br>`friday schedule busy ab12 no`<br>`friday schedule busy ab12 auto` | Schedule → an event | `set_event_busy` |
 | See everything Friday did, filtered and page by page | `friday audit`<br>`friday audit --outcome declined --conversation ab12 --before 40 -n 10` | Audit, filters, Show older | `list_audit` |
 | See the settings and where they are | `friday settings show`<br>`friday config path` | Settings | `get_settings` |
-| Change provider, provider for private content, model, names and persona | `friday settings set --provider claude --private-provider ollama --model claude-x --name Friday --user-name boss --persona ''` | Settings | `update_settings` |
+| Change provider, provider for private content, model, names, persona, and how to plan | `friday settings set --provider claude --private-provider ollama --model claude-x --name Friday --user-name boss --persona ''`<br>`friday settings set --study-hours 09:00-21:00 --study-on sat=10:00-14:00 --study-on sun=off --longest-block 90 --shortest-block 30 --break 15 --daily-limit 180 --buffer 24` | Settings | `update_settings` |
 | Create the annotated friday.toml | `friday config init` | Settings → Create friday.toml (when there is none) | `init_config` |
 | Save a key in the OS keychain, for a model provider or web search | `friday auth set gemini`<br>`friday auth set tavily` | Settings → Keys → Save | `reload_credentials` |
 | Remove a saved key | `friday auth remove gemini` | Settings → Keys → Remove | `reload_credentials` |
@@ -82,7 +83,7 @@ above says where everything is.
 - **Audit**: what Friday did, by outcome or conversation.
 - **The sidebar** hides with the button beside the window's own (or ⌘B), and stays hidden
   until you bring it back. The button then shows how many approvals are waiting.
-- **Settings**: provider, model, names and persona, saved to `friday.toml` with your comments
+- **Settings**: provider, model, names, persona and how you like to plan, saved to `friday.toml` with your comments
   kept; connections to other services; keys, saved to the OS keychain; dark, light or system appearance.
 
 | Keys | |
@@ -178,6 +179,10 @@ friday schedule --from 2027-01-11 --days 14
 ```
 
 Events and routines are created by telling Friday, in either client.
+
+An event takes up your time, so that nothing is planned then, unless it's an all-day one or its
+calendar marks it as free (or "working elsewhere"). If that's wrong for an event, say so: `friday
+schedule busy <event> yes`, `no`, or `auto` to let Friday decide again; in the app, click the event.
 
 The tools change only Friday's records, never your external calendars, so they don't ask
 for confirmation; nothing is ever deleted, and every call is audited

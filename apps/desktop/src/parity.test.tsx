@@ -6,7 +6,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { CAPABILITIES } from "./protocol";
-import { APPROVAL, CHAT, FakeFriday, GOAL, MOODLE, start, TASK, WEATHER } from "./test/fake";
+import { APPROVAL, CHAT, EVENT, FakeFriday, GOAL, MOODLE, start, TASK, WEATHER } from "./test/fake";
 
 type App = ReturnType<typeof start>;
 type Way = {
@@ -253,6 +253,20 @@ const WAYS: Record<keyof typeof CAPABILITIES, Way> = {
       expect(first?.from).not.toBe(second?.from);
     },
   },
+  SetEventBusy: {
+    at: "/schedule",
+    given: (friday) => {
+      friday.events = [EVENT];
+    },
+    do: async (app) => {
+      await app.user.click(await button(/Dentist/));
+      await screen.findByText("Friday plans around this.");
+      await pick(app, /Your time/, "Free");
+      expect(app.friday.all("set_event_busy")).toEqual([
+        { type: "set_event_busy", event: EVENT.id, busy: false },
+      ]);
+    },
+  },
   ViewAudit: {
     at: "/audit",
     given: (friday) => {
@@ -300,6 +314,34 @@ const WAYS: Record<keyof typeof CAPABILITIES, Way> = {
           persona: "Dry humor",
         },
       ]);
+
+      const planning = within(screen.getByRole("region", { name: "Planning" }));
+      const retype = async (label: string, text: string) => {
+        await app.user.clear(planning.getByLabelText(label));
+        if (text) await app.user.type(planning.getByLabelText(label), text);
+      };
+      await retype("Study hours", "16:00-22:00");
+      await retype("Saturday", "10:00-14:00");
+      await retype("Sunday", "");
+      await retype("Longest block (minutes)", "60");
+      await retype("Shortest block (minutes)", "20");
+      await retype("Break between blocks (minutes)", "10");
+      await retype("Most work in a day (minutes)", "240");
+      await retype("Done before a deadline (hours)", "12");
+      await app.user.click(planning.getByRole("button", { name: "Save" }));
+      expect(app.friday.all("update_settings")[1]).toEqual({
+        type: "update_settings",
+        models: {},
+        planner: {
+          study_hours: "16:00-22:00",
+          days: { sat: "10:00-14:00", sun: "" },
+          longest_block_minutes: 60,
+          shortest_block_minutes: 20,
+          break_minutes: 10,
+          daily_minutes: 240,
+          buffer_hours: 12,
+        },
+      });
     },
   },
   InitConfig: {

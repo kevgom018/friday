@@ -7,10 +7,11 @@ use friday_application::ports::SecretStore;
 use friday_domain::settings::SettingsRepository;
 use friday_infrastructure::secrets::Keychain;
 use friday_infrastructure::settings::TomlSettings;
-use friday_protocol::{ClientMessage, DaemonMessage, Settings, SettingsChanges};
+use friday_protocol::{ClientMessage, DaemonMessage, PlannerChanges, Settings, SettingsChanges};
 
-use crate::args::{AuthCommand, ConfigCommand, SettingsCommand};
+use crate::args::{AuthCommand, ConfigCommand, PlannerFields, SettingsCommand};
 use crate::link::{Link, Place, expect_ok, unexpected};
+use crate::records::duration;
 use crate::render::{dim, secret};
 
 pub async fn settings(place: &Place, command: SettingsCommand) -> Result<()> {
@@ -20,7 +21,7 @@ pub async fn settings(place: &Place, command: SettingsCommand) -> Result<()> {
             print(&request(&mut link, ClientMessage::GetSettings).await?);
             return Ok(());
         }
-        SettingsCommand::Set(fields) => fields,
+        SettingsCommand::Set(fields) => *fields,
     };
     let mut models = BTreeMap::new();
     if let Some(model) = fields.model {
@@ -37,9 +38,24 @@ pub async fn settings(place: &Place, command: SettingsCommand) -> Result<()> {
         assistant_name: fields.name,
         user_name: fields.user_name,
         persona: fields.persona,
+        planner: planner_changes(fields.planner),
     });
     print(&request(&mut link, update).await?);
     Ok(())
+}
+
+/// `None` when there are none, so that an older daemon isn't told about something it doesn't know.
+fn planner_changes(fields: PlannerFields) -> Option<PlannerChanges> {
+    let changes = PlannerChanges {
+        study_hours: fields.study_hours,
+        days: fields.study_on.into_iter().collect(),
+        longest_block_minutes: fields.longest_block,
+        shortest_block_minutes: fields.shortest_block,
+        break_minutes: fields.pause,
+        daily_minutes: fields.daily_limit,
+        buffer_hours: fields.buffer,
+    };
+    (changes != PlannerChanges::default()).then_some(changes)
 }
 
 async fn request(link: &mut Link, message: ClientMessage) -> Result<Settings> {
@@ -71,6 +87,17 @@ fn print(settings: &Settings) {
     println!("name        {}", settings.assistant_name);
     println!("user name   {}", settings.user_name.as_deref().unwrap_or("(not set)"));
     println!("persona     {}", settings.persona.as_deref().unwrap_or("(not set)"));
+    let planner = &settings.planner;
+    let days = planner.days.iter().map(|(day, hours)| format!(", {day} {hours}"));
+    println!("study hours {}{}", planner.study_hours, days.collect::<String>());
+    println!(
+        "planning    blocks of {} to {} min, {} min breaks, at most {} a day, done {} h before a deadline",
+        planner.shortest_block_minutes,
+        planner.longest_block_minutes,
+        planner.break_minutes,
+        duration(planner.daily_minutes),
+        planner.buffer_hours,
+    );
 }
 
 pub async fn auth(place: &Place, command: AuthCommand) -> Result<()> {

@@ -52,6 +52,8 @@ struct Event {
     is_all_day: bool,
     #[serde(default)]
     is_cancelled: bool,
+    /// `free`, `tentative`, `busy`, `oof`, `workingElsewhere` or `unknown`.
+    show_as: Option<String>,
     location: Option<Location>,
     response_status: Option<Response>,
     web_link: Option<String>,
@@ -168,7 +170,7 @@ impl GraphReader {
             ("$top", EVENTS_PER_PAGE),
             (
                 "$select",
-                "id,subject,bodyPreview,start,end,isAllDay,isCancelled,location,responseStatus,webLink",
+                "id,subject,bodyPreview,start,end,isAllDay,isCancelled,showAs,location,responseStatus,webLink",
             ),
         ];
         let mut items = Items::default();
@@ -292,6 +294,7 @@ impl Event {
             location: location.map(|name| one_line(&name)),
             description: Some(description.chars().take(LONGEST_DESCRIPTION).collect()),
             link: self.web_link,
+            free: matches!(self.show_as.as_deref(), Some("free" | "workingElsewhere")),
         })
     }
 }

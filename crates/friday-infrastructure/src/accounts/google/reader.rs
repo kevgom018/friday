@@ -86,6 +86,9 @@ struct Event {
     end: Option<When>,
     #[serde(default)]
     event_type: String,
+    /// `transparent` for events that are shown as free. Usually left out.
+    #[serde(default)]
+    transparency: String,
     #[serde(default)]
     attendees: Vec<Attendee>,
 }
@@ -216,6 +219,7 @@ impl GoogleReader {
                     (
                         "fields",
                         "nextPageToken,items(id,status,summary,description,location,htmlLink,start,end,eventType,\
+                         transparency,\
                          attendees(self,responseStatus))",
                     ),
                 ];
@@ -338,6 +342,7 @@ impl Event {
             location: Some(one_line(&self.location)),
             description: Some(plain(&self.description).chars().take(LONGEST_DESCRIPTION).collect()),
             link: self.html_link,
+            free: self.transparency == "transparent" || self.event_type == "birthday",
         })
     }
 }

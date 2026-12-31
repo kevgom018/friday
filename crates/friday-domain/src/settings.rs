@@ -9,6 +9,8 @@ use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 
 use crate::integrations::{Account, IntegrationName};
+use crate::planning::{Preferences, weekday};
+use crate::schedule::short_name;
 use crate::shared::Change;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -32,6 +34,8 @@ pub struct Settings {
     pub google: GoogleSettings,
     #[serde(default)]
     pub outlook: OutlookSettings,
+    #[serde(default)]
+    pub planner: PlannerSettings,
     /// Other people's MCP servers the user wants to be able to connect.
     #[serde(default)]
     pub integrations: BTreeMap<IntegrationName, IntegrationSettings>,
@@ -108,6 +112,90 @@ impl Default for MoodleSettings {
             token_env: Some("MOODLE_TOKEN".into()),
         }
     }
+}
+
+/// When and how the user likes to work, as they wrote it. [`PlannerSettings::preferences`] has
+/// the checked version.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct PlannerSettings {
+    /// `HH:MM-HH:MM`, or `off`.
+    pub study_hours: String,
+    /// Days that are different, such as `sat = "10:00-14:00"` or `sun = "off"`.
+    pub days: BTreeMap<String, String>,
+    pub longest_block_minutes: u32,
+    pub shortest_block_minutes: u32,
+    pub break_minutes: u32,
+    pub daily_minutes: u32,
+    /// How long before its deadline work should be done.
+    pub buffer_hours: u32,
+}
+
+impl Default for PlannerSettings {
+    fn default() -> Self {
+        Self {
+            study_hours: "09:00-21:00".into(),
+            days: BTreeMap::new(),
+            longest_block_minutes: 90,
+            shortest_block_minutes: 30,
+            break_minutes: 15,
+            daily_minutes: 180,
+            buffer_hours: 24,
+        }
+    }
+}
+
+impl PlannerSettings {
+    pub fn preferences(&self) -> Result<Preferences> {
+        let minutes = [
+            self.longest_block_minutes,
+            self.shortest_block_minutes,
+            self.break_minutes,
+            self.daily_minutes,
+        ];
+        Preferences::new(&self.study_hours, &self.days, minutes, self.buffer_hours).context("[planner]")
+    }
+
+    fn edited(&self, changes: &PlannerChanges) -> Result<Self> {
+        let mut planner = self.clone();
+        if let Some(hours) = &changes.study_hours {
+            planner.study_hours = hours.trim().to_string();
+        }
+        for (day, hours) in &changes.days {
+            let day = short_name(weekday(day)?);
+            // However it's written in the file.
+            planner
+                .days
+                .retain(|known, _| weekday(known).ok().map(short_name) != Some(day));
+            if !hours.trim().is_empty() {
+                planner.days.insert(day.into(), hours.trim().to_string());
+            }
+        }
+        for (field, change) in [
+            (&mut planner.longest_block_minutes, changes.longest_block_minutes),
+            (&mut planner.shortest_block_minutes, changes.shortest_block_minutes),
+            (&mut planner.break_minutes, changes.break_minutes),
+            (&mut planner.daily_minutes, changes.daily_minutes),
+            (&mut planner.buffer_hours, changes.buffer_hours),
+        ] {
+            *field = change.unwrap_or(*field);
+        }
+        planner.preferences()?;
+        Ok(planner)
+    }
+}
+
+/// An edit to the [`PlannerSettings`].
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PlannerChanges {
+    pub study_hours: Option<String>,
+    /// By weekday. Empty hours make the day like the others.
+    pub days: BTreeMap<String, String>,
+    pub longest_block_minutes: Option<u32>,
+    pub shortest_block_minutes: Option<u32>,
+    pub break_minutes: Option<u32>,
+    pub daily_minutes: Option<u32>,
+    pub buffer_hours: Option<u32>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -217,6 +305,7 @@ impl Default for Settings {
             moodle: MoodleSettings::default(),
             google: GoogleSettings::default(),
             outlook: OutlookSettings::default(),
+            planner: PlannerSettings::default(),
             integrations: BTreeMap::new(),
         }
     }
@@ -241,6 +330,7 @@ impl Settings {
         if let Some(name) = &self.private_provider {
             self.provider(name).context("private_provider")?;
         }
+        self.planner.preferences()?;
         if let Some(account) = self.integrations.keys().find_map(Account::of) {
             bail!("[integrations.{account}] has the name of an account Friday reads by herself; give it another name");
         }
@@ -324,6 +414,7 @@ pub struct SettingsChanges {
     pub assistant_name: Option<String>,
     pub user_name: Change<String>,
     pub persona: Change<String>,
+    pub planner: PlannerChanges,
 }
 
 impl Settings {
@@ -358,6 +449,7 @@ impl Settings {
         }
         changes.user_name.clone().apply(&mut settings.assistant.user_name);
         changes.persona.clone().apply(&mut settings.assistant.persona);
+        settings.planner = self.planner.edited(&changes.planner)?;
         Ok(settings)
     }
 }
@@ -411,8 +503,28 @@ mod tests {
                 assistant_name: Some(" ".into()),
                 ..Default::default()
             },
+            SettingsChanges {
+                planner: PlannerChanges {
+                    daily_minutes: Some(10),
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
         ] {
             assert!(settings.edited(&bad).is_err());
         }
+    }
+
+    #[test]
+    fn a_day_can_be_made_different_and_like_the_others_again() {
+        let mut planner = PlannerSettings::default();
+        planner.days.insert("Saturday".into(), "off".into());
+        let change = |hours: &str| PlannerChanges {
+            days: BTreeMap::from([("sat".into(), hours.into())]),
+            ..Default::default()
+        };
+        let edited = planner.edited(&change("10:00-14:00")).unwrap();
+        assert_eq!(edited.days, BTreeMap::from([("sat".into(), "10:00-14:00".into())]));
+        assert!(edited.edited(&change("")).unwrap().days.is_empty());
     }
 }

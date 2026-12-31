@@ -116,6 +116,9 @@ pub async fn answer(friday: &Arc<Friday>, request: ClientMessage) -> Result<Daem
                 routines: schedule.routines.iter().map(convert::routine).collect(),
             }
         }
+        ClientMessage::SetEventBusy { event, busy } => DaemonMessage::CalendarEvent {
+            event: convert::set_event_busy(&friday.schedule, &event, busy).await?,
+        },
         ClientMessage::ListAudit {
             limit,
             before,
