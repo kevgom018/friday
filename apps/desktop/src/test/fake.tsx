@@ -270,6 +270,7 @@ export class FakeFriday implements Transport, Host {
       case "save_goal":
         return { type: "goal", goal: GOAL };
       case "save_task":
+      case "place_task":
       case "find_material":
       case "drop_material":
         return { type: "task", task: this.saved };
@@ -311,6 +312,7 @@ export class FakeFriday implements Transport, Host {
       case "archive_conversation":
       case "delete_conversation":
       case "answer_approval":
+      case "sort_tasks":
       case "reload_credentials":
         return { type: "ok" };
     }

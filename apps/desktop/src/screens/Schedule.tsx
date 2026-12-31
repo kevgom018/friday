@@ -1,15 +1,18 @@
 // A week of events and planned blocks, with the routines the planner works around shaded behind
-// them. Events and routines are made by telling Friday.
+// them. Events and routines are made by telling Friday. Blocks can be dragged; what comes from
+// elsewhere, and routines, stay where they are.
 
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button, Dialog, DialogTrigger, Popover } from "react-aria-components";
 import { addDays, isoDate, startOfDay, time, words } from "../format";
-import type { Block, BlockStatus, CalendarEvent, Routine } from "../protocol";
+import type { Block, BlockStatus, CalendarEvent, DaemonMessage, Routine } from "../protocol";
 import { useChange, useFriday, useRead } from "../state/friday";
 import { go } from "../state/route";
 import { Action, Badge, Choice, IconAction, Problem, ScreenHeader, Toggle } from "../ui/parts";
-import { hours, Prepare, TimeForm } from "./Plan";
-import { eventsOn, monday, place, routinesOn } from "./week";
+import { useBlockDrag } from "./drag";
+import { hours, Prepare, Taken, TimeForm, wallClock } from "./Plan";
+import { eventsOn, monday, type Part, place, routinesOn, type Span } from "./week";
 
 const HOURS = Array.from({ length: 24 }, (_, hour) => hour);
 const FIRST_HOUR_SHOWN = 7;
@@ -28,6 +31,14 @@ export function Schedule() {
   const blocks = planned.data?.plan.blocks ?? [];
   const routines = data?.routines ?? [];
   const grid = useRef<HTMLDivElement>(null);
+  const move = useMove();
+  const drag = useBlockDrag(grid, days, move.to);
+  const { moving } = drag;
+  const shown = blocks.map((block) =>
+    block.id === moving?.block.id
+      ? { ...block, start: moving.start.toISOString(), end: moving.end.toISOString() }
+      : block,
+  );
   useEffect(() => {
     if (grid.current) grid.current.scrollTop = (grid.current.scrollHeight / 24) * FIRST_HOUR_SHOWN;
   }, []);
@@ -45,13 +56,21 @@ export function Schedule() {
         <Action onPress={() => setStart(monday(new Date()))}>This week</Action>
         <IconAction icon="next" label="Next week" onPress={() => setStart(addDays(start, 7))} />
       </ScreenHeader>
-      <Problem>{error?.message ?? planned.error?.message}</Problem>
+      <Problem>{error?.message ?? planned.error?.message ?? move.error}</Problem>
+      {move.taken && (
+        <div className="padded">
+          <Taken taken={move.taken.conflict} onPick={move.pick} />
+          <Action tone="quiet" onPress={move.forget}>
+            Leave it where it was
+          </Action>
+        </div>
+      )}
       {data && events.length === 0 && blocks.length === 0 && (
         <p className="hint padded">
           No events this week. Tell Friday about one in a chat: “dentist on Tuesday at 3”.
         </p>
       )}
-      <div className="week" ref={grid}>
+      <div className={`week ${moving ? "dragging" : ""}`} ref={grid}>
         <div className="hours" aria-hidden="true">
           <span />
           {HOURS.map((hour) => (
@@ -65,7 +84,8 @@ export function Schedule() {
             key={day.getTime()}
             day={day}
             events={eventsOn(events, day)}
-            blocks={eventsOn(blocks, day)}
+            blocks={eventsOn(shown, day)}
+            drag={drag}
             routines={routinesOn(routines, day)}
           />
         ))}
@@ -74,15 +94,51 @@ export function Schedule() {
   );
 }
 
+type Conflict = Extract<DaemonMessage, { type: "conflict" }>;
+
+/** Asks Friday to put a block where it was dropped. If something is there, it goes back, and she says
+ * what's free. */
+function useMove() {
+  const { transport } = useFriday();
+  const queries = useQueryClient();
+  const { error, run } = useChange();
+  const [taken, setTaken] = useState<{ block: Block; minutes: number; conflict: Conflict }>();
+  const send = (block: Block, start: string, minutes: number) =>
+    run(async () => {
+      setTaken(undefined);
+      const reply = await transport.request({ type: "move_block", block: block.id, start, minutes });
+      if (reply.type === "conflict") setTaken({ block, minutes, conflict: reply });
+      // Waits for the new plan, or the block would jump back for a moment.
+      else await queries.invalidateQueries({ queryKey: ["get_plan"] });
+    });
+  return {
+    error,
+    taken,
+    to: (block: Block, { start, end }: Span) =>
+      send(block, wallClock(start.toISOString()), Math.round((end.getTime() - start.getTime()) / 60_000)),
+    pick: (start: string) => {
+      if (taken) void send(taken.block, start, taken.minutes);
+    },
+    forget: () => setTaken(undefined),
+  };
+}
+
+type Drag = ReturnType<typeof useBlockDrag>;
+
+/** What's over can't be moved, only recorded. */
+const isMovable = ({ status }: Block) => status === "planned" || status === "missed";
+
 function Day({
   day,
   events,
   blocks,
+  drag,
   routines,
 }: {
   day: Date;
   events: CalendarEvent[];
   blocks: Block[];
+  drag: Drag;
   routines: ReturnType<typeof routinesOn>;
 }) {
   const isToday = startOfDay(new Date()).getTime() === day.getTime();
@@ -112,14 +168,21 @@ function Day({
         ))}
         <ul>
           {place([...events.filter((event) => !event.all_day), ...blocks], day).map(
-            ({ event, top, height, left, width }) => (
-              <li
-                key={event.id}
-                style={{ top: `${top}%`, height: `${height}%`, left: `${left}%`, width: `${width}%` }}
-              >
-                {"task_id" in event ? <BlockButton block={event} /> : <EventButton event={event} />}
-              </li>
-            ),
+            ({ event, top, height, left, width }) => {
+              const style = {
+                top: `${top}%`,
+                height: `${height}%`,
+                left: `${left}%`,
+                width: `${width}%`,
+              };
+              return "task_id" in event ? (
+                <BlockItem key={event.id} block={event} drag={drag} style={style} />
+              ) : (
+                <li key={event.id} style={style}>
+                  <EventButton event={event} />
+                </li>
+              );
+            },
           )}
         </ul>
       </div>
@@ -227,13 +290,39 @@ const SAID: Record<BlockStatus, string | undefined> = {
   dropped: "not needed",
 };
 
+/** A block that can be dragged, by its middle or by an edge. The form in its details does the same. */
+function BlockItem({ block, drag, style }: { block: Block; drag: Drag; style: React.CSSProperties }) {
+  const isMoving = drag.moving?.block.id === block.id;
+  const begin = (event: React.PointerEvent) => {
+    const edge = (event.target as HTMLElement).dataset.edge as Part | undefined;
+    if (isMovable(block)) drag.begin(event, block, edge ?? "all");
+  };
+  return (
+    // The button inside keeps the pointer to itself, so this has to see it first.
+    <li
+      className={isMovable(block) ? `movable ${isMoving ? "moving" : ""}` : ""}
+      style={style}
+      onPointerDownCapture={begin}
+    >
+      <BlockButton block={block} wasDragged={drag.wasDragged} />
+      {isMovable(block) && (
+        <>
+          <span className="edge start" data-edge="start" />
+          <span className="edge end" data-edge="end" />
+        </>
+      )}
+    </li>
+  );
+}
+
 /** Planned work. The user says here what became of it, or moves it. */
-function BlockButton({ block }: { block: Block }) {
+function BlockButton({ block, wasDragged }: { block: Block; wasDragged: Drag["wasDragged"] }) {
+  const [isOpen, setOpen] = useState(false);
   const { busy, error, send } = useChange();
   const said = SAID[block.status];
   const isOff = block.status === "skipped" || block.status === "dropped";
   return (
-    <DialogTrigger>
+    <DialogTrigger isOpen={isOpen} onOpenChange={(open) => setOpen(open && !wasDragged.current)}>
       <Button className={`event block ${isOff ? "cancelled" : ""} ${block.status}`}>
         <b>{block.title}</b>
         <span className="mono">{hours(block)}</span>

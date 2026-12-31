@@ -232,6 +232,19 @@ pub enum TaskCommand {
         #[command(flatten)]
         fields: TaskFields,
     },
+    /// Put a task where you want it among those with the same status.
+    Place {
+        /// An id, or the start of one, from `friday board`.
+        task: String,
+        /// Goes right before this one. Without it, last.
+        #[arg(long, value_name = "TASK")]
+        before: Option<String>,
+    },
+    /// Put the tasks with this status back in order of due date and priority.
+    Sort {
+        #[arg(value_parser = named::<TaskStatus>(&["todo", "in_progress", "paused", "done", "dropped"]))]
+        status: TaskStatus,
+    },
     /// Find pages to consult for a task. Shows what it would search the web for, and asks first.
     Material {
         /// An id, or the start of one, from `friday board`.

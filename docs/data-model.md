@@ -55,6 +55,7 @@ erDiagram
         int submitted
         int gone
         text material "JSON"
+        int place
     }
     events {
         text id PK
@@ -176,7 +177,9 @@ tool calls and results, with the runtime `<context>` block and opaque blocks lef
 | other | `notes`, `parent_id` | `notes`, `estimate_minutes`, `goal_id`, `material` |
 
 "Open" means `active`/`paused` goals and `todo`/`in_progress`/`paused` tasks. Lists put
-open items first, then by due or target date, then priority.
+open items first, then by due or target date, then priority. `place` is where the user put a task among those with
+its status; it's empty while the task is where its date and priority put it, and after its status changes
+([ADR 0037](decisions/0037-dragging-and-an-order-of-ones-own.md)).
 
 A goal with a `parent_id` is a milestone of that goal, one level deep. `material` is a list of pages to consult
 (`kind`, which is `theory` or `practice`, `title`, `link` and `why`), all found by a search
@@ -316,6 +319,7 @@ in-process CLI can use the database at the same time.
 | 10 | `0010_plan_calendar.sql` | `plan_calendar` and `block_copies`. |
 | 11 | `0011_plan_review.sql` | `plan_review` and `plan_known`. |
 | 12 | `0012_milestones_and_material.sql` | `goals.parent_id` and `tasks.material`. |
+| 13 | `0013_task_places.sql` | `tasks.place`. |
 
 ## Planned
 

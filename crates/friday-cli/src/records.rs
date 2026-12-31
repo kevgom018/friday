@@ -89,6 +89,8 @@ pub async fn task(place: &Place, command: TaskCommand) -> Result<()> {
             practice,
             drop,
         } => return material(place, task, (theory, practice), drop).await,
+        TaskCommand::Place { task, before } => return arrange(place, ClientMessage::PlaceTask { task, before }).await,
+        TaskCommand::Sort { status } => return arrange(place, ClientMessage::SortTasks { status }).await,
     };
     let TaskFields {
         status,
@@ -111,6 +113,16 @@ pub async fn task(place: &Place, command: TaskCommand) -> Result<()> {
     match Link::open(place).await?.request(save).await? {
         DaemonMessage::Task { task } => {
             println!("{}", task_line(&task, None));
+            Ok(())
+        }
+        other => unexpected(other),
+    }
+}
+
+async fn arrange(place: &Place, request: ClientMessage) -> Result<()> {
+    match Link::open(place).await?.request(request).await? {
+        DaemonMessage::Task { .. } | DaemonMessage::Ok => {
+            println!("Done. `friday board` shows the order.");
             Ok(())
         }
         other => unexpected(other),

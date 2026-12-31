@@ -1,6 +1,7 @@
-// The work board: what Friday keeps working on. Goals on the left, their tasks by status.
+// The work board: what Friday keeps working on. Goals on the left, their tasks by status. A task can
+// be dragged to another column, onto a goal, or up and down; the menus and forms do the same.
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   Button,
   Header,
@@ -10,6 +11,8 @@ import {
   MenuTrigger,
   Popover,
   type Selection,
+  useDrag,
+  useDrop,
 } from "react-aria-components";
 import { due, isoDate, minutes, words } from "../format";
 import type { Goal, GoalChanges, GoalStatus, Task, TaskChanges, TaskStatus } from "../protocol";
@@ -62,6 +65,11 @@ export function Work({ id }: { id?: string }) {
     if (id) go("work");
   };
   const shown = closed ? TASK_STATUSES : TASK_STATUSES.slice(0, 3);
+  // While it lasts, the drag itself doesn't say what is being dragged.
+  const [dragging, setDragging] = useState<Task>();
+  const save = (id: string, changes: TaskChanges) => change.send({ type: "save_task", id, ...changes });
+  const placeBefore = (task: Task, before?: Task) =>
+    change.send({ type: "place_task", task: task.id, before: before?.id });
   return (
     <section className="screen" aria-label="Work board">
       <ScreenHeader title="Work board">
@@ -92,6 +100,11 @@ export function Work({ id }: { id?: string }) {
               <Card
                 key={goal.id}
                 isBelow={isBelow}
+                onDropTask={
+                  dragging && isOpen(goal.status) && dragging.goal_id !== goal.id
+                    ? () => save(dragging.id, { goal_id: goal.id })
+                    : undefined
+                }
                 title={goal.title}
                 priority={goal.priority}
                 status={goal.status}
@@ -108,16 +121,43 @@ export function Work({ id }: { id?: string }) {
           {shown.map(({ id: status, label }) => {
             const here = tasks.filter((task) => task.status === status);
             return (
-              <Column key={status} title={label} count={here.length}>
-                {here.map((task) => (
+              <Column
+                key={status}
+                title={label}
+                count={here.length}
+                onSort={
+                  here.some((task) => task.placed)
+                    ? () => change.send({ type: "sort_tasks", status })
+                    : undefined
+                }
+                onDropTask={
+                  dragging && (dragging.status !== status || here.at(-1)?.id !== dragging.id)
+                    ? () =>
+                        dragging.status === status ? placeBefore(dragging) : save(dragging.id, { status })
+                    : undefined
+                }
+              >
+                {here.map((task, index) => (
                   <Card
                     key={task.id}
+                    onDrag={(isDragging) => setDragging(isDragging ? task : undefined)}
+                    onDropBeside={
+                      dragging?.status === status && dragging.id !== task.id
+                        ? (side) => {
+                            const others = here.filter((it) => it.id !== dragging.id);
+                            const at = others.indexOf(task) + (side === "below" ? 1 : 0);
+                            void placeBefore(dragging, others[at]);
+                          }
+                        : undefined
+                    }
+                    onUp={index > 0 ? () => placeBefore(task, here[index - 1]) : undefined}
+                    onDown={index < here.length - 1 ? () => placeBefore(task, here[index + 2]) : undefined}
                     title={task.title}
                     priority={task.priority}
                     status={task.status}
                     statuses={TASK_STATUSES}
                     onOpen={() => setOpen({ kind: "task", task })}
-                    onChange={(changes) => change.send({ type: "save_task", id: task.id, ...changes })}
+                    onChange={(changes) => save(task.id, changes)}
                   >
                     {task.due && <Due text={task.due} isOpen={isOpen(task.status)} />}
                     {task.estimate_minutes !== null && <span>{minutes(task.estimate_minutes)}</span>}
@@ -193,11 +233,50 @@ function FromSource({ task }: { task: Task }) {
   );
 }
 
-function Column({ title, count, children }: { title: string; count: number; children: React.ReactNode }) {
+/** What's dragged on this screen, so that nothing from outside counts. */
+const TASK = "application/x-friday-task";
+
+/** Takes a dragged task while there's something to do with it. The innermost one that does gets it. */
+function useTaskDrop(
+  ref: React.RefObject<HTMLElement | null>,
+  onDrop: ((y: number) => void) | undefined,
+  onMove?: (y: number) => void,
+) {
+  return useDrop({
+    ref,
+    isDisabled: !onDrop,
+    getDropOperation: (types) => (types.has(TASK) ? "move" : "cancel"),
+    onDropMove: ({ y }) => onMove?.(y),
+    onDrop: ({ y }) => onDrop?.(y),
+  });
+}
+
+type ColumnProps = {
+  title: string;
+  count: number;
+  /** Puts it back in order. Only when it's in one of the user's own. */
+  onSort?: () => void;
+  onDropTask?: () => void;
+  children: React.ReactNode;
+};
+
+function Column({ title, count, onSort, onDropTask, children }: ColumnProps) {
+  const ref = useRef<HTMLElement>(null);
+  const { dropProps, isDropTarget } = useTaskDrop(ref, onDropTask);
   return (
-    <section className="column" aria-label={title}>
+    <section
+      {...dropProps}
+      ref={ref}
+      className={`column ${isDropTarget ? "drop-target" : ""}`}
+      aria-label={title}
+    >
       <h2>
         {title} <span className="mono hint">{count}</span>
+        {onSort && (
+          <Action tone="quiet" aria-label={`Sort ${title} by due date`} onPress={onSort}>
+            Sort by due date
+          </Action>
+        )}
       </h2>
       <ul>{children}</ul>
       {count === 0 && <p className="hint padded">None</p>}
@@ -215,8 +294,18 @@ type CardProps<S extends string> = {
   isBelow?: boolean;
   onOpen: () => void;
   onChange: (changes: { status?: S; priority?: number }) => void;
+  /** Only tasks are dragged. */
+  onDrag?: (isDragging: boolean) => void;
+  /** A task was dropped on this one, which is a goal. */
+  onDropTask?: () => void;
+  /** Another task of the same column was dropped above or below this one. */
+  onDropBeside?: (side: Side) => void;
+  onUp?: () => void;
+  onDown?: () => void;
   children: React.ReactNode;
 };
+
+type Side = "above" | "below";
 
 function Card<S extends string>({
   title,
@@ -227,11 +316,36 @@ function Card<S extends string>({
   isBelow,
   onOpen,
   onChange,
+  onDrag,
+  onDropTask,
+  onDropBeside,
+  onUp,
+  onDown,
   children,
 }: CardProps<S>) {
   const chosen = (selection: Selection) => (selection === "all" ? undefined : [...selection][0]);
+  const ref = useRef<HTMLLIElement>(null);
+  const [side, setSide] = useState<Side>("above");
+  const sideAt = (y: number): Side => (y > (ref.current?.offsetHeight ?? 0) / 2 ? "below" : "above");
+  const { dragProps, isDragging } = useDrag({
+    isDisabled: !onDrag,
+    // The menu does the same with the keyboard, so there's no second way to explain.
+    hasDragButton: true,
+    getItems: () => [{ [TASK]: title }],
+    getAllowedDropOperations: () => ["move"],
+    onDragStart: () => onDrag?.(true),
+    onDragEnd: () => onDrag?.(false),
+  });
+  const drop = onDropTask ?? (onDropBeside && ((y: number) => onDropBeside(sideAt(y))));
+  const { dropProps, isDropTarget } = useTaskDrop(ref, drop, (y) => setSide(sideAt(y)));
+  const target = isDropTarget ? (onDropBeside ? `drop-${side}` : "drop-target") : "";
   return (
-    <li className={`card priority-${priority} ${isBelow ? "below" : ""}`}>
+    <li
+      {...(onDrag ? dragProps : {})}
+      {...dropProps}
+      ref={ref}
+      className={`card priority-${priority} ${isBelow ? "below" : ""} ${isDragging ? "dragged" : ""} ${target}`}
+    >
       <Button className="card-title" onPress={onOpen}>
         {title}
       </Button>
@@ -267,6 +381,21 @@ function Card<S extends string>({
                 </MenuItem>
               ))}
             </MenuSection>
+            {(onUp || onDown) && (
+              <MenuSection>
+                <Header>Order</Header>
+                {onUp && (
+                  <MenuItem className="menu-item" onAction={onUp}>
+                    Move up
+                  </MenuItem>
+                )}
+                {onDown && (
+                  <MenuItem className="menu-item" onAction={onDown}>
+                    Move down
+                  </MenuItem>
+                )}
+              </MenuSection>
+            )}
           </Menu>
         </Popover>
       </MenuTrigger>

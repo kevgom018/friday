@@ -7,7 +7,10 @@ use anyhow::{Context, Result, bail};
 use friday_domain::Change;
 use friday_domain::conversations::PrivateSources;
 use friday_domain::events::DomainEvent;
-use friday_domain::work::{Goal, GoalChanges, GoalId, GoalRepository, Task, TaskChanges, TaskId, TaskRepository};
+use friday_domain::work::{
+    Goal, GoalChanges, GoalId, GoalRepository, Task, TaskChanges, TaskId, TaskRepository, TaskStatus, forget_places,
+    on_board, place,
+};
 
 use crate::ports::{Clock, EventPublisher};
 
@@ -42,7 +45,7 @@ impl WorkService {
     pub async fn board(&self, include_closed: bool) -> Result<Board> {
         Ok(Board {
             goals: self.goals.list(include_closed).await?,
-            tasks: self.tasks.list(include_closed).await?,
+            tasks: on_board(self.tasks.list(include_closed).await?),
         })
     }
 
@@ -104,6 +107,22 @@ impl WorkService {
             .with_context(|| format!("no task `{id}`"))?;
         self.events.publish(DomainEvent::TaskSaved(task.clone()));
         Ok(task)
+    }
+
+    /// Puts a task before another of the same status on the board, or last.
+    pub async fn place_task(&self, id: TaskId, before: Option<TaskId>) -> Result<Task> {
+        self.tasks.arrange(&mut |tasks| place(tasks, id, before)).await?;
+        self.events.publish(DomainEvent::TasksChanged);
+        self.tasks.find(id).await?.with_context(|| format!("no task `{id}`"))
+    }
+
+    /// Puts the tasks of this status back in order of due date and priority.
+    pub async fn sort_tasks(&self, status: TaskStatus) -> Result<()> {
+        self.tasks
+            .arrange(&mut |tasks| Ok(forget_places(tasks, status)))
+            .await?;
+        self.events.publish(DomainEvent::TasksChanged);
+        Ok(())
     }
 
     /// Whose private content a goal may hold.

@@ -1029,6 +1029,45 @@ fn google_with_a_meeting(script: &Script, days: i64, mail: &[(&str, &str, &str)]
     }
 }
 
+/// By due date, until the user drags one.
+#[tokio::test]
+async fn tasks_can_be_put_in_an_order_of_ones_own() {
+    let daemon = Daemon::start().await;
+    let mut client = daemon.connect().await;
+    let mut ids = Vec::new();
+    for (title, due) in [("late", "2027-03-01"), ("soon", "2027-02-01"), ("some day", "")] {
+        let task = json!({"type": "save_task", "title": title, "due": due});
+        ids.push(client.request(task).await["task"]["id"].clone());
+    }
+    let titles = async |client: &mut friday_testkit::Client| {
+        let work = client.request(json!({"type": "list_work"})).await;
+        let tasks = work["tasks"].as_array().unwrap().iter();
+        tasks
+            .map(|task| task["title"].as_str().unwrap().to_string())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(titles(&mut client).await, ["soon", "late", "some day"]);
+    let place = json!({"type": "place_task", "task": ids[2], "before": ids[1]});
+    assert_eq!(client.request(place).await["task"]["placed"], true);
+    assert_eq!(titles(&mut client).await, ["some day", "soon", "late"]);
+    let last = json!({"type": "place_task", "task": ids[1]});
+    client.request(last).await;
+    assert_eq!(titles(&mut client).await, ["some day", "late", "soon"]);
+
+    client
+        .request(json!({"type": "save_task", "id": ids[0], "status": "paused"}))
+        .await;
+    let across = json!({"type": "place_task", "task": ids[0], "before": ids[1]});
+    let refused = client.request(across).await;
+    assert!(
+        refused["message"].as_str().unwrap().contains("same status"),
+        "{refused}"
+    );
+    let sort = json!({"type": "sort_tasks", "status": "todo"});
+    assert_eq!(client.request(sort).await, json!({"type": "ok"}));
+    assert_eq!(titles(&mut client).await, ["soon", "some day", "late"]);
+}
+
 /// Off until the user turns it on, and then what they approve is written once, also when the
 /// daemon stops halfway.
 #[tokio::test]

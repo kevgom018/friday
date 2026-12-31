@@ -6,8 +6,9 @@ use friday_domain::Title;
 use friday_domain::schedule::EventId;
 use friday_domain::web::WebAddress;
 use friday_domain::work::{
-    DueDate, Edit, Estimate, Goal, GoalId, GoalRepository, GoalState, GoalStatus, Material, MaterialKind, Origin,
-    Priority, Reconcile, SourceDetails, TargetDate, Task, TaskId, TaskRepository, TaskState, TaskStatus,
+    Arrange, DueDate, Edit, Estimate, Goal, GoalId, GoalRepository, GoalState, GoalStatus, Material, MaterialKind,
+    Origin, Priority, Reconcile, SourceDetails, TargetDate, Task, TaskId, TaskRepository, TaskState, TaskStatus,
+    by_due,
 };
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::{Value, json};
@@ -17,7 +18,7 @@ use super::{Database, private, read, read_optional, timestamp, title};
 const GOAL_COLUMNS: &str = "id, title, notes, status, priority, target_date, created_at, updated_at, private_sources, \
      parent_id";
 const TASK_COLUMNS: &str = "id, title, notes, status, priority, due, estimate_minutes, goal_id, source, external_id, created_at, updated_at, \
-     description, link, submitted, gone, event_id, private_sources, material";
+     description, link, submitted, gone, event_id, private_sources, material, place";
 
 fn priority(value: u8) -> rusqlite::Result<Priority> {
     read(value.to_string(), |_| Priority::new(value))
@@ -63,6 +64,7 @@ fn task_row(row: &Row<'_>) -> rusqlite::Result<Task> {
         event: read_optional(row.get(16)?, EventId::parse)?,
         private: private(row.get(17)?),
         material: read(row.get(18)?, material)?,
+        place: row.get(19)?,
     }))
 }
 
@@ -125,15 +127,23 @@ pub(super) fn find_task(db: &Connection, id: TaskId) -> Result<Option<Task>> {
     Ok(db.query_row(&sql, [id.to_string()], task_row).optional()?)
 }
 
+fn all_tasks(db: &Connection, include_closed: bool) -> Result<Vec<Task>> {
+    let sql = format!("SELECT {TASK_COLUMNS} FROM tasks WHERE ?1 OR status IN ('todo', 'in_progress', 'paused')");
+    let mut statement = db.prepare(&sql)?;
+    let rows = statement.query_map([include_closed], task_row)?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
 pub(super) fn save_task(db: &Connection, task: &Task) -> Result<()> {
     db.execute(
         "INSERT INTO tasks (id, title, notes, status, priority, due, estimate_minutes, goal_id, source,
                             external_id, created_at, updated_at, description, link, submitted, gone, event_id,
-                            private_sources, material)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)
+                            private_sources, material, place)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)
          ON CONFLICT (id) DO UPDATE SET title = ?2, notes = ?3, status = ?4, priority = ?5, due = ?6,
              estimate_minutes = ?7, goal_id = ?8, updated_at = ?12, description = ?13, link = ?14,
-             submitted = ?15, gone = ?16, event_id = ?17, private_sources = ?18, material = ?19",
+             submitted = ?15, gone = ?16, event_id = ?17, private_sources = ?18, material = ?19,
+             place = ?20",
         params![
             task.id.to_string(),
             task.title.as_str(),
@@ -154,6 +164,7 @@ pub(super) fn save_task(db: &Connection, task: &Task) -> Result<()> {
             task.event.map(|id| id.to_string()),
             task.private.to_string(),
             material_json(&task.material),
+            task.place,
         ],
     )?;
     Ok(())
@@ -214,15 +225,7 @@ impl TaskRepository for Database {
     }
 
     async fn list(&self, include_closed: bool) -> Result<Vec<Task>> {
-        let sql = format!(
-            "SELECT {TASK_COLUMNS} FROM tasks
-             WHERE ?1 OR status IN ('todo', 'in_progress', 'paused')
-             ORDER BY status IN ('done', 'dropped'), status = 'paused', COALESCE(due, '9999'), priority, created_at"
-        );
-        let db = self.db();
-        let mut statement = db.prepare(&sql)?;
-        let rows = statement.query_map([include_closed], task_row)?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+        Ok(by_due(all_tasks(&self.db(), include_closed)?))
     }
 
     async fn update(&self, id: TaskId, edit: Edit<'_, Task>) -> Result<Option<Task>> {
@@ -251,12 +254,21 @@ impl TaskRepository for Database {
             Ok(changed.len())
         })
     }
+
+    async fn arrange(&self, arrange: Arrange<'_>) -> Result<()> {
+        self.write(|tx| {
+            for task in &arrange(all_tasks(tx, true)?)? {
+                save_task(tx, task)?;
+            }
+            Ok(())
+        })
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use friday_domain::work::{
-        GoalChanges, ImportWindow, ImportedTask, TaskChanges, TaskImport, parse_date, reconcile_tasks,
+        GoalChanges, ImportWindow, ImportedTask, TaskChanges, TaskImport, parse_date, place, reconcile_tasks,
     };
     use friday_domain::{Change, Timestamp, Title};
 
@@ -303,6 +315,11 @@ mod tests {
         TaskRepository::update(&database, task.id, edit).await.unwrap().unwrap();
         assert!(TaskRepository::list(&database, false).await.unwrap().is_empty());
         assert_eq!(TaskRepository::list(&database, true).await.unwrap().len(), 1);
+
+        let to_the_end = &mut |tasks| place(tasks, task.id, None);
+        TaskRepository::arrange(&database, to_the_end).await.unwrap();
+        let placed = TaskRepository::find(&database, task.id).await.unwrap().unwrap();
+        assert_eq!(placed.place, Some(0));
     }
 
     #[tokio::test]

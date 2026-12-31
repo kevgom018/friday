@@ -111,6 +111,20 @@ pub async fn answer(friday: &Arc<Friday>, request: ClientMessage) -> Result<Daem
         ClientMessage::SaveTask(changes) => DaemonMessage::Task {
             task: convert::save_task(&friday.work, changes, &PrivateSources::default()).await?,
         },
+        ClientMessage::PlaceTask { task, before } => {
+            let id = friday.work.resolve_task(&task).await?;
+            let before = match before {
+                Some(before) => Some(friday.work.resolve_task(&before).await?),
+                None => None,
+            };
+            DaemonMessage::Task {
+                task: convert::task(&friday.work.place_task(id, before).await?),
+            }
+        }
+        ClientMessage::SortTasks { status } => {
+            friday.work.sort_tasks(convert::to_task_status(status)).await?;
+            DaemonMessage::Ok
+        }
         ClientMessage::SuggestMilestones { goal } => {
             let agent = friday.agent().await?;
             let milestones = friday.advice.milestones(agent.models(), &goal).await?;

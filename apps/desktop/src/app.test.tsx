@@ -1,10 +1,11 @@
 // How the app behaves beyond offering everything (which is parity.test.tsx).
 
-import { screen, waitFor, within } from "@testing-library/react";
-import { expect, test } from "vitest";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { expect, test, vi } from "vitest";
 import type { Task } from "./protocol";
 import {
   APPROVAL,
+  BLOCK,
   CHAT,
   ESSAY,
   EVENT,
@@ -404,6 +405,81 @@ test("a task from Moodle shows where it's from, and only the user's part can be 
   await user.type(sheet.getByLabelText("Notes"), "ask about sources");
   await user.click(sheet.getByRole("button", { name: "Save" }));
   expect(friday.all("save_task")).toEqual([{ type: "save_task", id: ESSAY.id, notes: "ask about sources" }]);
+});
+
+/** Every day is 100 px wide and 1440 px high, so a pixel is a minute. */
+function layOut() {
+  const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect");
+  rect.mockImplementation(function (this: HTMLElement) {
+    if (this.classList.contains("week")) return new DOMRect(0, -5000, 700, 10_000);
+    if (!this.classList.contains("day-hours")) return new DOMRect();
+    const index = [...document.querySelectorAll(".day-hours")].indexOf(this);
+    return new DOMRect(index * 100, 0, 100, 1440);
+  });
+  return rect;
+}
+
+test("a block is dragged to another time, and goes back when that's taken", async () => {
+  const rect = layOut();
+  const friday = new FakeFriday();
+  friday.plan = { ...friday.plan, blocks: [BLOCK] };
+  const { user } = start(friday, "/schedule");
+  const block = async () => (await screen.findByRole("button", { name: /Read chapter 7/ })) as HTMLElement;
+  const column = ((new Date(BLOCK.start).getDay() + 6) % 7) * 100 + 50;
+  // It's from 14:00 to 15:00.
+  const mouse = { pointerId: 1, pointerType: "mouse", button: 0, clientX: column };
+  fireEvent.pointerDown(await block(), { ...mouse, clientY: 14 * 60 + 20 });
+  fireEvent.pointerMove(window, { ...mouse, clientX: 50, clientY: 16 * 60 + 28 });
+  expect((await block()).textContent).toMatch(/4:15.*5:15/);
+  expect(screen.getByRole("region", { name: /Monday/ }).textContent).toContain("Read chapter 7");
+  friday.conflict = { type: "conflict", with: ["Dentist"], free: [{ start: BLOCK.start, end: BLOCK.end }] };
+  fireEvent.pointerUp(window, { ...mouse, clientX: 50, clientY: 16 * 60 + 28 });
+  await screen.findByText(/Dentist is at that time/);
+  expect((await block()).textContent).toMatch(/2:00.*3:00/);
+  const [moved] = friday.all("move_block");
+  expect(moved).toMatchObject({ block: BLOCK.id, minutes: 60 });
+  expect(moved?.start).toMatch(/T16:15$/);
+  expect(screen.queryByRole("dialog")).toBeNull();
+
+  // The bottom edge makes it longer.
+  friday.conflict = undefined;
+  await user.click(screen.getByRole("button", { name: "Leave it where it was" }));
+  const edge = (await block()).parentElement?.querySelector('[data-edge="end"]') as HTMLElement;
+  fireEvent.pointerDown(edge, { ...mouse, clientY: 15 * 60 });
+  fireEvent.pointerMove(window, { ...mouse, clientY: 15 * 60 + 31 });
+  fireEvent.pointerUp(window, { ...mouse, clientY: 15 * 60 + 31 });
+  await waitFor(() => expect(friday.all("move_block")).toHaveLength(2));
+  expect(friday.all("move_block")[1]).toMatchObject({ minutes: 90 });
+
+  // Escape leaves it, and so does a finger that only scrolls. A click still opens it.
+  fireEvent.pointerDown(await block(), { ...mouse, clientY: 14 * 60 + 20 });
+  fireEvent.pointerMove(window, { ...mouse, clientY: 9 * 60 });
+  await user.keyboard("{Escape}");
+  fireEvent.pointerUp(window, { ...mouse, clientY: 9 * 60 });
+  const finger = { ...mouse, pointerType: "touch" };
+  fireEvent.pointerDown(await block(), { ...finger, clientY: 14 * 60 + 20 });
+  fireEvent.pointerMove(window, { ...finger, clientY: 13 * 60 });
+  fireEvent.pointerUp(window, { ...finger, clientY: 13 * 60 });
+  expect(friday.all("move_block")).toHaveLength(2);
+  // What counts as letting go of a drag is over by now.
+  await new Promise((later) => setTimeout(later, 150));
+  await user.click(await block());
+  await screen.findByRole("dialog", { name: "Read chapter 7" });
+  rect.mockRestore();
+});
+
+test("events aren't dragged", async () => {
+  const rect = layOut();
+  const friday = new FakeFriday();
+  friday.events = [EVENT];
+  start(friday, "/schedule");
+  const event = await screen.findByRole("button", { name: /Dentist/ });
+  fireEvent.pointerDown(event, { pointerId: 1, button: 0, clientX: 50, clientY: 720 });
+  fireEvent.pointerMove(window, { pointerId: 1, clientX: 50, clientY: 900 });
+  fireEvent.pointerUp(window, { pointerId: 1, clientX: 50, clientY: 900 });
+  expect(event.textContent).toMatch(/12:00/);
+  expect(friday.all("move_block")).toEqual([]);
+  rect.mockRestore();
 });
 
 test("coming back to the schedule asks for it again, so Friday looks for changes", async () => {

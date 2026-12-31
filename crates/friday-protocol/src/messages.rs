@@ -6,7 +6,7 @@ use serde_json::Value;
 use crate::records::{
     ActiveTurn, Approval, AssistantState, AuditEntry, AuditOutcome, BlockStatus, CalendarEvent, ConversationSummary,
     Goal, GoalChanges, Integration, KeySource, Milestone, Plan, PlanCalendar, PlanLimits, PlanReview, Routine,
-    Settings, SettingsChanges, Task, TaskChanges, TimeRange, TranscriptItem, UsedUpModel, WorkItem,
+    Settings, SettingsChanges, Task, TaskChanges, TaskStatus, TimeRange, TranscriptItem, UsedUpModel, WorkItem,
 };
 
 /// Bumped when a message changes incompatibly. Clients check it when they connect.
@@ -81,6 +81,17 @@ pub enum ClientMessage {
     },
     SaveGoal(GoalChanges),
     SaveTask(TaskChanges),
+    /// Put a task before another of the same status on the board, or last. Replies `task`.
+    PlaceTask {
+        task: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        before: Option<String>,
+    },
+    /// Put the tasks of this status back in order of due date and priority.
+    SortTasks {
+        status: TaskStatus,
+    },
     /// Have Friday think of milestones for a goal. Nothing is saved; replies `milestones`.
     SuggestMilestones {
         goal: String,

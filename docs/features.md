@@ -31,7 +31,8 @@ each thing is done in the app, to see that it sends these messages.
 | Create a goal | `friday goal add 'Pass Calculus' --status active --priority high --target 2027-05-20 --notes 'Room 204' --part-of ab12` | Work board → New goal | `save_goal` |
 | Edit, keep, pause, reprioritize, finish or drop a goal | `friday goal edit ab12 --title 'Pass Calculus II' --status paused --priority low --target '' --notes '' --part-of ''` | Work board → a goal | `save_goal` |
 | Create a task | `friday task add 'Read chapter 7' --status todo --priority high --due 2027-01-15 --minutes 90 --goal ab12 --notes ''` | Work board → New task | `save_task` |
-| Edit, keep, pause, reprioritize, finish or drop a task | `friday task edit ab12 --title 'Read' --status done --priority normal --due '' --minutes 0 --goal '' --notes ''` | Work board → a task | `save_task` |
+| Edit, keep, pause, reprioritize, finish or drop a task | `friday task edit ab12 --title 'Read' --status done --priority normal --due '' --minutes 0 --goal '' --notes ''` | Work board → a task, or drag it to another column or onto a goal | `save_task` |
+| Put tasks in an order of your own, or back in order of due date and priority | `friday task place ab12 --before cd34`<br>`friday task place ab12`<br>`friday task sort todo` | Work board → drag a card up or down, or ⋯ → Move up; Sort by due date | `place_task`, `sort_tasks` |
 | See events and routines, cancelled ones too | `friday schedule`<br>`friday schedule --from 2027-01-11 --days 14 --all` | Schedule, previous and next week, Show cancelled | `list_schedule` |
 | Say whether an event takes up your time | `friday schedule busy ab12 yes`<br>`friday schedule busy ab12 no`<br>`friday schedule busy ab12 auto` | Schedule → an event | `set_event_busy` |
 | See when Friday plans your work, and what she proposes | `friday plan` | Work board → Plan, and Schedule | `get_plan` |
@@ -46,7 +47,7 @@ each thing is done in the app, to see that it sends these messages.
 | Take back the last plan you approved | `friday plan undo` | Work board → Plan → Undo last plan | `undo_plan` |
 | Have what you approve written to a calendar of your own in Google Calendar, or stop that | `friday plan calendar on --saved`<br>`friday plan calendar off` | Settings → Connections → Plan in Google Calendar | `set_plan_calendar` |
 | Say that a planned block is done, skipped or not needed, or take that back | `friday plan block ab12 done`<br>`friday plan block ab12 skipped`<br>`friday plan block ab12 dropped`<br>`friday plan block ab12 planned` | Schedule → a block | `set_block` |
-| Move a planned block | `friday plan move ab12 --start 2027-01-15T16:00 --minutes 60` | Schedule → a block → Move | `move_block` |
+| Move a planned block | `friday plan move ab12 --start 2027-01-15T16:00 --minutes 60` | Schedule → drag a block or its edge, or a block → Move | `move_block` |
 | See everything Friday did, filtered and page by page | `friday audit`<br>`friday audit --outcome declined --conversation ab12 --before 40 -n 10` | Audit, filters, Show older | `list_audit` |
 | See the settings and where they are | `friday settings show`<br>`friday config path` | Settings | `get_settings` |
 | Change provider, provider for private content, model, names, persona, and how to plan | `friday settings set --provider claude --private-provider ollama --model claude-x --fallback-models claude-y,claude-z --name Friday --user-name boss --persona ''`<br>`friday settings set --study-hours 09:00-21:00 --study-on sat=10:00-14:00 --study-on sun=off --longest-block 90 --shortest-block 30 --break 15 --daily-limit 180 --buffer 24 --suggest off` | Settings | `update_settings` |
@@ -137,6 +138,11 @@ above says where everything is.
   elsewhere saves, and Escape doesn't.
 - **Work board**: goals, and tasks by status. The `⋯` menu keeps, pauses, reprioritizes,
   finishes or drops one; its title opens the rest.
+- **Dragging**: drag a task to another column to change its status, onto a goal to link it, or up and down to put
+  the column in an order of your own. The order goes back with **Sort by due date**, and until then new tasks go
+  where their date says. In the schedule, drag one of Friday's blocks to another time or day, or its edge to make
+  it longer or shorter, in quarters of an hour. If something is there, it goes back and Friday says what's free. The
+  menus and forms do the same ([ADR 0037](decisions/0037-dragging-and-an-order-of-ones-own.md)).
 - **Schedule**: a week of events, with your routines shaded behind them.
 - **Approvals**: what's waiting for a yes or no, with a count in the sidebar. The same
   request also appears in its conversation.

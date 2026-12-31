@@ -10,6 +10,7 @@ import {
   APPROVAL,
   BLOCK,
   CHAT,
+  ESSAY,
   EVENT,
   FakeFriday,
   GOAL,
@@ -260,6 +261,24 @@ const WAYS: Record<keyof typeof CAPABILITIES, Way> = {
         { type: "save_task", id: TASK.id, priority: 1 },
         { type: "save_task", id: TASK.id, title: "Read chapter 7!", goal_id: "" },
       ]);
+    },
+  },
+  ArrangeTasks: {
+    at: "/work",
+    given: (friday) => {
+      friday.tasks = [TASK, { ...ESSAY, placed: true }];
+    },
+    do: async ({ user, friday }) => {
+      await user.click(await button(`Change ${ESSAY.title}`));
+      await user.click(await screen.findByRole("menuitem", { name: "Move up" }));
+      await user.click(await button("Change Read chapter 7"));
+      await user.click(await screen.findByRole("menuitem", { name: "Move down" }));
+      expect(friday.all("place_task")).toEqual([
+        { type: "place_task", task: ESSAY.id, before: TASK.id },
+        { type: "place_task", task: TASK.id, before: undefined },
+      ]);
+      await user.click(await button("Sort To do by due date"));
+      expect(friday.all("sort_tasks")).toEqual([{ type: "sort_tasks", status: "todo" }]);
     },
   },
   ViewSchedule: {

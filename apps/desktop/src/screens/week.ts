@@ -17,6 +17,40 @@ export function eventsOn<T extends TimeRange>(events: T[], day: Date): T[] {
   return events.filter((event) => Date.parse(event.start) < to && Date.parse(event.end) > from);
 }
 
+export type Span = { start: Date; end: Date };
+/** What the user took hold of. */
+export type Part = "all" | "start" | "end";
+
+const STEP = 15;
+const STEP_MS = STEP * 60_000;
+
+/** The time at this share of a day's height, by the clock on the wall. */
+export function timeAt(day: Date, share: number): Date {
+  const minutes = Math.min(1, Math.max(0, share)) * MINUTES;
+  return new Date(day.getFullYear(), day.getMonth(), day.getDate(), 0, Math.floor(minutes));
+}
+
+function snap(ms: number): Date {
+  const date = new Date(ms);
+  date.setMinutes(Math.round(date.getMinutes() / STEP) * STEP, 0, 0);
+  return date;
+}
+
+/** Where something goes when the user drags it, or one of its edges, from one time to another. In
+ * quarters of an hour, and never shorter than one. */
+export function dragged(range: TimeRange, part: Part, from: Date, to: Date): Span {
+  const [start, end] = [Date.parse(range.start), Date.parse(range.end)];
+  const by = to.getTime() - from.getTime();
+  if (part === "start") {
+    return { start: new Date(Math.min(snap(start + by).getTime(), end - STEP_MS)), end: new Date(end) };
+  }
+  if (part === "end") {
+    return { start: new Date(start), end: new Date(Math.max(snap(end + by).getTime(), start + STEP_MS)) };
+  }
+  const moved = snap(start + by);
+  return { start: moved, end: new Date(moved.getTime() + (end - start)) };
+}
+
 const percent = (minutes: number) => (minutes / MINUTES) * 100;
 
 /** Minutes after midnight on `day`, by the clock on the wall and kept within the day. */

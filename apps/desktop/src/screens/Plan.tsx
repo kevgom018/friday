@@ -27,10 +27,29 @@ export const hours = ({ start, end }: TimeRange) => `${time(new Date(start))} â€
 const length = ({ start, end }: TimeRange) => Math.round((Date.parse(end) - Date.parse(start)) / 60_000);
 
 /** `YYYY-MM-DDTHH:MM`, local, as a form and the daemon want it. */
-function wallClock(iso: string): string {
+export function wallClock(iso: string): string {
   const date = new Date(iso);
   const two = (n: number) => String(n).padStart(2, "0");
   return `${isoDate(date)}T${two(date.getHours())}:${two(date.getMinutes())}`;
+}
+
+type Conflict = Extract<DaemonMessage, { type: "conflict" }>;
+
+/** What's at the time that the user wanted, and the free ones that they can pick instead. */
+export function Taken({ taken, onPick }: { taken: Conflict; onPick: (start: string) => void }) {
+  return (
+    <div className="taken" role="alert">
+      <p>
+        {taken.with.join(" and ")} {taken.with.length === 1 ? "is" : "are"} at that time.{" "}
+        {taken.free.length > 0 ? "Free instead:" : "No other time was found."}
+      </p>
+      {taken.free.map((free) => (
+        <Action key={free.start} onPress={() => onPick(wallClock(free.start))}>
+          {day(new Date(free.start))}, {time(new Date(free.start))}
+        </Action>
+      ))}
+    </div>
+  );
 }
 
 /** Another time for a block. When something is there already, it offers others. */
@@ -45,7 +64,7 @@ export function TimeForm({
   const { busy, error, run } = useChange();
   const [start, setStart] = useState(wallClock(range.start));
   const [long, setLong] = useState(String(length(range)));
-  const [taken, setTaken] = useState<Extract<DaemonMessage, { type: "conflict" }>>();
+  const [taken, setTaken] = useState<Conflict>();
   const send = (start: string) =>
     run(async () => {
       const reply = await transport.request(request({ start, minutes: Math.round(Number(long)) }));
@@ -65,23 +84,13 @@ export function TimeForm({
         Move
       </Action>
       {taken && (
-        <div className="taken" role="alert">
-          <p>
-            {taken.with.join(" and ")} {taken.with.length === 1 ? "is" : "are"} at that time.{" "}
-            {taken.free.length > 0 ? "Free instead:" : "No other time was found."}
-          </p>
-          {taken.free.map((free) => (
-            <Action
-              key={free.start}
-              onPress={() => {
-                setStart(wallClock(free.start));
-                void send(wallClock(free.start));
-              }}
-            >
-              {day(new Date(free.start))}, {time(new Date(free.start))}
-            </Action>
-          ))}
-        </div>
+        <Taken
+          taken={taken}
+          onPick={(start) => {
+            setStart(start);
+            void send(start);
+          }}
+        />
       )}
       <Problem>{error}</Problem>
     </form>

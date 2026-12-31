@@ -40,6 +40,8 @@ daemon's answers are in `crates/friday-core/src/connection.rs` and `requests.rs`
 | `list_work` | `work` |
 | `save_goal` | `goal` |
 | `save_task` | `task` |
+| `place_task` | `task` |
+| `sort_tasks` | `ok` |
 | `suggest_milestones` | `milestones` |
 | `suggest_searches` | `searches` |
 | `find_material`, `drop_material` | `task` |
@@ -242,6 +244,20 @@ estimate. The reply is the saved record. A task copied from an account has `impo
 `description`, `link`, `submitted` and `gone`. Its `title` and `due` can't be changed: that's an
 `error` that says where they can. Fields and values:
 [data-model.md](data-model.md#goals-and-tasks-the-work-board).
+
+Tasks come in the order of the board. `placed` is true for one that the user put where it is.
+
+### place_task, sort_tasks
+
+```json
+{"type": "place_task", "task": "ab12", "before": "cd34"}
+{"type": "task", "task": {"id": "ab12...", "placed": true, "...": "..."}}
+{"type": "sort_tasks", "status": "todo"}
+{"type": "ok"}
+```
+
+`place_task` puts a task right before another with the same `status`, or last without `before`. `sort_tasks` puts the
+tasks with a status back in order of due date and priority.
 
 ### suggest_milestones
 
@@ -508,7 +524,7 @@ Answers at once, even while loading.
 | --- | --- |
 | 1 | Phase 1: `chat` with a client-chosen session name, `reset`, `status`. |
 | 2 | Phase 2: stored conversations (`turn_started`, `list_conversations`, `get_conversation`, `rename_conversation`, `archive_conversation`), `subscribe` and events, `protocol` in `status`; `reset` removed. |
-| 3 | Phase 3: approvals have ids and can be answered from any connection (`answer_approval` replaces `confirm`); turns outlive their client; `cancel_turn`, `text_delta`, work board, schedule, audit and settings requests; `status` has a `state`; a malformed line gets `error` instead of closing the connection. Added since: `delete_conversation`, `conversation_deleted`; in Phase 4 the integration requests, `integration_updated`, an optional `reason` on approvals and `confirm_request`, `private_provider` and `keys` in the settings, and `search_key` in `status`; in Phase 5 the requests about [the plan](#the-plan), `plan_updated`, `set_event_busy`, milestones (`parent_id` on goals) and study material (`material` on tasks), `planner` in the settings, and `planning` in `status`; `fallback_models` in the settings and `used_up` in `status`; after it, `plan_calendar` in `integration`. |
+| 3 | Phase 3: approvals have ids and can be answered from any connection (`answer_approval` replaces `confirm`); turns outlive their client; `cancel_turn`, `text_delta`, work board, schedule, audit and settings requests; `status` has a `state`; a malformed line gets `error` instead of closing the connection. Added since: `delete_conversation`, `conversation_deleted`; in Phase 4 the integration requests, `integration_updated`, an optional `reason` on approvals and `confirm_request`, `private_provider` and `keys` in the settings, and `search_key` in `status`; in Phase 5 the requests about [the plan](#the-plan), `plan_updated`, `set_event_busy`, milestones (`parent_id` on goals) and study material (`material` on tasks), `planner` in the settings, and `planning` in `status`; `fallback_models` in the settings and `used_up` in `status`; after it, `plan_calendar` in `integration`, `place_task`, `sort_tasks` and `placed` on tasks. |
 
 ## Adding a message
 

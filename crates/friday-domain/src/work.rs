@@ -4,6 +4,7 @@
 
 mod material;
 mod milestones;
+mod order;
 
 use std::collections::{BTreeSet, HashMap};
 use std::fmt;
@@ -19,6 +20,7 @@ use crate::shared::{Change, Timestamp, Title, aggregate, named_enum, typed_id};
 
 pub use material::{Material, MaterialKind, Pick};
 pub use milestones::{Milestone, Stage};
+pub use order::{by_due, forget_places, on_board, place};
 
 typed_id!(GoalId);
 typed_id!(TaskId);
@@ -305,11 +307,22 @@ pub struct TaskState {
     pub material: Vec<Material>,
     /// Whose private content it may hold: what a private conversation or a private item left in it.
     pub private: PrivateSources,
+    /// Where the user put it among the tasks of its status, if they did.
+    pub place: Option<u32>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
 
 aggregate!(Task, TaskState);
+
+impl TaskState {
+    fn move_to(&mut self, status: TaskStatus) {
+        if self.status != status {
+            self.status = status;
+            self.place = None;
+        }
+    }
+}
 
 /// A task as the system it comes from has it now.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -426,6 +439,7 @@ impl Task {
                 event: None,
                 material: Vec::new(),
                 private: PrivateSources::default(),
+                place: None,
                 created_at: now,
                 updated_at: now,
             },
@@ -458,6 +472,7 @@ impl Task {
                 event,
                 material: Vec::new(),
                 private: new.private,
+                place: None,
                 created_at: now,
                 updated_at: now,
             },
@@ -476,7 +491,7 @@ impl Task {
     pub fn take_back(&mut self, suggestion: &Suggestion, now: Timestamp) {
         let state = &mut self.state;
         match suggestion.new {
-            Some(_) if state.created_at == state.updated_at => state.status = TaskStatus::Dropped,
+            Some(_) if state.created_at == state.updated_at => state.move_to(TaskStatus::Dropped),
             None if state.estimate == suggestion.estimated() => state.estimate = None,
             _ => return,
         }
@@ -519,6 +534,7 @@ impl Task {
                 event: None,
                 material: Vec::new(),
                 private: PrivateSources::default(),
+                place: None,
                 created_at: now,
                 updated_at: now,
             },
@@ -573,7 +589,7 @@ impl Task {
             state.title = title;
         }
         changes.notes.apply(&mut state.notes);
-        state.status = changes.status.unwrap_or(state.status);
+        state.move_to(changes.status.unwrap_or(state.status));
         state.priority = changes.priority.unwrap_or(state.priority);
         let due = state.due;
         changes.due.apply(&mut state.due);
@@ -595,6 +611,9 @@ pub type Edit<'a, T> = &'a mut (dyn FnMut(&mut T) -> Result<()> + Send);
 /// Given what's here from one source, says what to save. See [`TaskRepository::import`].
 pub type Reconcile<'a, T> = &'a mut (dyn FnMut(Vec<T>) -> Vec<T> + Send);
 
+/// Given every task, says which to save, or why not. See [`TaskRepository::arrange`].
+pub type Arrange<'a> = &'a mut (dyn FnMut(Vec<Task>) -> Result<Vec<Task>> + Send);
+
 /// Where goals are kept. Implemented by `friday-infrastructure`.
 #[async_trait]
 pub trait GoalRepository: Send + Sync {
@@ -614,7 +633,7 @@ pub trait TaskRepository: Send + Sync {
     async fn add(&self, task: &Task) -> Result<()>;
     async fn find(&self, id: TaskId) -> Result<Option<Task>>;
     async fn ids_starting_with(&self, prefix: &str) -> Result<Vec<TaskId>>;
-    /// Open first, soonest due first, then by priority. Closed tasks only if asked for.
+    /// In the order of [`by_due`]. Closed tasks only if asked for.
     async fn list(&self, include_closed: bool) -> Result<Vec<Task>>;
     /// Loads, edits and saves in one transaction, so two clients editing different fields
     /// of the same task can't undo each other. `None` if there's no such task.
@@ -622,6 +641,8 @@ pub trait TaskRepository: Send + Sync {
     /// Hands every task from `source` to `reconcile` and saves those it returns, in one
     /// transaction, so an edit made meanwhile isn't lost. Returns how many were saved.
     async fn import(&self, source: &str, reconcile: Reconcile<'_, Task>) -> Result<usize>;
+    /// Hands over every task, closed ones too, and saves those that come back, in one transaction.
+    async fn arrange(&self, arrange: Arrange<'_>) -> Result<()>;
 }
 
 #[cfg(test)]

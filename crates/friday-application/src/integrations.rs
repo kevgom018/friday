@@ -400,7 +400,7 @@ mod tests {
     use friday_domain::Title;
     use friday_domain::settings::{IntegrationSettings, Settings, SettingsChanges};
     use friday_domain::work::{
-        DueDate, Edit, ImportWindow, ImportedTask, Reconcile, Task, TaskId, TaskImport, TaskRepository,
+        Arrange, DueDate, Edit, ImportWindow, ImportedTask, Reconcile, Task, TaskId, TaskImport, TaskRepository,
     };
 
     use crate::ports::{FoundItems, SystemClock};
@@ -435,6 +435,9 @@ mod tests {
                 all.push(task);
             }
             Ok(count)
+        }
+        async fn arrange(&self, _arrange: Arrange<'_>) -> Result<()> {
+            unimplemented!()
         }
     }
 

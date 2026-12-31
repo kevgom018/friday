@@ -1250,6 +1250,47 @@ details pre {
   border-color: var(--line-strong);
 }
 
+.card[draggable="true"] {
+  position: relative;
+  cursor: grab;
+}
+
+.card.dragged {
+  opacity: 0.45;
+}
+
+.card.drop-target,
+.column.drop-target {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* Where it would go. */
+.card.drop-above::before,
+.card.drop-below::after {
+  position: absolute;
+  right: 0;
+  left: 0;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+  content: "";
+}
+
+.card.drop-above::before {
+  top: -6px;
+}
+
+.card.drop-below::after {
+  bottom: -6px;
+}
+
+.column h2 .action {
+  float: right;
+  padding: 0 4px;
+  font-size: 11px;
+}
+
 .card-title {
   padding: 4px 0;
   border: 0;
@@ -1345,6 +1386,43 @@ details pre {
 .day-hours li {
   position: absolute;
   padding: 1px 2px;
+}
+
+/* Dragging. Edges are easier to hold than they look. */
+.movable .event {
+  cursor: grab;
+}
+
+.movable .edge {
+  position: absolute;
+  right: 0;
+  left: 0;
+  height: 7px;
+  cursor: ns-resize;
+}
+
+.movable .edge.start {
+  top: 0;
+}
+
+.movable .edge.end {
+  bottom: 0;
+}
+
+.week.dragging,
+.week.dragging .event {
+  cursor: grabbing;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.day-hours li.moving {
+  z-index: 1;
+}
+
+.moving .event {
+  border-style: dashed;
+  box-shadow: 0 6px 18px rgb(0 0 0 / 35%);
 }
 
 .routine {

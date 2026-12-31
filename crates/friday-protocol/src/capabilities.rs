@@ -152,7 +152,13 @@ capabilities! {
         title: "Edit, keep, pause, reprioritize, finish or drop a task",
         messages: ["save_task"],
         cli: ["task edit ab12 --title 'Read' --status done --priority normal --due '' --minutes 0 --goal '' --notes ''"],
-        app: "Work board → a task",
+        app: "Work board → a task, or drag it to another column or onto a goal",
+    }
+    ArrangeTasks {
+        title: "Put tasks in an order of your own, or back in order of due date and priority",
+        messages: ["place_task", "sort_tasks"],
+        cli: ["task place ab12 --before cd34", "task place ab12", "task sort todo"],
+        app: "Work board → drag a card up or down, or ⋯ → Move up; Sort by due date",
     }
     ViewSchedule {
         title: "See events and routines, cancelled ones too",
@@ -242,7 +248,7 @@ capabilities! {
         title: "Move a planned block",
         messages: ["move_block"],
         cli: ["plan move ab12 --start 2027-01-15T16:00 --minutes 60"],
-        app: "Schedule → a block → Move",
+        app: "Schedule → drag a block or its edge, or a block → Move",
     }
     ViewAudit {
         title: "See everything Friday did, filtered and page by page",
@@ -351,6 +357,7 @@ pub fn of(message: &ClientMessage) -> &'static [Capability] {
         ClientMessage::ListWork { .. } => &[ViewWork],
         ClientMessage::SaveGoal(_) => &[CreateGoal, EditGoal, SuggestMilestones],
         ClientMessage::SaveTask(_) => &[CreateTask, EditTask],
+        ClientMessage::PlaceTask { .. } | ClientMessage::SortTasks { .. } => &[ArrangeTasks],
         ClientMessage::SuggestMilestones { .. } => &[SuggestMilestones],
         ClientMessage::SuggestSearches { .. } | ClientMessage::FindMaterial { .. } => &[FindMaterial],
         ClientMessage::DropMaterial { .. } => &[DropMaterial],

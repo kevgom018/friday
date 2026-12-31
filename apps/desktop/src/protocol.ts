@@ -311,7 +311,11 @@ imported?: ImportedDetails,
 /**
  * Theory first. Missing when there's none.
  */
-material?: Array<Material>, created_at: string, updated_at: string, };
+material?: Array<Material>, 
+/**
+ * The user put it where it is on the board. Missing when its date and priority did.
+ */
+placed?: boolean, created_at: string, updated_at: string, };
 
 export type TaskChanges = { id?: string, title?: string, notes?: string, status?: TaskStatus, priority?: number, due?: string, 
 /**
@@ -338,7 +342,7 @@ until: string, };
 
 export type WorkItem = "goal" | "task";
 
-export type ClientMessage = { "type": "chat", conversation?: string, text: string, source: string, } | { "type": "cancel_turn", conversation: string, } | { "type": "list_conversations", limit?: number, search?: string, include_archived: boolean, } | { "type": "get_conversation", conversation: string, } | { "type": "rename_conversation", conversation: string, title: string, } | { "type": "archive_conversation", conversation: string, archived: boolean, } | { "type": "delete_conversation", conversation: string, } | { "type": "list_approvals" } | { "type": "answer_approval", approval: string, approve: boolean, source: string, } | { "type": "list_work", include_closed: boolean, } | { "type": "save_goal" } & GoalChanges | { "type": "save_task" } & TaskChanges | { "type": "suggest_milestones", goal: string, } | { "type": "suggest_searches", task: string, } | { "type": "find_material", task: string, theory?: string, practice?: string, } | { "type": "drop_material", task: string, link: string, } | { "type": "list_schedule", from?: string, days?: number, include_cancelled: boolean, } | { "type": "set_event_busy", event: string, busy?: boolean, } | { "type": "get_plan", from?: string, days?: number, } | { "type": "make_plan" } & PlanLimits | { "type": "prepare", item: string, } | { "type": "edit_suggestion", plan: string, version: number, task: string, title?: string, minutes?: number, } | { "type": "edit_plan", plan: string, version: number, block: string, 
+export type ClientMessage = { "type": "chat", conversation?: string, text: string, source: string, } | { "type": "cancel_turn", conversation: string, } | { "type": "list_conversations", limit?: number, search?: string, include_archived: boolean, } | { "type": "get_conversation", conversation: string, } | { "type": "rename_conversation", conversation: string, title: string, } | { "type": "archive_conversation", conversation: string, archived: boolean, } | { "type": "delete_conversation", conversation: string, } | { "type": "list_approvals" } | { "type": "answer_approval", approval: string, approve: boolean, source: string, } | { "type": "list_work", include_closed: boolean, } | { "type": "save_goal" } & GoalChanges | { "type": "save_task" } & TaskChanges | { "type": "place_task", task: string, before?: string, } | { "type": "sort_tasks", status: TaskStatus, } | { "type": "suggest_milestones", goal: string, } | { "type": "suggest_searches", task: string, } | { "type": "find_material", task: string, theory?: string, practice?: string, } | { "type": "drop_material", task: string, link: string, } | { "type": "list_schedule", from?: string, days?: number, include_cancelled: boolean, } | { "type": "set_event_busy", event: string, busy?: boolean, } | { "type": "get_plan", from?: string, days?: number, } | { "type": "make_plan" } & PlanLimits | { "type": "prepare", item: string, } | { "type": "edit_suggestion", plan: string, version: number, task: string, title?: string, minutes?: number, } | { "type": "edit_plan", plan: string, version: number, block: string, 
 /**
  * Local `YYYY-MM-DDTHH:MM`, or RFC 3339.
  */
@@ -416,6 +420,7 @@ export const CAPABILITIES = {
   EditGoal: ["save_goal"],
   CreateTask: ["save_task"],
   EditTask: ["save_task"],
+  ArrangeTasks: ["place_task", "sort_tasks"],
   ViewSchedule: ["list_schedule"],
   SetEventBusy: ["set_event_busy"],
   ViewPlan: ["get_plan"],

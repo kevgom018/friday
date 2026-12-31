@@ -3,7 +3,7 @@
 import { expect, test } from "vitest";
 import { ago, due, isoDate, minutes } from "./format";
 import type { CalendarEvent, Event, Routine } from "./protocol";
-import { eventsOn, monday, place, routinesOn } from "./screens/week";
+import { dragged, eventsOn, monday, place, routinesOn, timeAt } from "./screens/week";
 import { LiveStore, reduce } from "./state/live";
 import { parse } from "./state/route";
 
@@ -47,6 +47,23 @@ test("dates are local and read like a person wrote them", () => {
   expect(ago("2026-12-29T17:55:00Z", NOW)).toBe("5 min");
   expect(ago("2026-12-27T17:55:00Z", NOW)).toBe("Sun");
   expect([minutes(45), minutes(60), minutes(90)]).toEqual(["45 min", "1 h", "1 h 30 min"]);
+});
+
+test("dragging goes in quarters of an hour, and a block keeps its length unless an edge is dragged", () => {
+  const at = (hour: number, minute = 0, day = 29) => new Date(2026, 11, day, hour, minute);
+  const range = { start: at(9).toISOString(), end: at(10, 30).toISOString() };
+  expect(timeAt(at(0), 0.5)).toEqual(at(12));
+  expect(timeAt(at(0), -1)).toEqual(at(0));
+  // Held at 9:40, let go at 14:07 the next day.
+  expect(dragged(range, "all", at(9, 40), at(14, 7, 30))).toEqual({
+    start: at(13, 30, 30),
+    end: at(15, 0, 30),
+  });
+  expect(dragged(range, "all", at(9, 40), at(9, 44))).toEqual({ start: at(9), end: at(10, 30) });
+  expect(dragged(range, "end", at(10, 30), at(11, 10))).toEqual({ start: at(9), end: at(11, 15) });
+  expect(dragged(range, "end", at(10, 30), at(7))).toEqual({ start: at(9), end: at(9, 15) });
+  expect(dragged(range, "start", at(9), at(8, 20))).toEqual({ start: at(8, 15), end: at(10, 30) });
+  expect(dragged(range, "start", at(9), at(12))).toEqual({ start: at(10, 15), end: at(10, 30) });
 });
 
 test("a week starts on Monday", () => {

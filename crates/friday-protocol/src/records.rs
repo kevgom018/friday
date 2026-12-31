@@ -199,6 +199,10 @@ pub struct Task {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[cfg_attr(test, ts(optional, as = "Option<Vec<Material>>"))]
     pub material: Vec<Material>,
+    /// The user put it where it is on the board. Missing when its date and priority did.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(test, ts(optional, as = "Option<bool>"))]
+    pub placed: bool,
     pub created_at: String,
     pub updated_at: String,
 }

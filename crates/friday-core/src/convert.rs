@@ -324,6 +324,7 @@ pub fn task(task: &domain_work::Task) -> Task {
             gone: task.details.gone,
         }),
         material: task.material.iter().map(material).collect(),
+        placed: task.place.is_some(),
         created_at: task.created_at.to_string(),
         updated_at: task.updated_at.to_string(),
     }
