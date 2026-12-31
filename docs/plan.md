@@ -219,6 +219,7 @@ What the owner found when they tried the planner, and Google's new rule. Built o
 | D | Google Calendar through Google's MCP server; choosing calendars; disconnecting deletes what was copied ([ADR 0039](decisions/0039-reading-google-calendar-over-mcp.md)) | Done |
 | E | Gmail through Google's MCP server ([ADR 0040](decisions/0040-reading-gmail-over-mcp.md)) | Done |
 
+`crates/friday-cli/tests/google.rs` goes through a week with all of it, with the real `friday` and `fridayd`.
 Tests only use pretend services, so the owner still has to try C, D and E on a real account, and B in the app's own
 window. What Phase 10 has to decide because of this:
 

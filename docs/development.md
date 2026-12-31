@@ -139,7 +139,8 @@ returns a `FoundMailItem` for `FIND_MAIL` and a `MailItem` for `READ_MAIL`.
 address on this computer. `Script::agenda()` is Google's calendar server, for reading and for the plan's copy. It
 keeps the events (`meet` adds one to the user's own calendar), takes only the arguments that Google's public tool list
 has, and can lose answers, refuse, ask, break, or hold events back. `Script::letters()` is Gmail's, as strict: it finds
-conversations, two on a page and five emails of each, and counts what it holds back. The fake Microsoft at `/outlook` works the same way (`Script::outlook`,
+conversations, two on a page and five emails of each, and counts what it holds back. `friday-cli/tests/google.rs` uses
+all of it in one go; `FRIDAY_SHOW=1 cargo test -p friday-cli --test google -- --nocapture` shows what the CLI prints. The fake Microsoft at `/outlook` works the same way (`Script::outlook`,
 `outlook_requests()`), and `Scratch::with_calendar_link` connects Outlook with a published calendar
 instead. It also has a fake Moodle at `/moodle`: `Script::moodle(function, answer)` says what a
 function answers, and `moodle_requests()` what was asked.
