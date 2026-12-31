@@ -2,7 +2,7 @@
 
 import { Channel, invoke } from "@tauri-apps/api/core";
 import type { DaemonMessage, Event } from "./protocol";
-import { type Host, type Transport, toFailure } from "./transport";
+import { Failure, type Host, type Transport, toFailure } from "./transport";
 
 async function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
   try {
@@ -15,7 +15,13 @@ async function call<T>(command: string, args?: Record<string, unknown>): Promise
 export const transport: Transport = {
   request: (message) => call<DaemonMessage>("request", { message }),
   chat: (message, onMessage) => call("chat", { message, onMessage: new Channel(onMessage) }),
-  subscribe: (onEvent) => call("subscribe", { onEvent: new Channel<Event | null>(onEvent) }),
+  subscribe: (onEvent, onLost) =>
+    call("subscribe", {
+      // `null` when fridayd is gone.
+      onEvent: new Channel<Event | null>((event) =>
+        event ? onEvent(event) : onLost(new Failure("not_running", "fridayd stopped")),
+      ),
+    }),
 };
 
 export const host: Host = {

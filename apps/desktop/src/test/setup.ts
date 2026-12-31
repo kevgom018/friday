@@ -16,4 +16,6 @@ afterEach(() => {
   cleanup();
   localStorage.clear();
   window.location.hash = "";
+  // `startOnPhone` pretends to have one.
+  Reflect.deleteProperty(window, "matchMedia");
 });

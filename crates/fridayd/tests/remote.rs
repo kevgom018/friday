@@ -286,6 +286,34 @@ async fn only_a_paired_device_at_the_right_address_gets_in() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn the_page_is_for_everyone_and_may_do_little() {
+    let (_daemon, browser) = open_door().await;
+    let page = browser.without("Origin").send("GET /", "");
+    // Whether the app was built is up to who builds this; the rules are the same.
+    assert!(matches!(page.status, 200 | 404), "{}", page.head);
+    if page.status == 200 {
+        let policy = page
+            .head
+            .lines()
+            .find_map(|line| line.strip_prefix("content-security-policy: "))
+            .unwrap();
+        assert!(policy.starts_with("default-src 'none'; script-src 'self';"), "{policy}");
+        assert!(
+            policy.contains(&format!("connect-src 'self' wss://{HOST};")),
+            "{policy}"
+        );
+        assert!(!policy.contains("unsafe"), "{policy}");
+    } else {
+        assert!(page.body.contains("Node.js"), "{}", page.body);
+    }
+    for path in ["/../Cargo.toml", "/assets/", "/friday.toml", "/%2e%2e/friday.db"] {
+        assert_eq!(browser.send(&format!("GET {path}"), "").status, 404, "{path}");
+    }
+    assert_eq!(browser.send("POST /", "").status, 405);
+    assert_eq!(browser.with("Host", "evil.example").send("GET /", "").status, 421);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_code_works_once_and_stands_five_mistakes() {
     let (daemon, browser) = open_door().await;
     let mut client = daemon.connect().await;

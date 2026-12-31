@@ -174,10 +174,18 @@ export function Empty({ title, children }: { title: string; children: ReactNode 
   );
 }
 
+type ScreenHeaderProps = {
+  title: ReactNode;
+  /** On a phone, the way back to the list that this was opened from. */
+  back?: { label: string; onPress: () => void };
+  children?: ReactNode;
+};
+
 /** The bar on top of a screen. The window is dragged by it. */
-export function ScreenHeader({ title, children }: { title: ReactNode; children?: ReactNode }) {
+export function ScreenHeader({ title, back, children }: ScreenHeaderProps) {
   return (
     <header className="screen-header" data-tauri-drag-region>
+      {back && <IconAction icon="previous" {...back} />}
       <h1 data-tauri-drag-region>{title}</h1>
       <div className="screen-actions">{children}</div>
     </header>

@@ -804,7 +804,7 @@ const WAYS: Record<keyof typeof CAPABILITIES, Way> = {
       expect(friday.all("apply_restore")).toEqual([]);
       await user.click(sheet.getByRole("button", { name: "Restore" }));
       // Friday starts again, and then the app says where the old files are.
-      await friday.event(null);
+      await friday.lose();
       await screen.findByRole("dialog", { name: "Restored" }, { timeout: 4000 });
       screen.getByText("/scratch/before-restore-20270106T000000Z");
     },

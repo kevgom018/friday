@@ -3,17 +3,22 @@
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { DaemonMessage, Event } from "../protocol";
-import { Failure, type Host, type Request, type Transport, toFailure } from "../transport";
+import { Failure, type Host, type Phone, type Request, type Transport, toFailure } from "../transport";
 import { LiveStore } from "./live";
 import { go, parse } from "./route";
 
 export type Connection =
-  { state: "connecting" } | { state: "connected" } | { state: "lost"; failure: Failure };
+  | { state: "connecting" }
+  | { state: "connected" }
+  /** A phone loses it every time it's locked, so what's on the screen stays while it comes back. */
+  | { state: "reconnecting" }
+  | { state: "lost"; failure: Failure };
 
 /** How a turn ended badly, shown until the next one there. */
 export type Notice = { tone: "info" | "error"; message: string };
 
-/** Where the draft of a chat that doesn't exist yet is kept. */
+/** Where the draft of a chat that doesn't exist yet is kept. Also its address on a phone, where the
+ * list has a screen of its own. */
 export const NEW_CHAT = "new";
 
 /** How this client signs its turns and approvals. */
@@ -21,9 +26,16 @@ export const SOURCE = "app";
 
 type Friday = {
   transport: Transport;
+  /** Only on the computer that Friday runs on. */
   host: Host | undefined;
+  /** Only on a paired device. */
+  phone: Phone | undefined;
   live: LiveStore;
   connection: Connection;
+  /** Tries to connect now instead of in a moment. */
+  retry(): void;
+  /** Opens a page in the browser. */
+  openLink(url: string): Promise<void>;
   /** By conversation. */
   notices: Readonly<Record<string, Notice>>;
   /** What's typed but not sent, by conversation. */
@@ -166,7 +178,7 @@ function refresh(queries: QueryClient, live: LiveStore, event: Event) {
 
 const RETRY_MS = 1500;
 
-type ProviderProps = { transport: Transport; host?: Host; children: ReactNode };
+type ProviderProps = { transport: Transport; host?: Host; phone?: Phone; children: ReactNode };
 
 /** `record` with `key` set, or without it when there's no value. */
 function put<T>(record: Record<string, T>, key: string, value: T | undefined): Record<string, T> {
@@ -174,7 +186,7 @@ function put<T>(record: Record<string, T>, key: string, value: T | undefined): R
   return value === undefined ? rest : { ...rest, [key]: value };
 }
 
-export function FridayProvider({ transport, host, children }: ProviderProps) {
+export function FridayProvider({ transport, host, phone, children }: ProviderProps) {
   const queries = useQueryClient();
   const [live] = useState(() => new LiveStore());
   const [connection, setConnection] = useState<Connection>({ state: "connecting" });
@@ -184,11 +196,16 @@ export function FridayProvider({ transport, host, children }: ProviderProps) {
   /** Messages that may have arrived or not, because the connection was lost. The same text sent again
    * from the same place gets the same key, so that Friday doesn't answer it twice. */
   const unanswered = useRef<Record<string, { text: string; key: string }>>({});
+  const retry = useRef(() => {});
+  /** Turns whose connection was lost, to look up once there's another. */
+  const reconnected = useRef<(() => void)[]>([]);
+  const connections = useRef(0);
 
   // Stay subscribed for as long as the app is open.
   useEffect(() => {
     let closed = false;
-    let retry: ReturnType<typeof setTimeout> | undefined;
+    let isConnecting = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const notice = (conversation: string, notice?: Notice) =>
       setNotices((notices) => put(notices, conversation, notice));
 
@@ -211,14 +228,22 @@ export function FridayProvider({ transport, host, children }: ProviderProps) {
     };
 
     const lost = (failure: Failure) => {
+      if (closed) return;
       live.clear();
       setConnection({ state: "lost", failure });
-      retry = setTimeout(connect, RETRY_MS);
+      // Without a new pairing, asking again changes nothing.
+      if (failure.kind !== "not_paired") timer = setTimeout(connect, RETRY_MS);
+    };
+    /** After a working connection. The first try to get it back comes at once. */
+    const dropped = (failure: Failure) => {
+      if (closed) return;
+      if (failure.kind !== "unreachable") return lost(failure);
+      setConnection({ state: "reconnecting" });
+      void connect();
     };
 
-    const onEvent = (event: Event | null) => {
+    const onEvent = (event: Event) => {
       if (closed) return;
-      if (event === null) return lost(new Failure("not_running", "fridayd stopped"));
       if (event.kind === "turn_started") notice(event.conversation);
       if (event.kind === "conversation_deleted") {
         notice(event.conversation);
@@ -232,21 +257,38 @@ export function FridayProvider({ transport, host, children }: ProviderProps) {
     };
 
     async function connect() {
+      if (closed || isConnecting) return;
+      clearTimeout(timer);
+      timer = undefined;
+      isConnecting = true;
       try {
-        await transport.subscribe(onEvent);
+        await transport.subscribe(onEvent, dropped);
         if (closed) return;
+        // What the live turns show misses what happened meanwhile.
+        live.clear();
         setConnection({ state: "connected" });
         // Anything may have happened while there was no connection.
         void queries.invalidateQueries();
+        connections.current += 1;
+        for (const go of reconnected.current.splice(0)) go();
       } catch (thrown) {
-        if (!closed) lost(toFailure(thrown));
+        lost(toFailure(thrown));
+      } finally {
+        isConnecting = false;
       }
     }
 
+    // Coming back to it is the best moment to try again.
+    const onVisible = () => {
+      if (document.visibilityState === "visible" && timer !== undefined) void connect();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    retry.current = () => void connect();
     void connect();
     return () => {
       closed = true;
-      clearTimeout(retry);
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, [transport, queries, live]);
 
@@ -265,10 +307,31 @@ export function FridayProvider({ transport, host, children }: ProviderProps) {
       }
     };
 
+    /** After a connection was lost during a turn that had begun: whether Friday has the question. She
+     * goes on without the client, so it's only gone if she stopped too. */
+    const hasArrived = async (conversation: string, text: string, connection: number) => {
+      if (connections.current === connection) {
+        await new Promise<void>((resolve) => reconnected.current.push(resolve));
+      }
+      try {
+        const now = await ask(transport, { type: "get_conversation", conversation }, "conversation");
+        const said = now.transcript.findLast((item) => item.kind === "user")?.text;
+        return Boolean(now.active_turn) || said?.trim() === text.trim();
+      } catch {
+        return true; // it did begin, and asking twice would be worse
+      }
+    };
+
+    const openLink: Friday["openLink"] = async (url) => {
+      if (host) return host.openLink(url);
+      window.open(url, "_blank", "noreferrer");
+    };
+
     const say: Friday["say"] = async (text, conversation, opened) => {
       const from = conversation ?? NEW_CHAT;
       const unsure = unanswered.current[from];
       const key = unsure?.text === text ? unsure.key : crypto.randomUUID();
+      const connection = connections.current;
       let id = conversation;
       let heard = false;
       let failure: string | undefined;
@@ -292,7 +355,11 @@ export function FridayProvider({ transport, host, children }: ProviderProps) {
           if (message.type === "cancelled") stopped = true;
         });
       } catch (thrown) {
-        failure = toFailure(thrown).message;
+        const why = toFailure(thrown);
+        failure = why.message;
+        if (why.kind === "unreachable" && heard && id && (await hasArrived(id, text, connection))) {
+          failure = undefined;
+        }
       }
       unanswered.current = put(unanswered.current, from, heard ? undefined : { text, key });
       if (failure === undefined && !stopped) return;
@@ -309,8 +376,22 @@ export function FridayProvider({ transport, host, children }: ProviderProps) {
         if (id) live.drop(id, live.get()[id]);
       }
     };
-    return { transport, host, live, connection, notices, drafts, setDraft, restored, setRestored, say };
-  }, [transport, queries, host, live, connection, notices, drafts, restored]);
+    return {
+      transport,
+      host,
+      phone,
+      live,
+      connection,
+      retry: () => retry.current(),
+      openLink,
+      notices,
+      drafts,
+      setDraft,
+      restored,
+      setRestored,
+      say,
+    };
+  }, [transport, queries, host, phone, live, connection, notices, drafts, restored]);
 
   return <Context value={friday}>{children}</Context>;
 }

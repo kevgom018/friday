@@ -85,6 +85,7 @@ Only in one client, on purpose:
 | App | Light, dark or system appearance | A terminal has its own colors. |
 | App | Hiding the sidebar (⌘B) | A terminal has no sidebar. |
 | App | Asking before a link in an answer opens, if neither you nor a search gave it | A terminal shows the whole address of every link, and the app only its words. |
+| Phone | Typing the code that pairs it | It's how a phone gets to Friday. The clients on the computer are there already. |
 
 <!-- end of parity table -->
 
@@ -490,6 +491,17 @@ In the app it's under **Settings → Devices**.
 - The audit log says which device asked for something and where it was approved.
 - Taking away a device's access works at once. One that you don't use for 90 days has to be paired again.
 
+### Friday on the iPhone
+
+*FR-60.* A web app that Friday serves and you put on the Home Screen ([ADR 0043](decisions/0043-web-app-for-the-iphone.md)): your
+chats, live as they're written, and the approvals that wait for you, with the same memory as on the computer. It needs a
+[paired device](#devices), and the computer has to be on.
+
+- If the connection is lost, Friday goes on with what you asked. The app connects again by itself, or says that the Mac
+  can't be reached and what to check.
+- Nothing you say or read is kept on the phone.
+- What only the computer may change isn't offered. Settings has the state of your accounts, and what Friday did.
+
 ### Secrets in the keychain
 
 *NFR-5.* `friday auth set <name>` stores a key in the macOS Keychain or Linux Secret
@@ -499,7 +511,7 @@ Service; `friday auth remove <name>` deletes it.
 
 | Feature | Phase | Requirements |
 | --- | --- | --- |
-| **iPhone access**: chats, work board and approvals from anywhere, through the daemon on the Mac over a private network (Tailscale); device pairing and revocation | 10 | FR-60, FR-61, NFR-14 |
+| **iPhone**: the work board, schedule and plans made to fit; notifications when an approval waits | 10 | FR-60 |
 | **Cloud storage** on Supabase Postgres, with a one-command migration; move the daemon to another machine without losing anything | 11 | FR-63, FR-64, NFR-15 |
 | **Voice**: wake word, local speech-to-text and text-to-speech, female voice | 6 | FR-42, NFR-4 |
 | Morning briefing, reminders, menu-bar icon, Today view | 7 | FR-34, FR-43 |

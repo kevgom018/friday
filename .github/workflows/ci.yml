@@ -36,6 +36,10 @@ jobs:
       - name: Desktop app, interface
         working-directory: apps/desktop
         run: npm ci && npm run check
+      # fridayd has it inside, and its tests look at it.
+      - name: App for phones
+        working-directory: apps/desktop
+        run: npm run build:phone
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       # Also fails when protocol.ts or the table in docs/features.md is out of date.

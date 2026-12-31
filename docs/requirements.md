@@ -83,7 +83,7 @@ to be good, **Could** if time allows. **Status** words are defined in
 
 | ID | Requirement | Priority | Phase | Status |
 | --- | --- | --- | --- | --- |
-| FR-60 | The user can use Friday from an iPhone, away from home: chats (list, search, continue, live turns), the work board and approvals, with the same memory as on the computer. | Should | 10 | Planned ([ADR 0014](decisions/0014-remote-access-over-private-network.md)) |
+| FR-60 | The user can use Friday from an iPhone, away from home: chats (list, search, continue, live turns), the work board and approvals, with the same memory as on the computer. | Should | 10 | Chats and approvals implemented ([ADR 0043](decisions/0043-web-app-for-the-iphone.md)); not tried on an iPhone yet |
 | FR-61 | The user pairs each remote device once and can list and revoke paired devices. Remote access is off until the user turns it on. | Must | 10 | Implemented ([ADR 0042](decisions/0042-paired-devices.md)) |
 | FR-62 | Friday backs up its data automatically to a location the user chooses, keeps several copies, and can restore from one. | Should | 10 | Implemented ([ADR 0041](decisions/0041-encrypted-backups.md)); iCloud Drive from the service not tried yet |
 | FR-63 | Friday's data can be stored in a hosted PostgreSQL database (Supabase) instead of a local file, and one command moves existing data between the two. | Should | 11 | Planned ([ADR 0015](decisions/0015-supabase-postgres-storage.md)) |

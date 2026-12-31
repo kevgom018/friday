@@ -88,10 +88,15 @@ mac_restart_app() {
     open "$mac_app"
 }
 
+# The page that a paired phone opens. fridayd has it inside, so it's built first.
+build_phone_app() {
+    say "Building the app for phones"
+    # Its packages stay inside apps/desktop/node_modules; nothing is installed globally.
+    (cd "$repo/apps/desktop" && npm ci --no-fund --no-audit --silent && npm run --silent build:phone)
+}
+
 install_app() {
     say "Building the desktop app"
-    # Its packages stay inside apps/desktop/node_modules; nothing is installed globally.
-    (cd "$repo/apps/desktop" && npm ci --no-fund --no-audit --silent)
     case "$os" in
     Darwin)
         (cd "$repo/apps/desktop" && npx tauri build --bundles app)
@@ -150,6 +155,20 @@ if ! command -v cargo >/dev/null 2>&1; then
 fi
 command -v cargo >/dev/null 2>&1 || { echo "cargo not found: install Rust from https://rustup.rs" >&2; exit 1; }
 
+# A problem with it must not keep the daemon from being updated.
+phone_note=""
+if ! command -v npm >/dev/null 2>&1; then
+    phone_note="The app for phones was left out: it needs Node.js 22 or later (https://nodejs.org)."
+else
+    set +e
+    (set -e; build_phone_app)
+    phone_status=$?
+    set -e
+    [ "$phone_status" -eq 0 ] || phone_note="The app for phones could not be built (see above)."
+fi
+# An old page doesn't fit a new fridayd.
+[ -z "$phone_note" ] || rm -rf "$repo/crates/fridayd/web/app"
+
 say "Building and installing friday and fridayd (release build; the first one takes a few minutes)"
 cargo install --quiet --locked --path "$repo/crates/friday-cli" --root "$HOME/.cargo"
 cargo install --quiet --locked --path "$repo/crates/fridayd" --root "$HOME/.cargo"
@@ -185,6 +204,7 @@ fi
 
 if [ "$service" = no ]; then
     say "Installed. Start the daemon yourself with: fridayd"
+    [ -z "$phone_note" ] || echo "$phone_note"
     [ -z "$app_note" ] || echo "$app_note"
     exit 0
 fi
@@ -203,4 +223,5 @@ for _ in $(seq 30); do
 done
 "$bin_dir/friday" status
 echo "Logs: $log_hint"
+[ -z "$phone_note" ] || echo "$phone_note"
 [ -z "$app_note" ] || echo "$app_note"

@@ -6,7 +6,8 @@ problems. Configuration details are in [configuration.md](configuration.md).
 ## Install
 
 Needs Rust 1.94.1 or later (<https://rustup.rs>) and, for the desktop app, Node.js 22 or
-later (<https://nodejs.org>). Without Node.js, everything but the app is installed.
+later (<https://nodejs.org>). Without Node.js, everything but the app and the page for
+phones is installed.
 
 On Linux, also a C compiler, and the development files for the keychain and the app. On
 Debian or Ubuntu:
@@ -26,7 +27,7 @@ friday                        # chat
 
 `scripts/install.sh`:
 
-1. Builds release binaries and installs `friday` and `fridayd` into `~/.cargo/bin`.
+1. Builds the page for phones, then release binaries, and installs `friday` and `fridayd` into `~/.cargo/bin`.
 2. Writes a starter config if there isn't one (`friday config init`).
 3. Builds and installs the desktop app: `~/Applications/Friday.app` on macOS; on Linux
    `~/.cargo/bin/friday-desktop` with an entry in the applications menu. If this fails, the
@@ -228,7 +229,13 @@ network between your own devices ([why](decisions/0014-remote-access-over-privat
    It prints the address, `https://desk.….ts.net`, and remembers this after a restart. Never use `funnel`: that's the open
    internet, and Friday refuses it.
 2. `friday remote on --address https://desk.….ts.net`, or Settings → Devices.
-3. `friday devices add iPhone`, or **Pair a device** in Settings → Devices. It shows what to do on the phone, and the code to type there.
+3. `friday devices add iPhone`, or **Pair a device** in Settings → Devices. It shows a square to scan, and a code.
+
+**Then, on the iPhone**, with Tailscale installed from the App Store and signed in to the same account:
+
+1. Scan the square with the camera, and open the address in Safari.
+2. Tap **Share**, choose **Add to Home Screen**, leave **Open as Web App** on, and tap **Add**.
+3. Open Friday from the Home Screen, type the code, and tap **Pair**. Safari has a pairing of its own, so do it there.
 
 `friday status` says whether remote access is on, and for which devices.
 

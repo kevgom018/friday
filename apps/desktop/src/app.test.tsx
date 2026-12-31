@@ -585,7 +585,7 @@ test("losing the daemon says so, and coming back loads everything again", async 
   const { friday } = start(undefined, "/work");
   await screen.findByRole("button", { name: "Read chapter 7" });
   friday.running = false;
-  await friday.event(null);
+  await friday.lose();
   await screen.findByRole("heading", { name: "Friday isn’t running" });
   friday.running = true;
   friday.tasks = [{ ...TASK, title: "Added meanwhile" }];

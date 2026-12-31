@@ -1,21 +1,27 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { TextArea, TextField } from "react-aria-components";
+import { Button, Menu, MenuItem, MenuTrigger, Popover, TextArea, TextField } from "react-aria-components";
 import { titleOf, words } from "../format";
 import type { JsonValue, TranscriptItem } from "../protocol";
 import { NEW_CHAT, useChange, useFriday, useRead } from "../state/friday";
 import { type LiveTurn, type Part, useLiveTurns } from "../state/live";
 import { go } from "../state/route";
+import { useIsNarrow, useIsTouch } from "../state/screen";
 import { ApprovalCard } from "../ui/ApprovalCard";
 import { ToolInput } from "../ui/Details";
 import { Icon } from "../ui/icons";
 import { Markdown } from "../ui/Markdown";
 import { Action, Badge, Field, IconAction, Problem, ScreenHeader, Sheet } from "../ui/parts";
 
+/** Back to the list, where that's a screen of its own. */
+function useBack() {
+  return useIsNarrow() ? { label: "Back to the chats", onPress: () => go("chats") } : undefined;
+}
+
 export function NewChat() {
   const { say } = useFriday();
   return (
     <section className="conversation" aria-label="New chat">
-      <ScreenHeader title="New chat" />
+      <ScreenHeader title="New chat" back={useBack()} />
       <div className="welcome">
         <h2>What’s on your mind?</h2>
         <p>
@@ -32,7 +38,8 @@ export function Conversation({ id }: { id: string }) {
   const { live, say, notices } = useFriday();
   const { data, error } = useRead({ type: "get_conversation", conversation: id }, "conversation");
   const { send, error: changeError } = useChange();
-  const [renaming, setRenaming] = useState(false);
+  const [doing, setDoing] = useState<"renaming" | "deleting">();
+  const back = useBack();
   const running = useLiveTurns(live)[id];
   const active = data?.active_turn;
   // Opened halfway through a turn, the daemon knows its question and the events don't.
@@ -45,27 +52,50 @@ export function Conversation({ id }: { id: string }) {
   if (error && !data) {
     return (
       <section className="conversation">
-        <ScreenHeader title="Chats" />
+        <ScreenHeader title="Chats" back={back} />
         <Problem>{error.message}</Problem>
       </section>
     );
   }
   const summary = data?.summary;
   const title = summary ? titleOf(summary, turn?.text) : "";
+  const rename = () => setDoing("renaming");
+  const archive = () =>
+    void send({ type: "archive_conversation", conversation: id, archived: !summary?.archived });
+  const archiveLabel = summary?.archived ? "Unarchive" : "Archive";
   return (
     <section className="conversation" aria-label={title || "Conversation"}>
-      <ScreenHeader title={title}>
-        <Action tone="quiet" onPress={() => setRenaming(true)}>
-          Rename
-        </Action>
-        <Action
-          tone="quiet"
-          onPress={() =>
-            send({ type: "archive_conversation", conversation: id, archived: !summary?.archived })
-          }
-        >
-          {summary?.archived ? "Unarchive" : "Archive"}
-        </Action>
+      <ScreenHeader title={title} back={back}>
+        {back ? (
+          // A phone has no right-click for the list, so all of it is here.
+          <MenuTrigger>
+            <Button className="icon-action" aria-label="More">
+              <Icon name="more" />
+            </Button>
+            <Popover className="popover small">
+              <Menu className="menu">
+                <MenuItem className="menu-item" onAction={rename}>
+                  Rename
+                </MenuItem>
+                <MenuItem className="menu-item" onAction={archive}>
+                  {archiveLabel}
+                </MenuItem>
+                <MenuItem className="menu-item danger" onAction={() => setDoing("deleting")}>
+                  Delete…
+                </MenuItem>
+              </Menu>
+            </Popover>
+          </MenuTrigger>
+        ) : (
+          <>
+            <Action tone="quiet" onPress={rename}>
+              Rename
+            </Action>
+            <Action tone="quiet" onPress={archive}>
+              {archiveLabel}
+            </Action>
+          </>
+        )}
       </ScreenHeader>
       <Problem>{changeError}</Problem>
       <div className="transcript" ref={bottom} role="log" aria-label="Messages" aria-busy={Boolean(turn)}>
@@ -90,7 +120,10 @@ export function Conversation({ id }: { id: string }) {
         onSend={(text) => say(text, id)}
         onStop={turn && (() => send({ type: "cancel_turn", conversation: id }))}
       />
-      {renaming && <Rename id={id} title={summary?.title ?? ""} onClose={() => setRenaming(false)} />}
+      {doing === "renaming" && (
+        <Rename id={id} title={summary?.title ?? ""} onClose={() => setDoing(undefined)} />
+      )}
+      {doing === "deleting" && <DeleteChat id={id} title={title} onClose={() => setDoing(undefined)} />}
     </section>
   );
 }
@@ -240,6 +273,7 @@ function Composer({
   onStop?: () => void;
 }) {
   const { drafts, setDraft, notices } = useFriday();
+  const isTouch = useIsTouch();
   const draft = drafts[place] ?? "";
   const notice = place === NEW_CHAT ? notices[NEW_CHAT] : undefined;
   const send = () => {
@@ -256,14 +290,16 @@ function Composer({
           aria-label="Message to Friday"
           value={draft}
           onChange={(text) => setDraft(place, text)}
-          autoFocus
+          // It would open the keyboard over what there is to read.
+          autoFocus={!isTouch}
         >
           <TextArea
             rows={1}
             placeholder="Message Friday"
             onKeyDown={(event) => {
               // While composing (accents, Japanese), Enter picks a word rather than sending.
-              if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+              // On a phone, it's the only way to start a new line, and there's a button to send.
+              if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing || isTouch) return;
               event.preventDefault();
               send();
             }}
@@ -277,7 +313,7 @@ function Composer({
           <IconAction icon="send" label="Send" isDisabled={!draft.trim()} onPress={send} />
         )}
       </div>
-      <p className="hint mono">Enter sends · Shift+Enter starts a line · ⌘K finds anything</p>
+      {!isTouch && <p className="hint mono">Enter sends · Shift+Enter starts a line · ⌘K finds anything</p>}
     </div>
   );
 }
@@ -302,6 +338,33 @@ function Rename({ id, title, onClose }: { id: string; title: string; onClose: ()
           </Action>
         </footer>
       </form>
+    </Sheet>
+  );
+}
+
+export function DeleteChat({ id, title, onClose }: { id: string; title: string; onClose: () => void }) {
+  const { busy, error, send } = useChange();
+  return (
+    <Sheet title="Delete this chat?" onClose={onClose}>
+      <p>
+        <strong>{title}</strong> and everything said in it will be gone for good. What Friday did in it stays:
+        tasks, events and notes, and the audit log.
+      </p>
+      <Problem>{error}</Problem>
+      <footer>
+        <Action onPress={onClose} autoFocus>
+          Cancel
+        </Action>
+        <Action
+          tone="danger"
+          isDisabled={busy}
+          onPress={async () => {
+            if (await send({ type: "delete_conversation", conversation: id })) onClose();
+          }}
+        >
+          Delete
+        </Action>
+      </footer>
     </Sheet>
   );
 }

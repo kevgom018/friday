@@ -239,7 +239,7 @@ function EventButton({ event }: { event: CalendarEvent }) {
   const { imported } = event;
   const isCancelled = event.status === "cancelled" || imported?.gone === true;
   const link = imported?.link;
-  const { host } = useFriday();
+  const { openLink } = useFriday();
   const { error, run } = useChange();
   const when = event.all_day ? "All day" : `${time(start)} – ${time(end)}`;
   return (
@@ -267,9 +267,7 @@ function EventButton({ event }: { event: CalendarEvent }) {
             // The plan that it proposes is on the work board.
             <Prepare item={event.id} label="Prepare for this" onDone={() => go("work")} />
           )}
-          {link && host && (
-            <Action onPress={() => run(() => host.openLink(link))}>Open in {words(event.source)}</Action>
-          )}
+          {link && <Action onPress={() => run(() => openLink(link))}>Open in {words(event.source)}</Action>}
           <Problem>{error}</Problem>
         </Dialog>
       </Popover>

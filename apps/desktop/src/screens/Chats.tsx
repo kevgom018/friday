@@ -5,12 +5,13 @@ import { useEffect, useRef, useState } from "react";
 import { Input, Menu, MenuItem, Popover, SearchField } from "react-aria-components";
 import { ago, titleOf } from "../format";
 import type { ConversationSummary } from "../protocol";
-import { useChange, useFriday, useRead } from "../state/friday";
+import { NEW_CHAT, useChange, useFriday, useRead } from "../state/friday";
 import { useLiveTurns } from "../state/live";
 import { go } from "../state/route";
+import { useIsNarrow } from "../state/screen";
 import { Icon } from "../ui/icons";
-import { Action, Badge, Problem, ScreenHeader, Sheet, Toggle } from "../ui/parts";
-import { Conversation, NewChat } from "./Conversation";
+import { Badge, Problem, ScreenHeader, Toggle } from "../ui/parts";
+import { Conversation, DeleteChat, NewChat } from "./Conversation";
 
 /** The value, once it has stopped changing: no search per keystroke. */
 function useSettled(value: string, ms = 150): string {
@@ -25,55 +26,69 @@ function useSettled(value: string, ms = 150): string {
 const PAGE = 50;
 
 export function Chats({ id }: { id?: string }) {
+  const isNarrow = useIsNarrow();
+  const open = id && id !== NEW_CHAT ? <Conversation key={id} id={id} /> : <NewChat />;
+  if (isNarrow) return id ? open : <ChatList />;
+  return (
+    <div className="chats">
+      <ChatList id={id} />
+      {open}
+    </div>
+  );
+}
+
+function ChatList({ id }: { id?: string }) {
   const [typed, setTyped] = useState("");
   const [archived, setArchived] = useState(false);
   const [limit, setLimit] = useState(PAGE);
+  const isNarrow = useIsNarrow();
   const search = useSettled(typed.trim());
   const { data, error } = useRead(
     { type: "list_conversations", limit, search: search || undefined, include_archived: archived },
     "conversations",
   );
   return (
-    <div className="chats">
-      <aside className="chat-list" aria-label="Conversations">
-        <ScreenHeader title="Chats">
-          <button type="button" className="action primary" onClick={() => go("chats")}>
-            <Icon name="plus" />
-            New chat
+    <aside className="chat-list" aria-label="Conversations">
+      <ScreenHeader title="Chats">
+        <button
+          type="button"
+          className="action primary"
+          onClick={() => go("chats", isNarrow ? NEW_CHAT : undefined)}
+        >
+          <Icon name="plus" />
+          New chat
+        </button>
+      </ScreenHeader>
+      <SearchField className="search" aria-label="Search conversations" value={typed} onChange={setTyped}>
+        <Icon name="search" />
+        <Input placeholder="Search" />
+      </SearchField>
+      <Problem>{error?.message}</Problem>
+      <nav aria-label="All conversations">
+        <ul>
+          {data?.items.map((conversation) => (
+            <li key={conversation.id}>
+              <Row conversation={conversation} isOpen={conversation.id === id} />
+            </li>
+          ))}
+        </ul>
+        {data?.items.length === 0 && (
+          <p className="hint padded">
+            {search ? `Nothing matches “${search}”.` : "Your conversations will be listed here."}
+          </p>
+        )}
+        {data && data.items.length >= limit && (
+          <button type="button" className="action quiet" onClick={() => setLimit(limit + PAGE)}>
+            Show more
           </button>
-        </ScreenHeader>
-        <SearchField className="search" aria-label="Search conversations" value={typed} onChange={setTyped}>
-          <Icon name="search" />
-          <Input placeholder="Search" />
-        </SearchField>
-        <Problem>{error?.message}</Problem>
-        <nav aria-label="All conversations">
-          <ul>
-            {data?.items.map((conversation) => (
-              <li key={conversation.id}>
-                <Row conversation={conversation} isOpen={conversation.id === id} />
-              </li>
-            ))}
-          </ul>
-          {data?.items.length === 0 && (
-            <p className="hint padded">
-              {search ? `Nothing matches “${search}”.` : "Your conversations will be listed here."}
-            </p>
-          )}
-          {data && data.items.length >= limit && (
-            <button type="button" className="action quiet" onClick={() => setLimit(limit + PAGE)}>
-              Show more
-            </button>
-          )}
-        </nav>
-        <div className="list-footer">
-          <Toggle isSelected={archived} onChange={setArchived}>
-            Show archived
-          </Toggle>
-        </div>
-      </aside>
-      {id ? <Conversation key={id} id={id} /> : <NewChat />}
-    </div>
+        )}
+      </nav>
+      <div className="list-footer">
+        <Toggle isSelected={archived} onChange={setArchived}>
+          Show archived
+        </Toggle>
+      </div>
+    </aside>
   );
 }
 
@@ -167,36 +182,9 @@ function Row({ conversation, isOpen }: { conversation: ConversationSummary; isOp
         </>
       )}
       {doing === "deleting" && (
-        <Delete id={conversation.id} title={title} onClose={() => setDoing(undefined)} />
+        <DeleteChat id={conversation.id} title={title} onClose={() => setDoing(undefined)} />
       )}
     </>
-  );
-}
-
-function Delete({ id, title, onClose }: { id: string; title: string; onClose: () => void }) {
-  const { busy, error, send } = useChange();
-  return (
-    <Sheet title="Delete this chat?" onClose={onClose}>
-      <p>
-        <strong>{title}</strong> and everything said in it will be gone for good. What Friday did in it stays:
-        tasks, events and notes, and the audit log.
-      </p>
-      <Problem>{error}</Problem>
-      <footer>
-        <Action onPress={onClose} autoFocus>
-          Cancel
-        </Action>
-        <Action
-          tone="danger"
-          isDisabled={busy}
-          onPress={async () => {
-            if (await send({ type: "delete_conversation", conversation: id })) onClose();
-          }}
-        >
-          Delete
-        </Action>
-      </footer>
-    </Sheet>
   );
 }
 

@@ -12,7 +12,11 @@ function saved(): Appearance {
 }
 
 function show(appearance: Appearance) {
-  document.documentElement.dataset.appearance = appearance;
+  const page = document.documentElement;
+  page.dataset.appearance = appearance;
+  // A phone paints its own bar in this color.
+  const bar = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+  if (bar) bar.content = getComputedStyle(page).getPropertyValue("--bg");
 }
 
 /** Before the first paint, so the window never flashes the wrong color. */

@@ -3,8 +3,9 @@
 
 import type { ClientMessage, DaemonMessage, Event } from "./protocol";
 
-/** What went wrong, as `src-tauri/src/daemon.rs` reports it. */
-export type FailureKind = "not_running" | "wrong_version" | "failed";
+/** What went wrong: the first three as `src-tauri/src/daemon.rs` reports them, the others only on a
+ * phone. */
+export type FailureKind = "not_running" | "wrong_version" | "failed" | "unreachable" | "not_paired";
 
 export class Failure extends Error {
   readonly kind: FailureKind;
@@ -31,8 +32,17 @@ export interface Transport {
   request(message: Request): Promise<DaemonMessage>;
   /** Runs a turn; resolves when it's over. */
   chat(message: Chat, onMessage: (message: DaemonMessage) => void): Promise<void>;
-  /** Resolves once events are flowing. `onEvent(null)` means the connection is gone. */
-  subscribe(onEvent: (event: Event | null) => void): Promise<void>;
+  /** Resolves once events are flowing. After that, `onLost` says that the connection is gone, and why. */
+  subscribe(onEvent: (event: Event) => void, onLost: (failure: Failure) => void): Promise<void>;
+}
+
+/** What only a paired device does for itself (docs/decisions/0043). The app on the computer has no
+ * `Phone`, and a phone has no `Host`. */
+export interface Phone {
+  /** Whether it was opened from the Home Screen. A browser's tab has a pairing of its own. */
+  isInstalled: boolean;
+  /** Trades the code that the computer shows for this device's own access. */
+  pair(code: string): Promise<void>;
 }
 
 /** What's in a backup that was opened. */

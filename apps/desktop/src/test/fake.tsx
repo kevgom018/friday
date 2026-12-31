@@ -32,7 +32,7 @@ import type {
 } from "../protocol";
 import { FridayProvider } from "../state/friday";
 import { createQueries } from "../state/queries";
-import { type Chat, Failure, type Host, type Request, type Transport } from "../transport";
+import { type Chat, Failure, type Host, type Phone, type Request, type Transport } from "../transport";
 
 const AT = "2026-12-29T14:00:00Z";
 
@@ -195,7 +195,7 @@ export const WEATHER: Integration = {
   tools: 2,
 };
 
-export class FakeFriday implements Transport, Host {
+export class FakeFriday implements Transport, Host, Phone {
   sent: ClientMessage[] = [];
   /** What the host was asked. Keys are only counted, as nothing should keep one. */
   hosted: string[] = [];
@@ -289,8 +289,11 @@ export class FakeFriday implements Transport, Host {
   /** Requests of these kinds are refused with a message. */
   refuses: Partial<Record<Request["type"], string>> = {};
 
-  #onEvent: ((event: Event | null) => void) | undefined;
-  #turn: { onMessage: (message: DaemonMessage) => void; over: () => void } | undefined;
+  #onEvent: ((event: Event) => void) | undefined;
+  #onLost: ((failure: Failure) => void) | undefined;
+  #turn:
+    | { onMessage: (message: DaemonMessage) => void; over: () => void; lost: (failure: Failure) => void }
+    | undefined;
 
   async request(message: Request): Promise<DaemonMessage> {
     if (!this.running) throw new Failure("not_running", "fridayd isn't running");
@@ -417,8 +420,8 @@ export class FakeFriday implements Transport, Host {
     this.sent.push(message);
     if (this.losesChats) throw new Failure("not_running", "the connection was lost");
     onMessage({ type: "turn_started", conversation: message.conversation ?? CHAT.id });
-    await new Promise<void>((over) => {
-      this.#turn = { onMessage, over };
+    await new Promise<void>((over, lost) => {
+      this.#turn = { onMessage, over, lost };
     });
   }
 
@@ -430,16 +433,35 @@ export class FakeFriday implements Transport, Host {
     });
   }
 
-  async subscribe(onEvent: (event: Event | null) => void): Promise<void> {
-    if (!this.running) throw new Failure("not_running", "fridayd isn't running");
-    this.sent.push({ type: "subscribe" });
-    this.#onEvent = onEvent;
+  isInstalled = true;
+  /** Pairs the device again. */
+  async pair(code: string) {
+    if (code !== "ABCD-EFGH") throw new Failure("failed", "That isn’t the code.");
+    this.running = true;
   }
 
-  /** Something happened in the daemon. `null`: it's gone. */
-  async event(...events: (Event | null)[]) {
+  /** Why connecting doesn't work, if `running` is false. */
+  why = new Failure("not_running", "fridayd isn't running");
+
+  async subscribe(onEvent: (event: Event) => void, onLost: (failure: Failure) => void): Promise<void> {
+    if (!this.running) throw this.why;
+    this.sent.push({ type: "subscribe" });
+    this.#onEvent = onEvent;
+    this.#onLost = onLost;
+  }
+
+  /** Something happened in the daemon. */
+  async event(...events: Event[]) {
     await act(async () => {
       for (const event of events) this.#onEvent?.(event);
+    });
+  }
+
+  /** The connection is gone, and a turn that was being heard with it. */
+  async lose(failure = new Failure("not_running", "fridayd stopped")) {
+    await act(async () => {
+      this.#turn?.lost(failure);
+      this.#onLost?.(failure);
     });
   }
 
@@ -529,12 +551,23 @@ export class FakeFriday implements Transport, Host {
   }
 }
 
-export function start(friday = new FakeFriday(), at = "/chats") {
+/** A phone: narrow, with fingers, and without what only the computer can do. */
+export function startOnPhone(friday = new FakeFriday(), at = "/chats") {
+  window.matchMedia = ((query: string) => ({
+    matches: /max-width|coarse/.test(query),
+    addEventListener() {},
+    removeEventListener() {},
+  })) as unknown as typeof window.matchMedia;
+  return start(friday, at, friday);
+}
+
+/** With `phone`, it's the web app of a paired device instead of the app on the computer. */
+export function start(friday = new FakeFriday(), at = "/chats", phone?: Phone) {
   window.location.hash = at;
   const user = userEvent.setup();
   const view = render(
     <QueryClientProvider client={createQueries()}>
-      <FridayProvider transport={friday} host={friday}>
+      <FridayProvider transport={friday} host={phone ? undefined : friday} phone={phone}>
         <App />
       </FridayProvider>
     </QueryClientProvider>,

@@ -71,7 +71,7 @@ flowchart TD
 | `friday-core` | Puts it together: `Friday` (services wired to adapters), `Connection` (answers one client's messages), `permissions.rs` (what a paired device may do), `convert.rs` (wire format to domain and back), `tools.rs` (the work board and schedule as tools). |
 | `fridayd` | The daemon binary: the socket, the listener for devices (`remote.rs`), and a `Connection` per client. |
 | `friday-cli` | The `friday` binary. |
-| `friday-desktop` | The desktop app, in `apps/desktop/src-tauri`; its interface is TypeScript. |
+| `friday-desktop` | The desktop app, in `apps/desktop/src-tauri`; its interface is TypeScript, in `src`. The app for a phone uses the same screens; what's its own is in `phone`, and `fridayd` has it inside. |
 | `friday-testkit` | Tests only: scratch daemons, a fake model server and a fake MCP server. |
 
 `Connection` knows nothing about sockets. The CLI uses one directly when the daemon isn't
@@ -372,6 +372,7 @@ moves them in before it opens the database.
 | Mail | Read when asked, and kept only in the conversation that asked. Sign-in codes, resets and sign-in links are hidden in the domain, before any model or log. |
 | Integrations | They run as the user, so only `friday.toml` can add one, never a client. None starts until the user connects it. |
 | The app's webview | It may call only Friday's own commands and move its window (`capabilities/main.json`), and its content policy allows no network. Replies can't run HTML or load images. Only web links open, when clicked, and one that neither the user nor a search gave shows its whole address first ([ADR 0029](decisions/0029-links-show-where-they-go.md)). |
+| The page on the phone | Only `fridayd`'s own files run in it, and it can talk only to its own address. It keeps nothing of the user's ([ADR 0043](decisions/0043-web-app-for-the-iphone.md)). |
 | Backups | Encrypted with a passphrase before anything is written. Keys and sign-ins aren't in them. |
 | Data leaving the machine | To the model provider the user configured, and what is searched for to Tavily. The default (Gemini free tier) lets Google use content to improve its products; see [ADR 0004](decisions/0004-gemini-free-tier-default.md). |
 
@@ -383,8 +384,7 @@ Windows support is Phase 9.
 
 ## Planned changes to this architecture
 
-- **Phase 10**: a web app for the iPhone, served by the listener
-  ([ADR 0014](decisions/0014-remote-access-over-private-network.md)).
+- **Phase 10**: notifications on the iPhone.
 - **Phase 11**: PostgreSQL implementations of the repositories beside the SQLite ones;
   Supabase Postgres becomes the main store
   ([ADR 0015](decisions/0015-supabase-postgres-storage.md)).

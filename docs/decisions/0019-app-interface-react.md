@@ -1,6 +1,6 @@
 # 0019. The app's interface: React behind a transport
 
-- **Status**: Accepted (Phase 3)
+- **Status**: Accepted (Phase 3). The phone's app is in [ADR 0043](0043-web-app-for-the-iphone.md)
 - **Date**: 2026-12-29
 - **Requirements**: FR-4, FR-13, FR-21, FR-41, FR-61, NFR-17
 

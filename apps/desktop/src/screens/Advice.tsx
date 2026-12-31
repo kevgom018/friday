@@ -72,7 +72,7 @@ const KINDS: { kind: MaterialKind; label: string }[] = [
 ];
 
 export function StudyMaterial({ task }: { task: Task }) {
-  const { transport, host } = useFriday();
+  const { transport, openLink } = useFriday();
   const { busy, error, run } = useChange();
   const [pages, setPages] = useState(task.material ?? []);
   const [words, setWords] = useState<Record<MaterialKind, string>>();
@@ -111,11 +111,7 @@ export function StudyMaterial({ task }: { task: Task }) {
                 {here.map((page) => (
                   <li key={page.link}>
                     <div>
-                      <Action
-                        tone="quiet"
-                        isDisabled={!host}
-                        onPress={() => run(async () => host?.openLink(page.link))}
-                      >
+                      <Action tone="quiet" onPress={() => run(() => openLink(page.link))}>
                         {page.title}
                       </Action>
                       <p className="hint">

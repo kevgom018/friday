@@ -610,19 +610,21 @@ Answers at once, even while loading.
 ## From a paired device
 
 Off until the user turns it on ([ADR 0042](decisions/0042-paired-devices.md)). `fridayd` listens on `127.0.0.1` and a private
-network publishes that port as the `address`, with HTTPS. Code: `crates/fridayd/src/remote.rs`.
+network publishes that port as the `address`, with HTTPS. Code: `crates/fridayd/src/remote.rs`, and `apps/desktop/phone/socket.ts` for the
+other end.
 
 | Request | Answer |
 | --- | --- |
 | `POST /pair` with `{"code": "ABCD-EFGH"}` | 200 with the cookie, or 403 with `{"problem": "wrong"}`, or `"over"` when the code doesn't work any more |
 | `GET /session` | 200 with `{"device": "iPhone", "protocol": 3}`, or 401 if it isn't paired |
 | `GET /ws` | A WebSocket, or 401 |
+| Any other `GET` | A file of the web app ([ADR 0043](decisions/0043-web-app-for-the-iphone.md)). These need no pairing, and have nothing of the user's |
 
 Everything has to ask for exactly that address (`Host`, or 421) and come from its own pages (`Origin`, or 403).
 
 **Lanes.** One WebSocket does the work of many connections. Each message says which one it's for, and a lane begins with its
-first message. In a lane everything is as on the socket: one request at a time, and one lane for `subscribe`. Without a
-`message` it closes the lane, from either side.
+first message. In a lane everything is as on the socket: one request at a time, and one lane for `subscribe`. The device closes
+one by leaving out the `message`, or uses it again for its next request.
 
 ```json
 {"lane": 1, "message": {"type": "subscribe"}}

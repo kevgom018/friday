@@ -12,6 +12,7 @@ import { useAppearance } from "./state/appearance";
 import { useFriday, useRead } from "./state/friday";
 import { useLiveTurns } from "./state/live";
 import { go, SCREENS, type Screen, useRoute } from "./state/route";
+import { useIsNarrow } from "./state/screen";
 import { useSidebar } from "./state/sidebar";
 import { Icon } from "./ui/icons";
 import { Palette, SCREEN_NAMES } from "./ui/Palette";
@@ -22,7 +23,7 @@ export function App() {
   const [appearance, setAppearance] = useAppearance();
   const [hasSidebar, showSidebar] = useSidebar();
   const { screen, id } = useRoute();
-  const isConnected = connection.state === "connected";
+  const isNarrow = useIsNarrow();
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -45,12 +46,22 @@ export function App() {
 
   if (connection.state === "lost") return <Offline failure={connection.failure} />;
   // For the few milliseconds before the first answer, an empty window beats a flash of text.
-  if (!isConnected) return <main className="offline" data-tauri-drag-region aria-busy="true" />;
+  if (connection.state === "connecting")
+    return <main className="offline" data-tauri-drag-region aria-busy="true" />;
   return (
-    <div className={hasSidebar ? "app" : "app no-sidebar"}>
-      <SidebarButton isShown={hasSidebar} onPress={() => showSidebar(!hasSidebar)} />
-      <Sidebar isShown={hasSidebar} current={screen} onSearch={() => setPalette(true)} />
+    <div className={isNarrow ? "app narrow" : hasSidebar ? "app" : "app no-sidebar"}>
+      {!isNarrow && (
+        <>
+          <SidebarButton isShown={hasSidebar} onPress={() => showSidebar(!hasSidebar)} />
+          <Sidebar isShown={hasSidebar} current={screen} onSearch={() => setPalette(true)} />
+        </>
+      )}
       <main>
+        {connection.state === "reconnecting" && (
+          <p className="reconnecting" role="status">
+            Reconnecting…
+          </p>
+        )}
         <SetupBanner />
         {screen === "chats" && <Chats id={id} />}
         {screen === "work" && <Work id={id} />}
@@ -59,6 +70,7 @@ export function App() {
         {screen === "audit" && <Audit />}
         {screen === "settings" && <Settings appearance={appearance} onAppearance={setAppearance} />}
       </main>
+      {isNarrow && <Tabs current={screen} />}
       <Restored />
       {palette && <Palette onClose={() => setPalette(false)} />}
     </div>
@@ -68,6 +80,37 @@ export function App() {
 /** How many approvals wait for an answer. */
 function useWaiting(): number {
   return useRead({ type: "list_approvals" }, "approvals").data?.items.length ?? 0;
+}
+
+/** Five is what fits under a thumb, so the audit log is in Settings. */
+const TABS = [
+  { screen: "chats", label: "Chats" },
+  { screen: "work", label: "Work" },
+  { screen: "schedule", label: "Schedule" },
+  { screen: "approvals", label: "Approvals" },
+  { screen: "settings", label: "Settings" },
+] as const satisfies { screen: Screen; label: string }[];
+
+/** The sidebar of a phone. */
+function Tabs({ current }: { current: Screen }) {
+  const waiting = useWaiting();
+  const shown = current === "audit" ? "settings" : current;
+  return (
+    <nav className="tabs" aria-label="Main">
+      {TABS.map(({ screen, label }) => (
+        <a key={screen} href={`#/${screen}`} aria-current={screen === shown ? "page" : undefined}>
+          <Icon name={screen} />
+          {label}
+          {screen === "approvals" && waiting > 0 && (
+            <span className="count">
+              <span aria-hidden="true">{waiting}</span>
+              <span className="visually-hidden">, {waiting} waiting</span>
+            </span>
+          )}
+        </a>
+      ))}
+    </nav>
+  );
 }
 
 /** Stays in the same place, beside the window's own buttons, whether the sidebar shows or not. */
@@ -176,6 +219,7 @@ function StatusLine() {
 
 /** Without a working provider the rest of the app still works, so this doesn't block it. */
 function SetupBanner() {
+  const { host } = useFriday();
   const { data } = useRead({ type: "status" }, "status");
   if (data?.state !== "needs_setup") return null;
   return (
@@ -183,7 +227,7 @@ function SetupBanner() {
       <p>
         <strong>Friday can’t answer yet.</strong> {data.problem}
       </p>
-      <a href="#/settings">Open Settings</a>
+      {host && <a href="#/settings">Open Settings</a>}
     </div>
   );
 }

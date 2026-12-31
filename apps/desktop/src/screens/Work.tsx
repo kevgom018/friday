@@ -212,7 +212,7 @@ function Source({ task: { source, imported } }: { task: Task }) {
 
 /** The part of an imported task that can only be changed where it comes from. */
 function FromSource({ task }: { task: Task }) {
-  const { host } = useFriday();
+  const { openLink } = useFriday();
   const { error, run } = useChange();
   const link = task.imported?.link;
   return (
@@ -225,9 +225,7 @@ function FromSource({ task }: { task: Task }) {
       <p className="hint">
         The title, date and description come from {words(task.source)} and change there. The rest is yours.
       </p>
-      {link && host && (
-        <Action onPress={() => run(() => host.openLink(link))}>Open in {words(task.source)}</Action>
-      )}
+      {link && <Action onPress={() => run(() => openLink(link))}>Open in {words(task.source)}</Action>}
       <Problem>{error}</Problem>
     </div>
   );

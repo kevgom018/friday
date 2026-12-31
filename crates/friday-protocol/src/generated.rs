@@ -123,6 +123,7 @@ fn table() -> String {
         let client = match exemption.only_in {
             Client::Cli => "CLI",
             Client::App => "App",
+            Client::Phone => "Phone",
         };
         table += &format!("| {client} | {} | {} |\n", exemption.what, exemption.reason);
     }

@@ -4,6 +4,7 @@
 //! Every program on this computer can reach the port, and so can every device in the user's tailnet. So
 //! nothing here counts as an introduction except the token that a device got when it was paired.
 
+mod app;
 mod door;
 mod socket;
 
@@ -14,7 +15,7 @@ use std::time::Duration;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{DefaultBodyLimit, FromRequestParts, Request, State, WebSocketUpgrade};
 use axum::http::request::Parts;
-use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -112,6 +113,7 @@ fn router(server: Server) -> Router {
         .route("/pair", post(pair))
         .route("/session", get(session))
         .route("/ws", get(open_socket))
+        .fallback(get(app::file))
         .layer(DefaultBodyLimit::max(LONGEST_BODY))
         .layer(middleware::from_fn_with_state(server.clone(), check))
         .with_state(server)
@@ -128,6 +130,8 @@ async fn check(State(server): State<Server>, request: Request, next: Next) -> Re
         (header::CACHE_CONTROL, "no-store"),
         (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
         (header::REFERRER_POLICY, "no-referrer"),
+        (HeaderName::from_static("cross-origin-opener-policy"), "same-origin"),
+        (HeaderName::from_static("cross-origin-resource-policy"), "same-origin"),
         (
             header::CONTENT_SECURITY_POLICY,
             "default-src 'none'; frame-ancestors 'none'",

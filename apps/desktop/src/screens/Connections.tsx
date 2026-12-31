@@ -8,14 +8,20 @@ import { OldEventsLine } from "./OldEvents";
 
 /** The user's accounts and the other services Friday can use, and how each is doing. */
 export function Connections() {
+  const { host } = useFriday();
   const { data, error } = useRead({ type: "list_integrations" }, "integrations");
   return (
     <section className="panel" aria-labelledby="connections">
       <h2 id="connections">Connections</h2>
       <Problem>{error?.message}</Problem>
       <p className="hint">
-        Friday only reads these accounts. Other services go in friday.toml, under{" "}
-        <code>[integrations.name]</code>.
+        Friday only reads these accounts.
+        {host && (
+          <>
+            {" "}
+            Other services go in friday.toml, under <code>[integrations.name]</code>.
+          </>
+        )}
       </p>
       <ul className="connections">
         {data?.items.map((integration) => (
@@ -38,7 +44,6 @@ function PlanCopy() {
   const { calendar } = data.plan;
   const title = "Plan in Google Calendar";
   const turn = (on: boolean) => send({ type: "set_plan_calendar", on });
-  const signIn = () => (host ? setSigningIn(true) : turn(true));
   return (
     <li aria-label={title} aria-busy={busy}>
       <header>
@@ -59,39 +64,41 @@ function PlanCopy() {
       </p>
       <Problem>{error ?? calendar?.problem}</Problem>
       {calendar && <OldEventsLine calendar={calendar} />}
-      <footer>
-        {calendar ? (
-          <>
-            {calendar.problem && (
-              <Action
-                tone="primary"
-                isDisabled={busy}
-                aria-label="Sign in again to write the plan"
-                onPress={signIn}
-              >
-                Sign in again
+      {host && (
+        <footer>
+          {calendar ? (
+            <>
+              {calendar.problem && (
+                <Action
+                  tone="primary"
+                  isDisabled={busy}
+                  aria-label="Sign in again to write the plan"
+                  onPress={() => setSigningIn(true)}
+                >
+                  Sign in again
+                </Action>
+              )}
+              {calendar.problem && (
+                <Action isDisabled={busy} aria-label="Try to write the plan again" onPress={() => turn(true)}>
+                  Try again
+                </Action>
+              )}
+              <Action isDisabled={busy} aria-label="Stop writing the plan" onPress={() => turn(false)}>
+                Turn off
               </Action>
-            )}
-            {calendar.problem && (
-              <Action isDisabled={busy} aria-label="Try to write the plan again" onPress={() => turn(true)}>
-                Try again
-              </Action>
-            )}
-            <Action isDisabled={busy} aria-label="Stop writing the plan" onPress={() => turn(false)}>
-              Turn off
+            </>
+          ) : (
+            <Action
+              tone="primary"
+              isDisabled={busy}
+              aria-label="Write the plan to Google Calendar"
+              onPress={() => setSigningIn(true)}
+            >
+              {busy ? "Turning on…" : "Turn on"}
             </Action>
-          </>
-        ) : (
-          <Action
-            tone="primary"
-            isDisabled={busy}
-            aria-label="Write the plan to Google Calendar"
-            onPress={signIn}
-          >
-            {busy ? "Turning on…" : "Turn on"}
-          </Action>
-        )}
-      </footer>
+          )}
+        </footer>
+      )}
       {signingIn && (
         <BrowserSignIn
           name="google-plan"
@@ -138,7 +145,7 @@ function Connection({ integration }: { integration: Integration }) {
       </header>
       {/* What just went wrong here says more than what was wrong before. */}
       <Problem>{error ?? problem}</Problem>
-      {calendars && <CalendarsLine name={name} title={title} calendars={calendars} />}
+      {host && calendars && <CalendarsLine name={name} title={title} calendars={calendars} />}
       {held_back && (
         <p className="hint">
           {title} no longer lets programs like Friday read{" "}
@@ -150,17 +157,17 @@ function Connection({ integration }: { integration: Integration }) {
       )}
       <footer>
         {state === "disconnected" ? (
-          <Action
-            tone="primary"
-            isDisabled={busy}
-            aria-label={`Connect ${title}`}
-            // Signing in uses this computer's keychain.
-            onPress={() =>
-              account && host ? setSigningIn(true) : send({ type: "connect_integration", name })
-            }
-          >
-            {busy ? "Connecting…" : "Connect"}
-          </Action>
+          host && (
+            <Action
+              tone="primary"
+              isDisabled={busy}
+              aria-label={`Connect ${title}`}
+              // Signing in uses this computer's keychain.
+              onPress={() => (account ? setSigningIn(true) : send({ type: "connect_integration", name }))}
+            >
+              {busy ? "Connecting…" : "Connect"}
+            </Action>
+          )
         ) : (
           <>
             {account && host && state === "failing" && (
@@ -180,16 +187,18 @@ function Connection({ integration }: { integration: Integration }) {
             >
               Refresh
             </Action>
-            <Action
-              tone="danger"
-              isDisabled={busy}
-              aria-label={`Disconnect ${title}`}
-              onPress={() =>
-                name === FORGOTTEN ? setLeaving(true) : send({ type: "disconnect_integration", name })
-              }
-            >
-              Disconnect
-            </Action>
+            {host && (
+              <Action
+                tone="danger"
+                isDisabled={busy}
+                aria-label={`Disconnect ${title}`}
+                onPress={() =>
+                  name === FORGOTTEN ? setLeaving(true) : send({ type: "disconnect_integration", name })
+                }
+              >
+                Disconnect
+              </Action>
+            )}
           </>
         )}
       </footer>

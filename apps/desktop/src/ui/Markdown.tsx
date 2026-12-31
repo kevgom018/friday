@@ -20,15 +20,13 @@ function webAddress(href: string | undefined) {
 }
 
 function Link({ href, children }: { href?: string; children?: React.ReactNode }) {
-  const { host } = useFriday();
+  const { openLink } = useFriday();
   const known = useContext(KnownLinks);
   const [asking, setAsking] = useState(false);
   const address = webAddress(href);
   const open = () => {
     setAsking(false);
-    if (!address) return;
-    if (host) host.openLink(address).catch(() => {});
-    else window.open(address, "_blank", "noreferrer");
+    if (address) openLink(address).catch(() => {});
   };
   const press = (event: React.MouseEvent) => {
     event.preventDefault();

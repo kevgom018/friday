@@ -478,9 +478,11 @@ pub struct Exemption {
 pub enum Client {
     Cli,
     App,
+    /// The app on a paired phone, which has the app's screens and may do less (docs/decisions/0042).
+    Phone,
 }
 
-/// Agreed with the owner on 2026-12-29. Not a place for work that isn't done yet.
+/// Agreed with the owner on 2026-12-29, and what's about phones on 2026-12-31. Not a place for work that isn't done yet.
 pub const EXEMPTIONS: &[Exemption] = &[
     Exemption {
         only_in: Client::Cli,
@@ -516,6 +518,11 @@ pub const EXEMPTIONS: &[Exemption] = &[
         only_in: Client::App,
         what: "Asking before a link in an answer opens, if neither you nor a search gave it",
         reason: "A terminal shows the whole address of every link, and the app only its words.",
+    },
+    Exemption {
+        only_in: Client::Phone,
+        what: "Typing the code that pairs it",
+        reason: "It's how a phone gets to Friday. The clients on the computer are there already.",
     },
 ];
 

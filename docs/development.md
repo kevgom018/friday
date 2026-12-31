@@ -53,6 +53,7 @@ crates/
 apps/desktop/
   src/                    the app's interface: screens/, state/, ui/, styles.css
   src/protocol.ts         generated from friday-protocol; don't edit
+  phone/                  the same interface for a paired phone
   src-tauri/              its Rust side
 docs/                     this documentation
 packaging/                launchd and systemd service templates
@@ -90,6 +91,20 @@ What goes where: [architecture.md](architecture.md#crates-and-layers).
   non-Unix side compiling.
 - **Docs**: update them in the same change ([README.md](README.md#keeping-the-docs-true)).
   Significant design choices get a decision record ([decisions/](decisions/README.md)).
+
+## The app for phones
+
+`apps/desktop/phone` has what's different from the desktop app: how it reaches Friday, pairing, and the page itself. The screens
+are the ones in `src`. Build it before `fridayd`, which has it inside:
+
+```sh
+(cd apps/desktop && npm run build:phone) && cargo build -p fridayd
+```
+
+To see it on this computer, start [a test instance](operations.md#a-test-instance), then
+`friday remote on --address http://localhost:7433` and `friday devices add test`, and open that address in a browser with a
+narrow window. (Chrome and Firefox take its cookie without HTTPS on `localhost`; Safari doesn't.) `useIsNarrow` and
+`useIsTouch` say which kind of screen it is. The icons are pictures of `phone/icon.svg`.
 
 ## How to...
 

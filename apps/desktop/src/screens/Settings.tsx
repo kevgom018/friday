@@ -24,16 +24,23 @@ export function Settings({ appearance, onAppearance }: Props) {
       <ScreenHeader title="Settings" />
       <div className="screen-body narrow">
         <Problem>{error?.message}</Problem>
-        {settings && (
+        {/* A phone can't change them: Friday refuses it (docs/decisions/0042). */}
+        {settings && !host && (
+          <>
+            <Elsewhere settings={settings} />
+            <Connections />
+          </>
+        )}
+        {settings && host && (
           <>
             <Location settings={settings} />
             {/* A new key makes a new form when the file changes elsewhere. */}
             <Assistant key={JSON.stringify(settings)} settings={settings} />
             <Planning key={JSON.stringify(settings.planner)} planner={settings.planner} />
             <Connections />
-            {host && <Keys keys={settings.keys} />}
-            {host && <Devices />}
-            {host && <Backups host={host} />}
+            <Keys keys={settings.keys} />
+            <Devices />
+            <Backups host={host} />
           </>
         )}
         <section className="panel" aria-labelledby="appearance">
@@ -47,6 +54,28 @@ export function Settings({ appearance, onAppearance }: Props) {
           />
         </section>
       </div>
+    </section>
+  );
+}
+
+/** The settings to look at, and the audit log, which has no place of its own on a phone. */
+function Elsewhere({ settings }: { settings: SettingsRecord }) {
+  const model = settings.providers.find(({ name }) => name === settings.default_provider)?.model;
+  return (
+    <section className="panel" aria-labelledby="friday">
+      <h2 id="friday">Friday</h2>
+      <dl className="tool-input">
+        <div>
+          <dt>Model</dt>
+          <dd className="mono">{model}</dd>
+        </div>
+        <div>
+          <dt>Study hours</dt>
+          <dd className="mono">{settings.planner.study_hours}</dd>
+        </div>
+      </dl>
+      <p className="hint">Settings, keys, accounts, devices and backups are changed on your Mac.</p>
+      <a href="#/audit">What Friday did</a>
     </section>
   );
 }
