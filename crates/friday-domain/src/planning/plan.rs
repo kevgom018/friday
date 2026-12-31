@@ -10,6 +10,7 @@ use chrono::{DateTime, Utc};
 
 use super::copy::CalendarCopy;
 use super::draft::Draft;
+use super::review::Review;
 use super::scheduler::Shortage;
 use super::suggest::Suggestion;
 use crate::schedule::TimeSpan;
@@ -194,17 +195,19 @@ pub struct Plan {
     /// Oldest first. At most one is open.
     proposals: Vec<Proposal>,
     pub(super) copy: Option<CalendarCopy>,
+    pub(super) review: Review,
     /// Since loading, for the repository to save.
     tasks: Vec<TaskChange>,
 }
 
 impl Plan {
     /// Rebuilds a saved plan. Only repositories should call this.
-    pub fn restore(blocks: Vec<Block>, proposals: Vec<Proposal>, copy: Option<CalendarCopy>) -> Self {
+    pub fn restore(blocks: Vec<Block>, proposals: Vec<Proposal>, copy: Option<CalendarCopy>, review: Review) -> Self {
         Self {
             blocks,
             proposals,
             copy,
+            review,
             tasks: Vec::new(),
         }
     }

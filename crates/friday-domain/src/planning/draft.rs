@@ -20,6 +20,9 @@ const LOOK_AHEAD: i64 = 182;
 const MOST_WEEKS: i64 = 8;
 /// Work without a deadline goes into the next days only, in what's left.
 const UNDATED_DAYS: i64 = 14;
+/// How long a proposal that nobody answers stays as it is after its first block should have begun.
+/// Approving it checks everything again anyway.
+const UNANSWERED: TimeDelta = TimeDelta::hours(3);
 /// Preparing begins early enough to need no more than this share of the free time.
 const COMFORTABLE_PERCENT: u32 = 70;
 
@@ -225,6 +228,16 @@ impl Situation<'_> {
         })
     }
 
+    /// Whether an open proposal is still what Friday would say: its times are free, and it's about
+    /// the same work.
+    pub fn is_current<Z: TimeZone>(&self, zone: &Z, proposal: &Proposal) -> bool {
+        let mut times = proposal.changes.iter().filter_map(BlockChange::new_span);
+        let has_begun = times.any(|span| span.start() < self.now);
+        let is_recent = self.now < proposal.created_at.instant() + UNANSWERED;
+        let still_good = self.holds(zone, proposal) || (has_begun && is_recent);
+        still_good && self.draft(zone).needs == proposal.needs
+    }
+
     /// The plan that Friday would make now.
     pub fn draft<Z: TimeZone>(&self, zone: &Z) -> Draft {
         let mut draft = Draft {
@@ -357,7 +370,7 @@ impl Situation<'_> {
         let mut draft = with_picked.draft(zone);
         draft.changes = between(self.blocks, &after(&blocks, &draft.changes));
         // As a plan that's made from nothing would say it, or a declined one would come back.
-        draft.needs.extend(self.draft(zone).needs);
+        draft.needs = self.draft(zone).needs;
         draft
     }
 
@@ -385,7 +398,12 @@ impl Situation<'_> {
     fn finished(&self, todo: &Todo) -> u32 {
         let of_task = self.blocks.iter().filter(|block| block.task == todo.task);
         of_task
-            .filter(|block| matches!(block.status, BlockStatus::Done | BlockStatus::Dropped))
+            .filter(|block| match block.status {
+                BlockStatus::Done | BlockStatus::Dropped => true,
+                // It has just ended. Until it's missed, it's for the user to say.
+                BlockStatus::Planned => block.span.end() <= self.now,
+                _ => false,
+            })
             .map(|block| minutes(block.span))
             .sum()
     }
@@ -732,6 +750,7 @@ mod tests {
         desk.accept();
         let before = desk.ahead();
         desk.now = at(12, 8, 0);
+        desk.plan.miss(desk.now);
         let missed: u32 = before
             .iter()
             .filter(|span| span.end() < desk.now)

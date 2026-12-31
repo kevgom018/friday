@@ -3,64 +3,17 @@
 
 mod common;
 
-use std::sync::{Arc, Mutex};
-
-use anyhow::Result;
-use async_trait::async_trait;
 use chrono::TimeDelta;
-use common::{Planner, at, error, span};
+use common::{Planner, at, error, model, span};
 use friday_application::planning::{Conflict, NewTime, PlanView};
-use friday_application::ports::{ChatRequest, ChatResponse, Models, Provider, ToolContext, ToolRegistry};
+use friday_application::ports::{ToolContext, ToolRegistry};
 use friday_core::tools::register_record_tools;
-use friday_domain::assistant::{StopReason, Usage};
 use friday_domain::conversations::{ConversationId, PrivateSources};
-use friday_domain::messages::ContentBlock;
 use friday_domain::planning::{BlockChange, BlockEdit, BlockStatus, Limits};
 use friday_domain::schedule::{CalendarEventChanges, TimeSpan};
 use friday_domain::work::{DueDate, Estimate, GoalChanges, TargetDate, Task, TaskChanges, TaskStatus};
 use friday_domain::{Change, Title};
 use serde_json::json;
-
-/// A model that always says the same, and remembers what it was asked.
-struct Model {
-    says: String,
-    asked: Mutex<Vec<String>>,
-}
-
-#[async_trait]
-impl Provider for Model {
-    fn name(&self) -> &str {
-        "fake"
-    }
-
-    fn model(&self) -> &str {
-        "fake"
-    }
-
-    async fn chat(&self, request: ChatRequest<'_>) -> Result<ChatResponse> {
-        assert!(request.tools.is_empty(), "it only gets to say something");
-        self.asked.lock().unwrap().push(request.messages[0].text());
-        Ok(ChatResponse {
-            content: vec![ContentBlock::Text {
-                text: self.says.clone(),
-            }],
-            stop_reason: StopReason::EndTurn,
-            usage: Usage::default(),
-        })
-    }
-}
-
-fn model(says: serde_json::Value) -> (Arc<Model>, Models) {
-    let model = Arc::new(Model {
-        says: format!("Sure!\n{says}"),
-        asked: Mutex::default(),
-    });
-    let models = Models {
-        usual: model.clone(),
-        private: None,
-    };
-    (model, models)
-}
 
 #[tokio::test]
 async fn nothing_is_planned_until_the_user_approves_what_they_saw() {

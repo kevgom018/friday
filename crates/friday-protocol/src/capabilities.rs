@@ -242,7 +242,7 @@ capabilities! {
         title: "Change provider, provider for private content, model, names, persona, and how to plan",
         messages: ["update_settings"],
         cli: ["settings set --provider claude --private-provider ollama --model claude-x --name Friday --user-name boss --persona ''",
-            "settings set --study-hours 09:00-21:00 --study-on sat=10:00-14:00 --study-on sun=off --longest-block 90 --shortest-block 30 --break 15 --daily-limit 180 --buffer 24"],
+            "settings set --study-hours 09:00-21:00 --study-on sat=10:00-14:00 --study-on sun=off --longest-block 90 --shortest-block 30 --break 15 --daily-limit 180 --buffer 24 --suggest off"],
         app: "Settings",
     }
     InitConfig {

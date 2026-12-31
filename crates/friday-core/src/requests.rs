@@ -28,6 +28,7 @@ pub async fn answer(friday: &Arc<Friday>, request: ClientMessage) -> Result<Daem
                 model: status.model,
                 key: status.key.map(convert::key_source),
                 search_key: status.search_key.map(convert::key_source),
+                planning: friday.plans.review_state().await.ok().map(convert::plan::review),
                 version: env!("CARGO_PKG_VERSION").into(),
                 protocol: PROTOCOL_VERSION,
             }

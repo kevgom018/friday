@@ -314,6 +314,20 @@ pub struct PlanCalendar {
     pub synced_at: Option<String>,
 }
 
+/// Friday looks at the plan every night, and when something arrives or is missed.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct PlanReview {
+    /// The last night that she did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub reviewed_at: Option<String>,
+    /// What didn't work out the last time. She tries again by herself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub problem: Option<String>,
+}
+
 /// Time set aside for a task.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
@@ -579,6 +593,9 @@ pub struct PlannerSettings {
     pub break_minutes: u32,
     pub daily_minutes: u32,
     pub buffer_hours: u32,
+    /// Whether Friday suggests by herself how to prepare for new exams and assignments.
+    #[serde(default)]
+    pub suggest: bool,
 }
 
 /// What's missing is left alone.
@@ -608,6 +625,9 @@ pub struct PlannerChanges {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub buffer_hours: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub suggest: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

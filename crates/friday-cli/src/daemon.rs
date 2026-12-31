@@ -6,7 +6,7 @@ use friday_protocol::{AssistantState, ClientMessage, DaemonMessage, Event, KeySo
 
 use crate::integrations;
 use crate::link::{Link, Place, expect_ok, unexpected};
-use crate::render::{dim, short};
+use crate::render::{dim, local_time, short};
 
 pub async fn status(place: &Place) -> Result<()> {
     let Some(mut daemon) = Link::daemon(&place.socket).await? else {
@@ -22,6 +22,7 @@ pub async fn status(place: &Place) -> Result<()> {
             version,
             protocol,
             search_key,
+            planning,
             ..
         } => {
             println!("fridayd {version} is running ({provider} / {model}, protocol {protocol})");
@@ -32,6 +33,14 @@ pub async fn status(place: &Place) -> Result<()> {
             }
             if search_key == Some(KeySource::None) {
                 println!("Web search has no key: get a free one at app.tavily.com, then `friday auth set tavily`.");
+            }
+            if let Some(planning) = planning {
+                if let Some(at) = &planning.reviewed_at {
+                    println!("Last looked at your plan on {}.", local_time(at));
+                }
+                if let Some(problem) = &planning.problem {
+                    println!("Planning: {problem}");
+                }
             }
             Ok(())
         }

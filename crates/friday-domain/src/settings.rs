@@ -132,6 +132,9 @@ pub struct PlannerSettings {
     pub daily_minutes: u32,
     /// How long before its deadline work should be done.
     pub buffer_hours: u32,
+    /// Whether Friday asks the model by herself how to prepare for new exams, and how long new
+    /// assignments take.
+    pub suggest: bool,
 }
 
 impl Default for PlannerSettings {
@@ -144,6 +147,7 @@ impl Default for PlannerSettings {
             break_minutes: 15,
             daily_minutes: 180,
             buffer_hours: 24,
+            suggest: true,
         }
     }
 }
@@ -183,6 +187,7 @@ impl PlannerSettings {
         ] {
             *field = change.unwrap_or(*field);
         }
+        planner.suggest = changes.suggest.unwrap_or(planner.suggest);
         planner.preferences()?;
         Ok(planner)
     }
@@ -199,6 +204,7 @@ pub struct PlannerChanges {
     pub break_minutes: Option<u32>,
     pub daily_minutes: Option<u32>,
     pub buffer_hours: Option<u32>,
+    pub suggest: Option<bool>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]

@@ -11,6 +11,7 @@ mod draft;
 mod free_time;
 mod plan;
 mod preferences;
+mod review;
 mod scheduler;
 mod suggest;
 
@@ -25,5 +26,6 @@ pub use plan::{
     ProposalId, ProposalStatus, TaskChange, after,
 };
 pub use preferences::{Hours, Preferences, weekday};
+pub use review::{Review, is_exam, night_of};
 pub use scheduler::{Placed, Placement, Shortage, Work, place};
 pub use suggest::{NewTask, Step, Suggestion, Target};

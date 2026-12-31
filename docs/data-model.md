@@ -110,6 +110,15 @@ erDiagram
         text problem
         text synced_at
     }
+    plan_review {
+        text night "one row"
+        text reviewed_at
+        int calls
+        text problem
+    }
+    plan_known {
+        text item PK
+    }
     block_copies {
         text block_id PK, FK
         text entry_id
@@ -129,7 +138,7 @@ erDiagram
     }
 ```
 
-Every table except `messages`, `proposals` (only `created_at`), `plan_calendar`, `block_copies` and `audit_log` also has `created_at` and `updated_at`.
+Every table except `messages`, `proposals` (only `created_at`), `plan_calendar`, `plan_review`, `plan_known`, `block_copies` and `audit_log` also has `created_at` and `updated_at`.
 
 ### conversations and messages
 
@@ -237,6 +246,13 @@ Friday begins to create the event until Google confirms it. `starts_at` and `end
 as far as Friday knows: another time there means that the user moved it. `status` is `planned`, `retired` (the
 event says that it isn't planned any more) or `deleted` (by the user).
 
+### plan_review and plan_known
+
+What Friday remembers from looking at the plan by herself ([ADR 0034](decisions/0034-planning-again.md)).
+`plan_review` has one row: the last `night` (a local date), when that was, how often the model was asked since
+(`calls`), and why the last try didn't work out. `plan_known` lists the exams and assignments she has looked at
+(`event <id>`, `task <id>`), so she suggests something for each only once.
+
 ### audit_log
 
 One row per tool call, per plan that's proposed, approved, declined or undone, and per change that Friday makes in
@@ -292,6 +308,7 @@ in-process CLI can use the database at the same time.
 | 8 | `0008_plan.sql` | `blocks` and `proposals`. |
 | 9 | `0009_suggested_tasks.sql` | `tasks.event_id`, `proposals.suggestions`, and `private_sources` for goals, tasks, events and routines. |
 | 10 | `0010_plan_calendar.sql` | `plan_calendar` and `block_copies`. |
+| 11 | `0011_plan_review.sql` | `plan_review` and `plan_known`. |
 
 ## Planned
 

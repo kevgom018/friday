@@ -54,6 +54,7 @@ fn planner_changes(fields: PlannerFields) -> Option<PlannerChanges> {
         break_minutes: fields.pause,
         daily_minutes: fields.daily_limit,
         buffer_hours: fields.buffer,
+        suggest: fields.suggest,
     };
     (changes != PlannerChanges::default()).then_some(changes)
 }
@@ -98,6 +99,11 @@ fn print(settings: &Settings) {
         duration(planner.daily_minutes),
         planner.buffer_hours,
     );
+    let suggest = match planner.suggest {
+        true => "for new exams and assignments, by herself",
+        false => "only when you ask",
+    };
+    println!("suggestions {suggest}");
 }
 
 pub async fn auth(place: &Place, command: AuthCommand) -> Result<()> {

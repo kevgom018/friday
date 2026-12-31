@@ -2,9 +2,11 @@
 //! declines it. Whoever asks, a proposal changes nothing until the user approves it.
 
 mod copy;
+mod review;
 mod suggest;
 
 pub use copy::CopyService;
+pub use review::ModelSource;
 
 use std::collections::{HashMap, HashSet};
 use std::fmt;
@@ -77,6 +79,12 @@ pub struct PlanView {
     pub calendar: Option<CalendarState>,
     /// The blocks that are there.
     pub in_calendar: HashSet<BlockId>,
+}
+
+/// How looking at the plan by herself goes.
+pub struct ReviewState {
+    pub reviewed_at: Option<Timestamp>,
+    pub problem: Option<String>,
 }
 
 pub struct CalendarState {
@@ -354,6 +362,15 @@ impl PlanService {
         view.blocks
             .retain(|block| block.span.end() > from && to.is_none_or(|to| block.span.start() < to));
         Ok(view)
+    }
+
+    pub async fn review_state(&self) -> Result<ReviewState> {
+        let plan = self.plans.load().await?;
+        let review = plan.review();
+        Ok(ReviewState {
+            reviewed_at: review.reviewed_at,
+            problem: review.problem.clone(),
+        })
     }
 
     async fn show(&self, plan: &Plan) -> Result<PlanView> {

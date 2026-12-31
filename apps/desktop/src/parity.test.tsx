@@ -508,6 +508,7 @@ const WAYS: Record<keyof typeof CAPABILITIES, Way> = {
       await retype("Break between blocks (minutes)", "10");
       await retype("Most work in a day (minutes)", "240");
       await retype("Done before a deadline (hours)", "12");
+      await app.user.click(planning.getByRole("switch", { name: /^Suggest how to prepare/ }));
       await app.user.click(planning.getByRole("button", { name: "Save" }));
       expect(app.friday.all("update_settings")[1]).toEqual({
         type: "update_settings",
@@ -520,6 +521,7 @@ const WAYS: Record<keyof typeof CAPABILITIES, Way> = {
           break_minutes: 10,
           daily_minutes: 240,
           buffer_hours: 12,
+          suggest: false,
         },
       });
     },
@@ -597,9 +599,12 @@ const WAYS: Record<keyof typeof CAPABILITIES, Way> = {
   },
   Status: {
     at: "/work",
+    given: (friday) => {
+      friday.status = { ...friday.status, planning: { reviewed_at: "2027-01-05T07:00:00.000Z" } };
+    },
     do: async () => {
       const status = await screen.findByRole("status", { name: "Friday’s status" });
-      expect(status.textContent).toMatch(/Ready.*gemini-x/);
+      expect(status.textContent).toMatch(/Ready.*gemini-x.*Plan checked/);
     },
   },
   StartDaemon: {

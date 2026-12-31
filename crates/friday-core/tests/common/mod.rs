@@ -2,16 +2,20 @@
 #![allow(dead_code)] // each test file uses its own part
 
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use anyhow::Result;
+use anyhow::{Result, bail};
+use async_trait::async_trait;
 use chrono::{Local, NaiveDate, TimeZone};
-use friday_application::planning::{PlanService, PlanView, Records};
-use friday_application::ports::{Clock, EventPublisher};
+use friday_application::planning::{ModelSource, PlanService, PlanView, Records};
+use friday_application::ports::{ChatRequest, ChatResponse, Clock, EventPublisher, Models, Provider};
 use friday_application::schedule::ScheduleService;
 use friday_application::work::WorkService;
+use friday_domain::assistant::{StopReason, Usage};
 use friday_domain::audit::{AuditLog, AuditQuery};
 use friday_domain::events::DomainEvent;
+use friday_domain::messages::ContentBlock;
 use friday_domain::planning::Limits;
 use friday_domain::schedule::{CalendarEventChanges, TimeSpan};
 use friday_domain::work::{DueDate, Estimate, TaskChanges};
@@ -54,6 +58,11 @@ pub struct Planner {
 
 impl Planner {
     pub fn new() -> Self {
+        // A path where there's nothing gives the default settings: 09:00 to 21:00.
+        Self::with_settings(Path::new("/nowhere/friday.toml"))
+    }
+
+    pub fn with_settings(path: &Path) -> Self {
         let database = Arc::new(Database::open_in_memory().unwrap());
         let events: Arc<dyn EventPublisher> = Arc::new(NoEvents);
         let clock = Arc::new(FakeClock(Mutex::new(Timestamp::new(at(11, 8)))));
@@ -62,8 +71,7 @@ impl Planner {
             tasks: database.clone(),
             calendar: database.clone(),
             routines: database.clone(),
-            // A path where there's nothing gives the default settings: 09:00 to 21:00.
-            settings: Arc::new(TomlSettings::locate(Some(Path::new("/nowhere/friday.toml"))).unwrap()),
+            settings: Arc::new(TomlSettings::locate(Some(path)).unwrap()),
             plans: database.clone(),
             audit: database.clone(),
         };
@@ -143,4 +151,66 @@ impl Planner {
 
 pub fn error<T>(result: Result<T>) -> String {
     format!("{:#}", result.err().expect("an error"))
+}
+
+/// A model that always says the same, and remembers what it was asked.
+pub struct Model {
+    pub says: String,
+    pub asked: Mutex<Vec<String>>,
+    /// As if there's no connection.
+    pub is_away: AtomicBool,
+}
+
+impl Model {
+    pub fn times_asked(&self) -> usize {
+        self.asked.lock().unwrap().len()
+    }
+}
+
+#[async_trait]
+impl Provider for Model {
+    fn name(&self) -> &str {
+        "fake"
+    }
+
+    fn model(&self) -> &str {
+        "fake"
+    }
+
+    async fn chat(&self, request: ChatRequest<'_>) -> Result<ChatResponse> {
+        assert!(request.tools.is_empty(), "it only gets to say something");
+        self.asked.lock().unwrap().push(request.messages[0].text());
+        if self.is_away.load(Ordering::SeqCst) {
+            bail!("no connection");
+        }
+        Ok(ChatResponse {
+            content: vec![ContentBlock::Text {
+                text: self.says.clone(),
+            }],
+            stop_reason: StopReason::EndTurn,
+            usage: Usage::default(),
+        })
+    }
+}
+
+pub fn model(says: serde_json::Value) -> (Arc<Model>, Models) {
+    let model = Arc::new(Model {
+        says: format!("Sure!\n{says}"),
+        asked: Mutex::default(),
+        is_away: AtomicBool::new(false),
+    });
+    let models = Models {
+        usual: model.clone(),
+        private: None,
+    };
+    (model, models)
+}
+
+pub struct Source(pub Models);
+
+#[async_trait]
+impl ModelSource for Source {
+    async fn models(&self) -> Result<Models> {
+        Ok(self.0.clone())
+    }
 }

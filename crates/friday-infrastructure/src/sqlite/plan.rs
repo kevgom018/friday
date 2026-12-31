@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use friday_domain::conversations::PrivateSources;
 use friday_domain::planning::{
     Block, BlockChange, BlockCopy, BlockId, BlockStatus, CalendarCopy, CopyStatus, Later, Limits, NewTask, Plan,
-    PlanRepository, Proposal, ProposalId, ProposalStatus, Shortage, Suggestion, Target, TaskChange,
+    PlanRepository, Proposal, ProposalId, ProposalStatus, Review, Shortage, Suggestion, Target, TaskChange,
 };
 use friday_domain::schedule::{EventId, TimeSpan};
 use friday_domain::work::{DueDate, Edit, GoalId, Priority, Task, TaskId, parse_date};
@@ -293,7 +293,47 @@ fn load(db: &Connection) -> Result<Plan> {
         .query_map([PROPOSALS], proposal_row)?
         .collect::<rusqlite::Result<_>>()?;
     proposals.reverse();
-    Ok(Plan::restore(blocks, proposals, load_copy(db)?))
+    Ok(Plan::restore(blocks, proposals, load_copy(db)?, load_review(db)?))
+}
+
+fn load_review(db: &Connection) -> Result<Review> {
+    let mut review = db.query_row(
+        "SELECT night, reviewed_at, calls, problem FROM plan_review",
+        [],
+        |row| {
+            Ok(Review {
+                night: read_optional(row.get(0)?, parse_date)?,
+                reviewed_at: read_optional(row.get(1)?, Timestamp::parse)?,
+                calls: row.get(2)?,
+                problem: row.get(3)?,
+                known: BTreeSet::new(),
+            })
+        },
+    )?;
+    review.known = db
+        .prepare("SELECT item FROM plan_known")?
+        .query_map([], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(review)
+}
+
+fn save_review(db: &Connection, before: &Review, now: &Review) -> Result<()> {
+    if before == now {
+        return Ok(());
+    }
+    db.execute(
+        "UPDATE plan_review SET night = ?1, reviewed_at = ?2, calls = ?3, problem = ?4",
+        params![
+            now.night.map(|night| night.to_string()),
+            now.reviewed_at.map(|at| at.to_string()),
+            now.calls,
+            now.problem,
+        ],
+    )?;
+    for item in now.known.difference(&before.known) {
+        db.execute("INSERT OR IGNORE INTO plan_known (item) VALUES (?1)", [item])?;
+    }
+    Ok(())
 }
 
 fn copy_row(row: &Row<'_>) -> rusqlite::Result<BlockCopy> {
@@ -456,6 +496,7 @@ impl PlanRepository for Database {
                 save_proposal(tx, proposal)?;
             }
             save_copy(tx, before.copy(), plan.copy())?;
+            save_review(tx, before.review(), plan.review())?;
             Ok(plan)
         })
     }

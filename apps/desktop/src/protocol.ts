@@ -161,6 +161,16 @@ synced_at?: string, };
 
 export type PlanLimits = { daily_minutes?: number, buffer_hours?: number, };
 
+export type PlanReview = { 
+/**
+ * The last night that she did.
+ */
+reviewed_at?: string, 
+/**
+ * What didn't work out the last time. She tries again by herself.
+ */
+problem?: string, };
+
 export type PlannedLater = { task_id: string, title: string, 
 /**
  * Local `YYYY-MM-DD`.
@@ -171,7 +181,7 @@ export type PlannerChanges = { study_hours?: string,
 /**
  * By weekday. An empty string makes the day like the others.
  */
-days?: { [key in string]: string }, longest_block_minutes?: number, shortest_block_minutes?: number, break_minutes?: number, daily_minutes?: number, buffer_hours?: number, };
+days?: { [key in string]: string }, longest_block_minutes?: number, shortest_block_minutes?: number, break_minutes?: number, daily_minutes?: number, buffer_hours?: number, suggest?: boolean, };
 
 export type PlannerSettings = { 
 /**
@@ -181,7 +191,11 @@ study_hours: string,
 /**
  * Weekdays that are different, such as `sat`.
  */
-days: { [key in string]: string }, longest_block_minutes: number, shortest_block_minutes: number, break_minutes: number, daily_minutes: number, buffer_hours: number, };
+days: { [key in string]: string }, longest_block_minutes: number, shortest_block_minutes: number, break_minutes: number, daily_minutes: number, buffer_hours: number, 
+/**
+ * Whether Friday suggests by herself how to prepare for new exams and assignments.
+ */
+suggest: boolean, };
 
 export type Proposal = { id: string, 
 /**
@@ -318,7 +332,11 @@ key?: KeySource,
 /**
  * Where the key for searching the web was found, once the assistant has loaded.
  */
-search_key?: KeySource, version: string, protocol: number, } | { "type": "conversations", items: Array<ConversationSummary>, } | { "type": "conversation", summary: ConversationSummary, transcript: Array<TranscriptItem>, 
+search_key?: KeySource, 
+/**
+ * How looking at the plan by herself goes.
+ */
+planning?: PlanReview, version: string, protocol: number, } | { "type": "conversations", items: Array<ConversationSummary>, } | { "type": "conversation", summary: ConversationSummary, transcript: Array<TranscriptItem>, 
 /**
  * The question that a failed turn left without an answer. The transcript ends with what
  * Friday found for it, and sending the same text again carries on from there.

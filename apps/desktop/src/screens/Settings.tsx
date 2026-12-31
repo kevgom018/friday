@@ -8,7 +8,7 @@ import type {
 } from "../protocol";
 import { APPEARANCES, type Appearance } from "../state/appearance";
 import { useChange, useFriday, useRead } from "../state/friday";
-import { Action, Badge, Choice, Field, Problem, ScreenHeader } from "../ui/parts";
+import { Action, Badge, Choice, Field, Problem, ScreenHeader, Toggle } from "../ui/parts";
 import { Connections } from "./Connections";
 
 type Props = { appearance: Appearance; onAppearance: (appearance: Appearance) => void };
@@ -178,6 +178,7 @@ function Planning({ planner }: { planner: PlannerSettings }) {
     ...(form.study_hours === planner.study_hours ? {} : { study_hours: form.study_hours }),
     ...(Object.keys(days).length > 0 ? { days } : {}),
     ...Object.fromEntries(numbers),
+    ...(form.suggest === planner.suggest ? {} : { suggest: form.suggest }),
   };
   return (
     <section className="panel" aria-labelledby="planning">
@@ -222,6 +223,9 @@ function Planning({ planner }: { planner: PlannerSettings }) {
             />
           ))}
         </div>
+        <Toggle isSelected={form.suggest} onChange={(suggest) => set({ suggest })}>
+          Suggest how to prepare for new exams and assignments
+        </Toggle>
         <Problem>{error}</Problem>
         <footer>
           <Action tone="primary" type="submit" isDisabled={busy || Object.keys(changes).length === 0}>

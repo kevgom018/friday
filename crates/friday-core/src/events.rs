@@ -1,18 +1,34 @@
 //! Turns what happens inside Friday into protocol events. This is the only place that knows
 //! both vocabularies.
 
+use std::sync::Arc;
+
 use friday_application::ports::EventPublisher;
 use friday_domain::events::DomainEvent;
 use friday_protocol::{Event, WorkItem};
-use tokio::sync::broadcast;
+use tokio::sync::{Notify, broadcast};
 
 use crate::convert::{self, summary};
 
 /// Sends events to every subscriber.
-pub struct Broadcast(pub broadcast::Sender<Event>);
+pub struct Broadcast {
+    pub sender: broadcast::Sender<Event>,
+    /// Told when something happened that the plan may have to follow.
+    pub review: Arc<Notify>,
+}
 
 impl EventPublisher for Broadcast {
     fn publish(&self, event: DomainEvent) {
+        // What the user changes themselves waits for the night, or for them to ask.
+        if matches!(
+            event,
+            DomainEvent::PlanChanged
+                | DomainEvent::TasksChanged
+                | DomainEvent::EventsImported
+                | DomainEvent::SettingsChanged
+        ) {
+            self.review.notify_one();
+        }
         let event = match event {
             DomainEvent::ConversationStarted(conversation)
             | DomainEvent::ConversationRenamed(conversation)
@@ -47,6 +63,6 @@ impl EventPublisher for Broadcast {
             },
         };
         // An error only means nobody is subscribed.
-        let _ = self.0.send(event);
+        let _ = self.sender.send(event);
     }
 }

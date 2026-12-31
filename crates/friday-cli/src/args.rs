@@ -435,6 +435,18 @@ pub struct PlannerFields {
     /// Hours before its deadline that work should be done.
     #[arg(long, value_name = "HOURS")]
     pub buffer: Option<u32>,
+    /// Whether Friday suggests by herself how to prepare for new exams, and how long new
+    /// assignments take. That asks the model a few times a night at most.
+    #[arg(long, value_name = "on|off", value_parser = on_or_off)]
+    pub suggest: Option<bool>,
+}
+
+fn on_or_off(text: &str) -> Result<bool, String> {
+    match text {
+        "on" => Ok(true),
+        "off" => Ok(false),
+        _ => Err("write on or off".into()),
+    }
 }
 
 fn day_and_hours(text: &str) -> Result<(String, String), String> {

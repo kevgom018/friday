@@ -1,14 +1,14 @@
 //! The plan, between the wire format and the domain model.
 
 use anyhow::{Result, bail};
-use friday_application::planning::{Conflict, PlanView};
+use friday_application::planning::{Conflict, PlanView, ReviewState};
 use friday_application::time::to_local;
 use friday_domain::planning as domain;
 use friday_domain::schedule::TimeSpan;
 use friday_domain::work::TaskId;
 use friday_protocol::{
-    Block, BlockStatus, DaemonMessage, Plan, PlanCalendar, PlanChange, PlanLimits, PlannedLater, Proposal, Shortage,
-    Suggestion, TimeRange,
+    Block, BlockStatus, DaemonMessage, Plan, PlanCalendar, PlanChange, PlanLimits, PlanReview, PlannedLater, Proposal,
+    Shortage, Suggestion, TimeRange,
 };
 
 pub fn plan(view: &PlanView) -> Plan {
@@ -85,6 +85,13 @@ pub fn plan(view: &PlanView) -> Plan {
             problem: calendar.problem.clone(),
             synced_at: calendar.synced_at.map(|at| at.to_string()),
         }),
+    }
+}
+
+pub fn review(state: ReviewState) -> PlanReview {
+    PlanReview {
+        reviewed_at: state.reviewed_at.map(|at| at.to_string()),
+        problem: state.problem,
     }
 }
 

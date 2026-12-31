@@ -32,6 +32,16 @@ const MAX_TOKENS: u32 = 8192;
 /// What the model sees of a long description.
 const LONGEST_TEXT: usize = 2000;
 
+/// The model wasn't there, which says nothing about the item.
+#[derive(Debug)]
+pub(super) struct NoAnswer;
+
+impl std::fmt::Display for NoAnswer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the model couldn't be asked for the steps; you can add tasks yourself meanwhile")
+    }
+}
+
 /// What to prepare for, as it is now.
 struct Aim {
     target: Target,
@@ -48,8 +58,12 @@ impl PlanService {
     /// Asks a model for the steps toward an item, or how long it takes, and proposes a plan with
     /// them. `given` is the id of a goal, an event or a task, or the start of one.
     pub async fn prepare(&self, models: &Models, given: &str) -> Result<PlanView> {
-        let facts = self.facts().await?;
-        let aim = self.aim(&facts, given).await?;
+        let suggestions = self.ask(models, &self.facts().await?, given).await?;
+        self.propose(None, suggestions).await
+    }
+
+    pub(super) async fn ask(&self, models: &Models, facts: &Facts, given: &str) -> Result<Vec<Suggestion>> {
+        let aim = self.aim(facts, given).await?;
         let blocks = self.plans.load().await?;
         let free = facts.situation(blocks.blocks()).room(&chrono::Local, aim.due);
         let item = json!({
@@ -70,7 +84,7 @@ impl PlanService {
                 max_tokens: MAX_TOKENS,
             })
             .await
-            .context("the model couldn't be asked for the steps; you can add tasks yourself meanwhile")?;
+            .context(NoAnswer)?;
         if matches!(reply.stop_reason, StopReason::MaxTokens | StopReason::Refusal) {
             bail!(
                 "the model gave no steps ({:?}); try again, or add tasks yourself",
@@ -78,8 +92,7 @@ impl PlanService {
             );
         }
         let steps = steps(&text_of(&reply.content));
-        let suggestions = aim.suggestions(&steps).context("the model gave no usable steps")?;
-        self.propose(None, suggestions).await
+        aim.suggestions(&steps).context("the model gave no usable steps")
     }
 
     /// The same with steps that somebody has worked out already, such as the model in a chat.

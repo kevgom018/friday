@@ -217,6 +217,13 @@ each before and after. The rules are in `planning/copy.rs` (`Plan::observe`, `Pl
 `PlanCalendar`, and `accounts/google/plan.rs` calls Google's MCP server
 ([ADR 0033](decisions/0033-the-plan-in-google-calendar.md)). No tool of the model's leads there.
 
+**Planning again.** `PlanService::keep_reviewing` runs in the daemon and wakes every night, when something arrives
+or the plan changes (`Broadcast` tells it), and when a block turns out to be missed. Timers stand still while a
+computer sleeps, so it compares the clock at least every ten minutes. `review` needs no model: it marks missed
+blocks and renews the proposal. `look_at_news` then asks the model about new exams and assignments. The rules are in
+`planning/review.rs` (`Plan::miss`, `to_prepare`, `may_ask`) and `Situation::is_current`
+([ADR 0034](decisions/0034-planning-again.md)).
+
 ## Providers
 
 All providers implement one trait (`crates/friday-application/src/ports.rs`):
@@ -335,7 +342,6 @@ Windows support is Phase 9.
 
 ## Planned changes to this architecture
 
-- **Phase 5**: a scheduler task in the daemon for nightly re-planning.
 - **Phase 10**: an optional WebSocket listener on localhost, published to the owner's
   devices over Tailscale, with per-device tokens; an iPhone client
   ([ADR 0014](decisions/0014-remote-access-over-private-network.md)). Nightly backups.

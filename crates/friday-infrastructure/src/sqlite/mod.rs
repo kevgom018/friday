@@ -34,6 +34,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0008_plan.sql"),
     include_str!("migrations/0009_suggested_tasks.sql"),
     include_str!("migrations/0010_plan_calendar.sql"),
+    include_str!("migrations/0011_plan_review.sql"),
 ];
 
 pub struct Database {

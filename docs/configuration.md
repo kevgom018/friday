@@ -140,6 +140,7 @@ Settings → Planning and `friday settings set` change these too.
 | `break_minutes` | `15` | Between two blocks. |
 | `daily_minutes` | `180` | Most work to plan in one day. |
 | `buffer_hours` | `24` | How long before its deadline work should be done. |
+| `suggest` | `true` | Whether Friday suggests by herself how to prepare for new exams, and how long new assignments take. That asks the model at most five times a night. |
 
 `[planner.days]` has the days that are different, such as `sat = "10:00-14:00"` or `sun = "off"`.
 

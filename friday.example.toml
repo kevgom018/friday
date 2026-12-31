@@ -81,6 +81,7 @@ break_minutes = 15
 daily_minutes = 180
 # How long before its deadline work should be done.
 buffer_hours = 24
+suggest = true                    # by herself, for new exams and assignments
 # Days that are different.
 # [planner.days]
 # sat = "10:00-14:00"

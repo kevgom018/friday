@@ -223,6 +223,7 @@ export class FakeFriday implements Transport, Host {
       break_minutes: 15,
       daily_minutes: 180,
       buffer_hours: 24,
+      suggest: true,
     },
   };
   status: Extract<DaemonMessage, { type: "status" }> = {

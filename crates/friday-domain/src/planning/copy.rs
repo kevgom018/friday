@@ -458,14 +458,14 @@ mod tests {
     }
 
     fn plan(blocks: Vec<Block>) -> Plan {
-        let mut plan = Plan::restore(blocks, Vec::new(), None);
+        let mut plan = Plan::restore(blocks, Vec::new(), None, Default::default());
         plan.copy_to("friday".into());
         plan
     }
 
     #[test]
     fn nothing_is_written_while_its_off_or_twice() {
-        let mut off = Plan::restore(vec![block(10)], Vec::new(), None);
+        let mut off = Plan::restore(vec![block(10)], Vec::new(), None, Default::default());
         let mut calendar = Calendar::default();
         assert_eq!(calendar.sync(&mut off, 0), 0);
 

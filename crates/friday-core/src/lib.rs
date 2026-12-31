@@ -14,6 +14,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::Result;
+use async_trait::async_trait;
 use friday_application::agent::Agent;
 use friday_application::approvals::ApprovalService;
 use friday_application::audit::AuditService;
@@ -21,7 +22,7 @@ use friday_application::conversations::ConversationService;
 use friday_application::imports::ImportService;
 use friday_application::integrations::{IntegrationService, Toolbox};
 use friday_application::mail::MailService;
-use friday_application::planning::{CopyService, PlanService, Records};
+use friday_application::planning::{CopyService, ModelSource, PlanService, Records};
 use friday_application::ports::{Clock, EventPublisher, Models, SecretStore, SystemClock, ToolRegistry};
 use friday_application::schedule::ScheduleService;
 use friday_application::settings::SettingsService;
@@ -40,7 +41,7 @@ use friday_infrastructure::sqlite::Database;
 use friday_infrastructure::web::{HttpPageReader, Tavily};
 use friday_infrastructure::{llm, paths, tools as system_tools};
 use friday_protocol::{AssistantState, Event};
-use tokio::sync::broadcast;
+use tokio::sync::{Notify, broadcast};
 
 use status::{Assistant, Loaded};
 
@@ -55,6 +56,8 @@ pub struct Friday {
     schedule: Arc<ScheduleService>,
     plans: Arc<PlanService>,
     plan_copy: Arc<CopyService>,
+    /// Says that the plan may need another look.
+    review: Arc<Notify>,
     /// What runs for as long as Friday does was started.
     is_running: AtomicBool,
     audit: AuditService,
@@ -87,7 +90,11 @@ impl Friday {
         let database = Arc::new(database);
         let clock: Arc<dyn Clock> = Arc::new(SystemClock);
         let (sender, _) = broadcast::channel(EVENT_BUFFER);
-        let events: Arc<dyn EventPublisher> = Arc::new(events::Broadcast(sender.clone()));
+        let review: Arc<Notify> = Arc::default();
+        let events: Arc<dyn EventPublisher> = Arc::new(events::Broadcast {
+            sender: sender.clone(),
+            review: review.clone(),
+        });
         let settings = Arc::new(settings);
         let toolbox = Arc::new(Toolbox::default());
         let plans = Arc::new(PlanService::new(
@@ -127,6 +134,7 @@ impl Friday {
                 plans.changed(),
             )),
             plans,
+            review,
             is_running: AtomicBool::default(),
             audit: AuditService::new(database.clone()),
             approvals: Arc::new(ApprovalService::new(clock.clone())),
@@ -190,6 +198,8 @@ impl Friday {
         if !self.is_running.swap(true, Ordering::SeqCst) {
             let copy = self.plan_copy.clone();
             tokio::spawn(async move { copy.keep_up_to_date().await });
+            let friday = self.clone();
+            tokio::spawn(async move { friday.plans.keep_reviewing(friday.as_ref(), &friday.review).await });
         }
         let friday = self.clone();
         tokio::spawn(async move {
@@ -252,6 +262,13 @@ impl Friday {
             agent: Arc::new(agent),
             search_key,
         })
+    }
+}
+
+#[async_trait]
+impl ModelSource for Friday {
+    async fn models(&self) -> Result<Models> {
+        Ok(self.agent().await?.models().clone())
     }
 }
 

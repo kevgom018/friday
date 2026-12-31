@@ -440,7 +440,8 @@ Example:
 
 ```json
 {"type": "status", "state": "ready", "provider": "gemini", "model": "gemini-helium",
- "key": "keychain", "search_key": "none", "version": "0.1.0", "protocol": 3}
+ "key": "keychain", "search_key": "none", "planning": {"reviewed_at": "2027-01-11T07:00:02.000Z"},
+ "version": "0.1.0", "protocol": 3}
 ```
 
 | Field | Meaning |
@@ -449,6 +450,7 @@ Example:
 | `problem` | What's missing, when `state` is `needs_setup` |
 | `key` | Where the key was found: `keychain`, `environment` or `none`. Missing until loaded |
 | `search_key` | The same, for the key to search the web |
+| `planning` | When Friday last looked at the plan for the night (`reviewed_at`), and what has to wait (`problem`) |
 
 Answers at once, even while loading.
 

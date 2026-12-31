@@ -173,6 +173,7 @@ fn planner(planner: &domain_settings::PlannerSettings) -> PlannerSettings {
         break_minutes: planner.break_minutes,
         daily_minutes: planner.daily_minutes,
         buffer_hours: planner.buffer_hours,
+        suggest: planner.suggest,
     }
 }
 
@@ -185,6 +186,7 @@ fn planner_changes(wire: PlannerChanges) -> domain_settings::PlannerChanges {
         break_minutes: wire.break_minutes,
         daily_minutes: wire.daily_minutes,
         buffer_hours: wire.buffer_hours,
+        suggest: wire.suggest,
     }
 }
 

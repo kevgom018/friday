@@ -123,7 +123,7 @@ function refresh(queries: QueryClient, live: LiveStore, event: Event) {
     case "work_imported":
       return stale("list_work", "get_plan");
     case "plan_updated":
-      return stale("get_plan", "list_audit");
+      return stale("get_plan", "status", "list_audit");
     case "schedule_updated":
       return stale("list_schedule");
     case "settings_updated":

@@ -46,7 +46,7 @@ each thing is done in the app, to see that it sends these messages.
 | Move a planned block | `friday plan move ab12 --start 2027-01-15T16:00 --minutes 60` | Schedule → a block → Move | `move_block` |
 | See everything Friday did, filtered and page by page | `friday audit`<br>`friday audit --outcome declined --conversation ab12 --before 40 -n 10` | Audit, filters, Show older | `list_audit` |
 | See the settings and where they are | `friday settings show`<br>`friday config path` | Settings | `get_settings` |
-| Change provider, provider for private content, model, names, persona, and how to plan | `friday settings set --provider claude --private-provider ollama --model claude-x --name Friday --user-name boss --persona ''`<br>`friday settings set --study-hours 09:00-21:00 --study-on sat=10:00-14:00 --study-on sun=off --longest-block 90 --shortest-block 30 --break 15 --daily-limit 180 --buffer 24` | Settings | `update_settings` |
+| Change provider, provider for private content, model, names, persona, and how to plan | `friday settings set --provider claude --private-provider ollama --model claude-x --name Friday --user-name boss --persona ''`<br>`friday settings set --study-hours 09:00-21:00 --study-on sat=10:00-14:00 --study-on sun=off --longest-block 90 --shortest-block 30 --break 15 --daily-limit 180 --buffer 24 --suggest off` | Settings | `update_settings` |
 | Create the annotated friday.toml | `friday config init` | Settings → Create friday.toml (when there is none) | `init_config` |
 | Save a key in the OS keychain, for a model provider or web search | `friday auth set gemini`<br>`friday auth set tavily` | Settings → Keys → Save | `reload_credentials` |
 | Remove a saved key | `friday auth remove gemini` | Settings → Keys → Remove | `reload_credentials` |
@@ -77,7 +77,7 @@ Only in one client, on purpose:
 
 ### Planning your work
 
-*FR-14, FR-30, FR-31, FR-32.* Friday works out when to do the tasks that have an estimate, around your
+*FR-14, FR-30, FR-31, FR-32, FR-33.* Friday works out when to do the tasks that have an estimate, around your
 events, routines and sleep, and proposes it. Ask her in a chat, press **Plan my work** on the work
 board, or run `friday plan make`. Nothing is planned until you approve it.
 
@@ -93,6 +93,12 @@ board, or run `friday plan make`. Nothing is planned until you approve it.
   is to do and how full those weeks are. Until then the plan says when preparing begins.
 - **It follows your day**: say that a block is done, skipped or not needed, or move it. When you plan
   again, only what has to change does.
+- **She looks again by herself**: every night, when something arrives from an account, and an hour after a
+  block ends that you said nothing about. If the plan has to change, there's a proposal on the work board, never
+  more ([ADR 0034](decisions/0034-planning-again.md)). For new exams and assignments she also suggests steps or an
+  estimate, once each. What you declined doesn't come back until something is different. The status shows when she
+  last did, and whether something has to wait. **Suggest how to prepare…** in Settings → Planning turns the
+  suggestions off.
 - **A taken time is never used twice.** Friday says what's there and offers the closest free times,
   also when you tell her about a new appointment in a chat.
 - **In Google Calendar too, if you want**: off until you turn it on (Settings → Connections, or
@@ -390,7 +396,6 @@ Service; `friday auth remove <name>` deletes it.
 
 | Feature | Phase | Requirements |
 | --- | --- | --- |
-| **Planner**: planning again by herself | 5 | FR-31, FR-33 |
 | **Suggestions**: what to consult before a quiz or test; milestones and concrete steps for yearly and abstract goals | 5 | FR-35, FR-36 |
 | **iPhone access**: chats, work board and approvals from anywhere, through the daemon on the Mac over a private network (Tailscale); device pairing and revocation | 10 | FR-60, FR-61, NFR-14 |
 | **Automatic backups**: nightly copies to a folder you choose; `friday backup` and `friday restore` | 10 | FR-62, NFR-15 |

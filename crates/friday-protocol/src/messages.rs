@@ -5,8 +5,8 @@ use serde_json::Value;
 
 use crate::records::{
     ActiveTurn, Approval, AssistantState, AuditEntry, AuditOutcome, BlockStatus, CalendarEvent, ConversationSummary,
-    Goal, GoalChanges, Integration, KeySource, Plan, PlanLimits, Routine, Settings, SettingsChanges, Task, TaskChanges,
-    TimeRange, TranscriptItem, WorkItem,
+    Goal, GoalChanges, Integration, KeySource, Plan, PlanLimits, PlanReview, Routine, Settings, SettingsChanges, Task,
+    TaskChanges, TimeRange, TranscriptItem, WorkItem,
 };
 
 /// Bumped when a message changes incompatibly. Clients check it when they connect.
@@ -291,6 +291,10 @@ pub enum DaemonMessage {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(test, ts(optional))]
         search_key: Option<KeySource>,
+        /// How looking at the plan by herself goes.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        planning: Option<PlanReview>,
         version: String,
         protocol: u32,
     },

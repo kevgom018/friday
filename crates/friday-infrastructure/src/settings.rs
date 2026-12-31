@@ -130,6 +130,9 @@ fn edit_planner(root: &mut Table, changes: &PlannerChanges, now: &PlannerSetting
             set(planner, key, i64::from(minutes));
         }
     }
+    if changes.suggest.is_some() {
+        set(planner, "suggest", now.suggest);
+    }
     if !changes.days.is_empty() {
         let days = table(planner, "days")?;
         let gone: Vec<_> = days
