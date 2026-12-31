@@ -18,6 +18,9 @@ use tokio::net::{TcpListener, TcpStream, UnixStream};
 
 pub use agenda::{Agenda, FRIDAY};
 
+/// A request's headers, with their names in lower case.
+type Headers = BTreeMap<String, String>;
+
 /// Scripted model replies, in order: `text("...")`, `tool("name", {...})` or `stream([...])`.
 #[derive(Clone, Default)]
 pub struct Script {
@@ -155,10 +158,12 @@ impl Script {
             .collect()
     }
 
-    fn answer_as_service(&self, head: &str, body: &str) -> (String, String) {
+    fn answer_as_service(&self, head: &str, headers: &Headers, body: &str) -> (String, String) {
         self.service_requests.lock().unwrap().push(format!("{head}\n{body}"));
         if head.contains(" /google/mcp/v1self ") {
-            return self.agenda().answer(head, &serde_json::from_str(body).unwrap());
+            return self
+                .agenda()
+                .answer(head, headers, &serde_json::from_str(body).unwrap());
         }
         let path = head.split(' ').nth(1).unwrap();
         let answers = self.services.lock().unwrap();
@@ -199,6 +204,7 @@ pub async fn fake_services(script: Script) -> u16 {
                     let mut length = 0;
                     let mut is_search = false;
                     let mut head = String::new();
+                    let mut headers = Headers::new();
                     loop {
                         let mut line = String::new();
                         if stream.read_line(&mut line).await.unwrap_or(0) == 0 {
@@ -206,6 +212,9 @@ pub async fn fake_services(script: Script) -> u16 {
                         }
                         if let Some(value) = line.to_lowercase().strip_prefix("content-length:") {
                             length = value.trim().parse().unwrap();
+                        }
+                        if let Some((name, value)) = line.split_once(": ") {
+                            headers.insert(name.to_lowercase(), value.trim().to_string());
                         }
                         is_search |= line.starts_with("POST /search ");
                         if head.is_empty() {
@@ -223,7 +232,8 @@ pub async fn fake_services(script: Script) -> u16 {
                         continue;
                     }
                     if head.contains(" /google/") || head.contains(" /outlook/") {
-                        let (status, answer) = script.answer_as_service(&head, &String::from_utf8(body).unwrap());
+                        let (status, answer) =
+                            script.answer_as_service(&head, &headers, &String::from_utf8(body).unwrap());
                         send(&mut stream, &status, &answer).await;
                         continue;
                     }

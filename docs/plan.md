@@ -20,7 +20,7 @@ the reasons behind major choices are in [decisions/](decisions/README.md).
 | 2 | Database: saved conversations, work board, schedule, audit log, event stream | Done |
 | 3 | Desktop app v1 | Done |
 | 4 | Web access and read-only integrations: calendars, email, Moodle | Done |
-| 5 | Planner and calendar writes | Built; to be checked with real accounts |
+| 5 | Planner and calendar writes | Built; to be checked with real accounts. Then, before 10: reading Google through its MCP servers |
 | 10 | Remote access and iPhone, with the Mac as the server; automatic backups | Planned |
 | 11 | Cloud storage on Supabase Postgres | Planned |
 | 6 | Voice | Planned |
@@ -220,16 +220,26 @@ Phase 3 app and its approvals routing.
 - **Device pairing**: `friday devices add <name>` issues a token (shown once, for example
   as a QR code), stored hashed; `friday devices list` and `friday devices revoke`. Each
   turn records the device as its `source`. Schema: a `devices` table (new migration).
-- **iPhone client**: chats (list, search, continue, live turns), work board and
-  approvals. Either an installable web app served by the daemon or a Tauri 2 iOS app
-  sharing the desktop UI; decided at the start of the phase (see open questions).
-- **Mac as a server**: the daemon already starts at login and restarts if it stops;
-  document the Energy settings that keep the Mac awake on power, and show in
-  `friday status` when remote access is on and which devices are paired.
+- **iPhone client**: a web app that the daemon serves and the user adds to the Home Screen,
+  made from the desktop app's screens. It has everyday use: chats (list, search, continue,
+  live turns), the work board, the schedule, plans and approvals, those for outside actions
+  included.
+- **What a paired device can't do**, refused by the daemon and not just left out of the
+  screens: keys, accounts and integrations, settings, pairing or revoking devices, and
+  restoring a backup.
+- **Notifications** when an approval is waiting, through web push, without saying what it's
+  about. Reminders and briefings stay in Phase 7.
+- **Mac as a server**: the owner's MacBook, plugged in with the lid open. The daemon already
+  starts at login and restarts if it stops; document the Energy settings that keep the Mac
+  awake on power, show in `friday status` when remote access is on and which devices are
+  paired, and have the phone say plainly when the Mac can't be reached.
 - **Automatic backups** (the safety net until Phase 11, and kept after): the daemon
-  writes a nightly copy of the database with SQLite's online backup to a folder the
-  owner picks (for example iCloud Drive), keeps the last N, and `friday backup` /
-  `friday restore` do it by hand.
+  writes a nightly copy of the database with SQLite's online backup, encrypted with the
+  owner's passphrase, to iCloud Drive or another folder they pick, keeps the last N, and
+  `friday backup` / `friday restore` do it by hand.
+- **To find out first**: whether a program started by launchd may write to iCloud Drive (macOS
+  protects it, and may refuse without asking), and what `tailscale serve` publishes (the names of the
+  Mac and the tailnet end up in a public list of certificates, so they shouldn't be personal).
 - **Done when** from the iPhone on cellular data (off home Wi-Fi) you can open your
   chats, continue one, and approve a confirmation; a revoked device is refused; and a
   nightly backup restores into a working Friday on a scratch data folder.
@@ -290,13 +300,8 @@ Everything local ([ADR 0012](decisions/0012-local-speech.md)).
 
 - Phase 4: will UPR's Microsoft 365 allow a personal app to read mail, or forwarding it? Publishing
   the calendar works.
-- Phase 5: how should reading Google Calendar and Gmail respond to Google's terms from February 1,
-  2027: through Google's MCP servers, or not at all?
-- Phase 10: iPhone client as an installable web app (no Apple developer account; web
-  push for approvals) or a native Tauri iOS app (shares the desktop UI; the $99/year
-  Apple Developer Program, or reinstalling every 7 days)?
-- Phase 10: which Mac is the server, and can it stay awake (on power, lid open or an
-  external display)?
+- Before Phase 10: do Google's MCP servers offer everything that Friday reads from Google Calendar and
+  Gmail? The plan is to move the reading there before February 1, 2027, when Google's terms ask for it.
 - Phase 11: Supabase Free (500 MB, no automatic backups, pauses after a week idle) or
   Pro ($25/month, daily backups)?
 - Phase 11: encrypt message content before it leaves the daemon (more private, but no
@@ -311,4 +316,10 @@ TypeScript for the app; local speech; Google and UPR Outlook both; Moodle at
 the iPhone through one always-on daemon (the Mac for now) over a private network; move
 storage to Supabase Postgres eventually so data survives losing a machine; web search
 through a separate search service (Tavily), not the model provider's; Gemini's free tier for
-personal data too.
+personal data too; Google is read through its MCP servers from February 2027, moved in a session of its
+own before Phase 10.
+
+For Phase 10 (2026-12-31, to be written up as decision records when it's built): a web app on the
+iPhone, not a native one; the owner's MacBook as the server; everyday use from the phone, with keys,
+accounts, settings, devices and restoring left to the Mac; a notification when an approval waits; and
+nightly backups to iCloud Drive, encrypted with a passphrase.

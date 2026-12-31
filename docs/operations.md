@@ -117,14 +117,16 @@ Optional, and apart from reading your calendar ([why](decisions/0033-the-plan-in
 1. In [Google Calendar](https://calendar.google.com), next to "Other calendars", choose **+** → **Create new
    calendar**, and call it **Friday**.
 2. Open [this page of Google Cloud](https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp,tasksmcp&clientType=desktop&isAgent=true)
-   with the same account. It creates a client for a **Desktop app** that is **for an AI-powered agent**, and
-   turns on the Google Calendar MCP API. Google wants this one to be apart from the client that reads.
+   with the same account, and **select the project you already have** for Friday, if it lets you: a new one isn't
+   needed. Create a second client in it for a **Desktop app**, with **Use this client for an AI-powered agent**
+   ticked. Google wants this one to be apart from the client that reads. The page also turns on the Google
+   Calendar MCP API.
 3. Copy the **Client ID** and the **Client secret**.
 4. Run `friday plan calendar on`, or Settings → Connections → Plan in Google Calendar → **Turn on**. Give the
    ID and the secret, and allow what the page asks for. It says that Friday can change events in all your
    calendars, because Google has nothing narrower; she only writes to the one called Friday.
 
-If the API isn't on, [enable it](https://console.cloud.google.com/flows/enableapi?apiid=calendarmcp.googleapis.com)
+The Google Calendar API, which reading uses, has to be on in that project too. If the MCP API isn't on, [enable it](https://console.cloud.google.com/flows/enableapi?apiid=calendarmcp.googleapis.com)
 for that project. `friday plan calendar on --saved` tries again without signing in, and `friday plan calendar
 off` stops. Off leaves the events there, and the permission at Google: to take that back too, remove the
 client at [myaccount.google.com/connections](https://myaccount.google.com/connections).

@@ -111,8 +111,9 @@ pub async fn sign_in_to_copy_plan(place: &Place) -> Result<()> {
         None => {
             println!("Friday writes your plan to a calendar that you make for her. Once, you need:");
             println!("1. In Google Calendar, a new calendar called Friday.");
-            println!("2. In Google Cloud, another client for a Desktop app, for an AI-powered agent, and the");
-            println!("   Google Calendar MCP API turned on. This page does both:");
+            println!("2. In Google Cloud, a second client for a Desktop app, for an AI-powered agent, and the");
+            println!("   Google Calendar MCP API turned on. The project you have for Friday will do: select it");
+            println!("   on this page, which does both:");
             println!(
                 "   https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp,tasksmcp&clientType=desktop&isAgent=true"
             );

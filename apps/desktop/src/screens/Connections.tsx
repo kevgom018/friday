@@ -213,9 +213,9 @@ const CLIENTS: Record<string, { steps: React.ReactNode; page: string; hasSecret:
     page: "https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp,tasksmcp&clientType=desktop&isAgent=true",
     steps: (
       <>
-        First, make a calendar called Friday in Google Calendar. Then create another client in Google Cloud
-        for a Desktop app, this one for an AI-powered agent, and copy its ID and secret here. The page also
-        turns on the Google Calendar MCP API, which it needs.
+        First, make a calendar called Friday in Google Calendar. Then, in the Google Cloud project you already
+        have for Friday, create a second client for a Desktop app, this one for an AI-powered agent, and copy
+        its ID and secret here. The page also turns on the Google Calendar MCP API, which it needs.
       </>
     ),
   },

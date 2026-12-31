@@ -31,6 +31,7 @@ const NAME: &str = "Friday";
 /// doesn't.
 const MADE_BY_HAND: &str = "@group.calendar.google.com";
 const PROTOCOL: &str = "2026-07-28";
+const METHOD: &str = "tools/call";
 const PER_PAGE: u32 = 250;
 const MOST_PAGES: usize = 20;
 const LARGEST_ANSWER: usize = 10 * 1024 * 1024;
@@ -183,13 +184,14 @@ impl GooglePlan {
         Ok(held.insert(access).token.clone())
     }
 
+    /// `tool` is always one of the names in this file, so it can go in a header as it is.
     async fn call<T: DeserializeOwned>(&self, tool: &str, arguments: Value) -> Result<T> {
         let token = self.token().await?;
         let settings = self.accounts.settings.load().await?;
         let request = json!({
             "jsonrpc": "2.0",
             "id": 1,
-            "method": "tools/call",
+            "method": METHOD,
             "params": {
                 "name": tool,
                 "arguments": arguments,
@@ -208,7 +210,10 @@ impl GooglePlan {
             .post(Addresses::of(&settings.google)?.agents)
             .bearer_auth(token)
             .header("Accept", "application/json, text/event-stream")
+            // These repeat what the body says, and MCP servers refuse a request without them.
             .header("MCP-Protocol-Version", PROTOCOL)
+            .header("Mcp-Method", METHOD)
+            .header("Mcp-Name", tool)
             .json(&request);
         let (status, body) = answer(post, "Google Calendar", LARGEST_ANSWER).await?;
         let message = message(&body);
@@ -273,7 +278,11 @@ fn result(status: StatusCode, mut message: Value) -> Result<Value> {
         status if status.is_server_error() => {
             bail!("Google Calendar isn't working right now ({status}); Friday will try again later")
         }
-        status if !status.is_success() => bail!("Google Calendar refused the request ({status})"),
+        status if !status.is_success() => match message["error"]["code"].as_i64() {
+            // Only the number: it says what's wrong, and can't quote an event.
+            Some(code) => bail!("Google Calendar refused the request ({status}, error {code})"),
+            None => bail!("Google Calendar refused the request ({status})"),
+        },
         _ => {}
     }
     let mut result = message["result"].take();
