@@ -20,8 +20,8 @@ the reasons behind major choices are in [decisions/](decisions/README.md).
 | 2 | Database: saved conversations, work board, schedule, audit log, event stream | Done |
 | 3 | Desktop app v1 | Done |
 | 4 | Web access and read-only integrations: calendars, email, Moodle | Done |
-| 5 | Planner and calendar writes; then, before 10, dragging and Google through its MCP servers | Built; to be checked with real accounts |
-| 10 | Remote access and iPhone, with the Mac as the server; automatic backups | Built; to be checked on the iPhone |
+| 5 | Planner and calendar writes; then, before 10, dragging and Google through its MCP servers | Done |
+| 10 | Remote access and iPhone, with the Mac as the server; automatic backups | Done |
 | 11 | Cloud storage on Supabase Postgres | Planned |
 | 6 | Voice | Planned |
 | 7 | Proactive briefings, menu bar, Today view | Planned |
