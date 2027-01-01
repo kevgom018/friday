@@ -2083,6 +2083,11 @@ details pre {
     font-size: 16px;
   }
 
+  /* iOS's own look adds the padding and the border to the width, so they'd reach past the edge. */
+  .field input:is([type="date"], [type="time"], [type="datetime-local"]) {
+    appearance: none;
+  }
+
   /* As big as a fingertip. */
   .action,
   .field input,
