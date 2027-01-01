@@ -2,7 +2,7 @@
 //! (docs/decisions/0049-a-local-model-without-internet.md).
 #![cfg(unix)]
 
-use friday_testkit::{Client, Daemon, Line, Scratch, stream, text, tool};
+use friday_testkit::{COPY_PASSWORD, Client, Daemon, Line, Scratch, Supabase, stream, text, tool};
 use serde_json::{Value, json};
 
 async fn start() -> (Daemon, Line) {
@@ -206,4 +206,85 @@ async fn without_the_setting_or_the_local_server_she_says_so() {
 
     let wrong = json!({"type": "update_settings", "offline_provider": "nowhere"});
     assert_eq!(client.request(wrong).await["type"], "error");
+}
+
+/// Neither the model of the internet nor the cloud copy can be reached, and she starts again meanwhile. Needs
+/// Docker, as in `cloud.rs`.
+#[tokio::test(flavor = "multi_thread")]
+async fn without_internet_she_goes_on_and_everything_arrives_once() {
+    let script = friday_infrastructure::cloud::script(COPY_PASSWORD).unwrap();
+    let Some(supabase) = Supabase::start(&script).await else {
+        return;
+    };
+    let (mut scratch, line) = Scratch::with_local_model().await;
+    scratch.use_supabase(&supabase);
+    let mut daemon = Daemon::start_in(scratch).await;
+    let mut client = daemon.connect().await;
+    daemon.script.push_title("Stripes");
+    daemon.script.push([text("Zebras have stripes.")]);
+    say(&mut client, &Value::Null, "what do zebras look like?").await;
+    client.until("done").await;
+    let task = client.request(json!({"type": "save_task", "title": "Read"})).await["task"].clone();
+    client.request(json!({"type": "turn_on_cloud"})).await;
+    until_up_to_date(&daemon).await;
+
+    line.cut(true);
+    supabase.cut(true);
+    daemon.restart().await;
+    let mut client = daemon.connect().await;
+    daemon.script.push_title("An old chat");
+    daemon.script.push([
+        tool("list_work", json!({})),
+        tool("save_task", json!({"id": task["id"], "status": "done"})),
+        tool("save_task", json!({"title": "Draw a zebra"})),
+        text("Your reading is done, and I'll remind you."),
+    ]);
+    say(&mut client, &Value::Null, "I've read it. Remind me to draw a zebra").await;
+    let (announced, types) = listen(&mut client).await;
+    assert_eq!((announced.len(), types.last().unwrap().as_str()), (1, "done"));
+    assert_eq!(types.iter().filter(|kind| *kind == "tool_finished").count(), 3);
+    let found = json!({"type": "list_conversations", "search": "stripes"});
+    assert_eq!(client.request(found).await["items"][0]["title"], "Stripes");
+    let board = client
+        .request(json!({"type": "list_work", "include_closed": true}))
+        .await;
+    let titles: Vec<_> = board["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|task| (&task["title"], &task["status"]))
+        .collect();
+    assert!(titles.contains(&(&json!("Read"), &json!("done"))), "{board}");
+    assert!(titles.contains(&(&json!("Draw a zebra"), &json!("todo"))), "{board}");
+    let status = client.request(json!({"type": "status"})).await;
+    assert_eq!(status["model"], "local-1");
+    assert!(status["cloud"]["waiting"].as_u64().unwrap() > 0, "{status}");
+
+    line.cut(false);
+    supabase.cut(false);
+    client
+        .request(json!({"type": "reload_credentials", "name": "supabase"}))
+        .await;
+    until_up_to_date(&daemon).await;
+    let checked = client.request(json!({"type": "check_cloud"})).await;
+    for kind in checked["items"].as_array().unwrap() {
+        for what in ["different", "only_here", "only_there"] {
+            assert_eq!(kind[what], 0, "{kind}");
+        }
+    }
+    let once = supabase.sql("select count(*) = count(distinct name) from friday.records");
+    assert_eq!(once, "t");
+    assert_eq!(tasks(&daemon), 2);
+}
+
+async fn until_up_to_date(daemon: &Daemon) {
+    let mut last = Value::Null;
+    for _ in 0..600 {
+        last = daemon.connect().await.request(json!({"type": "get_cloud"})).await["cloud"].clone();
+        if last["is_whole"] == true && last["waiting"] == 0 && last.get("problem").is_none() {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    panic!("not up to date: {last}");
 }

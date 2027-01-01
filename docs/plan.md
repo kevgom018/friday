@@ -22,7 +22,7 @@ the reasons behind major choices are in [decisions/](decisions/README.md).
 | 4 | Web access and read-only integrations: calendars, email, Moodle | Done |
 | 5 | Planner and calendar writes; then, before 10, dragging and Google through its MCP servers | Done |
 | 10 | Remote access and iPhone, with the Mac as the server; automatic backups | Done |
-| 11 | An encrypted copy in Supabase, and a local model without internet | In progress |
+| 11 | An encrypted copy in Supabase, and a local model without internet | Done; not tried with Supabase or a real Ollama yet |
 | 6 | Voice | Planned |
 | 7 | Proactive briefings, menu bar, Today view | Planned |
 | 8 | Coding sessions | Planned |
@@ -298,8 +298,10 @@ Keep a continuous, encrypted copy of Friday's data in Supabase, without making h
 | C | Comparing both sides, warnings about space, restored backups, another passphrase or key | Done |
 | D | Taking over on another computer, and the old one only reading ([ADR 0048](decisions/0048-taking-over-on-another-computer.md)) | Done; not tried with Supabase itself |
 | E | A local model when the internet is down ([ADR 0049](decisions/0049-a-local-model-without-internet.md)) | Done; not tried with a real Ollama |
-| F | Everything together offline and with two computers, a security review, and measuring | Planned |
+| F | Everything together offline and with two computers, a security review, and measuring | Done, with a Postgres on this computer and a pretend Ollama |
 
+- **Still to find out with a real project**: whether the pooler lets a role in whose password the script only gave as a verifier; whether its certificate fits the authority
+  that Friday has inside; and what Supabase says when a project is paused or full, so that Friday names the right reason.
 - **Done when** a Friday without network still chats with a local model, searches and changes tasks, and everything arrives
   once when it's back; stopping her at any moment while she sends loses and duplicates nothing; a second computer takes over, and the first
   can't write to the copy any more; nobody finds a readable word in Postgres.

@@ -178,7 +178,7 @@ during a test to have it closed, refusing or hanging; what it was asked is in th
 
 `Scratch::with_local_model` puts the usual model and the private one at the other end of a `Line` that a test can `cut`, and adds a third
 on this computer that stands in. `Script::show` makes the pretend server Ollama, and says what it tells about its models.
-`Supabase::cut` does the same to the line of the cloud copy.
+`Supabase::cut` does the same to the line of the cloud copy. `fridayd/tests/offline.rs` cuts both.
 
 ### Test something that uses the web
 

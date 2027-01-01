@@ -137,6 +137,7 @@ And they could still:
 - **pretend that another computer took over**, which makes this one read-only until it takes over again.
 - **try passphrases** against the encrypted key, as with a stolen backup. The slow step makes each try expensive. A short or common passphrase
   is still a bad one.
+- **ask this computer for a lot of work**, by naming a harder slow step for the key. Friday refuses more than 1 GB of memory.
 
 They can't read a record, change one, make one, leave one out of a download, or mix two moments, without being noticed.
 

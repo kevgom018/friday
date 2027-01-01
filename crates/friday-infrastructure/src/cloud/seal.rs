@@ -22,7 +22,9 @@ const NONCE: usize = 24;
 
 /// How much work each guess at the passphrase takes, as for a backup: about a second and 256 MB.
 const WORK: u8 = 18;
-const MOST_WORK: u8 = 22;
+/// Room for a later Friday to ask for more. Whoever controls the server could ask for anything: each step
+/// doubles the memory, and this is 1 GB.
+const MOST_WORK: u8 = 20;
 
 pub type Name = [u8; 32];
 pub type Hash = [u8; 32];
@@ -313,6 +315,17 @@ mod tests {
         }
         let elsewhere = Sealer::new(&new_key().unwrap(), CopyId::new());
         assert_ne!(elsewhere.fingerprint().finish(), sealer.fingerprint().finish());
+    }
+
+    /// Whoever controls the server could ask for more memory than this computer has.
+    #[test]
+    fn a_key_that_asks_for_too_much_work_isnt_tried() {
+        let passphrase = Passphrase::typed("seven lazy otters sing").unwrap();
+        let mut wrapped = wrap(&DataKey::new([7; 32]), &passphrase).unwrap();
+        let end = wrapped.windows(4).position(|four| four == b" 18\n").unwrap();
+        wrapped[end + 1..end + 3].copy_from_slice(b"21");
+        let refused = unwrap(&wrapped, &passphrase).unwrap_err().to_string();
+        assert!(refused.contains("was changed"), "{refused}");
     }
 
     #[test]
