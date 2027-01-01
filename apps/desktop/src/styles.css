@@ -1973,6 +1973,32 @@ details pre {
 
 /* A phone -------------------------------------------------------------------------------- */
 
+/* From iOS 26 on, an app on the Home Screen has its top blurred wherever the page goes under the clock, unless
+   something solid is pinned there. It has to be nearly as wide as the screen, have a background of its own and
+   no backdrop-filter; 4px is too low and 8px is enough (tried on iOS 27.3). iOS gives the space beside the clock
+   the same color. The inset is often 0 there, so the height can't depend on it. Only phone/index.html has it. */
+.top-edge,
+.top-edge + #root {
+  --top-edge: max(12px, env(safe-area-inset-top));
+}
+
+.top-edge {
+  position: fixed;
+  /* In front of a sheet's dark background too, or that would be what iOS finds. */
+  z-index: 11;
+  inset: 0 0 auto;
+  height: var(--top-edge);
+  background: var(--bg);
+  pointer-events: none;
+}
+
+/* Pinned as well: if iOS moves the page up, the header must not go behind the strip. */
+.top-edge + #root {
+  position: fixed;
+  inset: 0 0 auto;
+  padding-top: var(--top-edge);
+}
+
 .reconnecting {
   flex: none;
   padding: 4px 16px;
@@ -2039,7 +2065,8 @@ details pre {
 .app.narrow {
   display: flex;
   flex-direction: column;
-  padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+  /* The top is .top-edge's. */
+  padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left);
 }
 
 .app.narrow > main {

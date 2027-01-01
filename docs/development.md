@@ -107,6 +107,9 @@ narrow window. (Chrome and Firefox take its cookie without HTTPS on `localhost`;
 `useIsTouch` say which kind of screen it is. `public/sw.js` keeps the empty page for when the computer is off; to see a change,
 the page always asks the computer first. The icons are pictures of `phone/icon.svg`.
 
+Some things only happen in the installed app on iOS, such as the blur under the clock (`.top-edge` in `styles.css`). Apple's simulator
+shows them if the page is added to the Home Screen there. Safari's tab, and a page that hasn't moved, look right either way.
+
 ## How to...
 
 ### Add a tool

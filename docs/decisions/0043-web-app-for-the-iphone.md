@@ -47,6 +47,11 @@ half typed. If the two can't talk at all, there's nothing but the button.
 **One thing at a time on a narrow screen**, with five screens in a bar at the bottom. The audit log is reached from Settings. The
 schedule has three days instead of seven, forms come up from the bottom edge, and what a header has no room for is in a menu.
 
+**A solid strip is pinned to the top** (added 2027-01-01). Since iOS 26, an app on the Home Screen has its top blurred wherever its page
+goes under the clock, and opening the keyboard was enough to push Friday's there. iOS leaves the blur out if something solid is pinned
+at the top, so `phone/index.html` has an empty strip there, and the app is pinned below it so that it can't be pushed. This is only
+styles: iOS reads its own tags for the status bar when the icon is added, so changing those would mean pairing again.
+
 ## Consequences
 
 - Dragging on the schedule and the board may not work on an iPhone. The menus and the forms do the same.
@@ -56,6 +61,9 @@ schedule has three days instead of seven, forms come up from the bottom edge, an
 - An iPad or another computer in the same private network can use the same page.
 - Some changes that aren't chat messages, such as a new task, have no key. If the connection is lost while one is sent, the page
   says that it may have been done, and to look first.
+
+- The strip takes 12 points from the top of every screen. The rules for the blur aren't documented: they were measured on iOS 27.3 in
+  Apple's simulator, where 4 points or half the width aren't enough, and another iOS may change them.
 
 ## Alternatives considered
 

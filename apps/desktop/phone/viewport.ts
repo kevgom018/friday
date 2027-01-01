@@ -12,7 +12,8 @@ export function fitKeyboard() {
     // Zoomed in, the visible part is small for another reason.
     if (visible.scale > 1.01) return;
     page.style.setProperty("--height", `${visible.height}px`);
-    page.toggleAttribute("data-keyboard", window.innerHeight - visible.height > KEYBOARD_PX);
+    // Not `window.innerHeight`: with the app pinned to the top, iOS makes that smaller too.
+    page.toggleAttribute("data-keyboard", page.clientHeight - visible.height > KEYBOARD_PX);
     window.scrollTo(0, 0);
   };
   visible.addEventListener("resize", adapt);
