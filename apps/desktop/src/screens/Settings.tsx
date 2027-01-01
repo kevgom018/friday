@@ -10,6 +10,7 @@ import { APPEARANCES, type Appearance } from "../state/appearance";
 import { useChange, useFriday, useRead } from "../state/friday";
 import { Action, Badge, Choice, Field, Problem, ScreenHeader, Toggle } from "../ui/parts";
 import { Backups } from "./Backups";
+import { Cloud } from "./Cloud";
 import { Connections } from "./Connections";
 import { Devices } from "./Devices";
 import { Notifications } from "./Notifications";
@@ -43,6 +44,7 @@ export function Settings({ appearance, onAppearance }: Props) {
             <Keys keys={settings.keys} />
             <Devices />
             <Backups host={host} />
+            <Cloud host={host} />
           </>
         )}
         <section className="panel" aria-labelledby="appearance">
@@ -76,7 +78,9 @@ function Elsewhere({ settings }: { settings: SettingsRecord }) {
           <dd className="mono">{settings.planner.study_hours}</dd>
         </div>
       </dl>
-      <p className="hint">Settings, keys, accounts, devices and backups are changed on your Mac.</p>
+      <p className="hint">
+        Settings, keys, accounts, devices, backups and the cloud copy are changed on your Mac.
+      </p>
       <a href="#/audit">What Friday did</a>
     </section>
   );

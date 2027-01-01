@@ -294,7 +294,7 @@ Keep a continuous, encrypted copy of Friday's data in Supabase, without making h
 | Slice | Delivers | Status |
 | --- | --- | --- |
 | A | The decision, and noting every change that would have to be sent | Done |
-| B | Encryption, the script for Postgres, and sending; on, off and status in both clients | Planned |
+| B | Encryption, the script for Postgres, and sending; on, off and status in both clients | Done; not tried with Supabase itself |
 | C | Comparing both sides, warnings about space, restored backups, another passphrase or key | Planned |
 | D | Taking over on another computer, and the old one only reading | Planned |
 | E | A local model when the internet is down | Planned |

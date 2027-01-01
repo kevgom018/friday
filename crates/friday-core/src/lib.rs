@@ -21,6 +21,7 @@ use friday_application::agent::Agent;
 use friday_application::approvals::ApprovalService;
 use friday_application::audit::AuditService;
 use friday_application::backups::BackupService;
+use friday_application::cloud::{CloudParts, CloudService};
 use friday_application::conversations::ConversationService;
 use friday_application::devices::DeviceService;
 use friday_application::imports::ImportService;
@@ -41,12 +42,14 @@ use friday_domain::settings::{SearchKind, Settings};
 use friday_infrastructure::accounts::Accounts;
 use friday_infrastructure::accounts::google::GooglePlan;
 use friday_infrastructure::backups::{Files, FolderVault, restore};
+use friday_infrastructure::cloud::{server::Server, vault::Keys};
 use friday_infrastructure::devices::OsCredentials;
 use friday_infrastructure::mcp::{Limits, McpHost};
 use friday_infrastructure::push::WebPush;
 use friday_infrastructure::secrets::{KeptSecrets, Keychain};
 use friday_infrastructure::settings::TomlSettings;
 use friday_infrastructure::sqlite::Database;
+use friday_infrastructure::sqlite::cloud::Journal;
 use friday_infrastructure::web::{HttpPageReader, Tavily};
 use friday_infrastructure::{llm, paths, tools as system_tools};
 use friday_protocol::{AssistantState, Event};
@@ -72,6 +75,7 @@ pub struct Friday {
     /// What runs for as long as Friday does was started.
     is_running: AtomicBool,
     backups: Arc<BackupService>,
+    cloud: Arc<CloudService>,
     devices: Arc<DeviceService>,
     notifications: Arc<NotificationService>,
     sent: SentMessages,
@@ -148,6 +152,19 @@ impl Friday {
             clock.clone(),
         ));
         let approvals = Arc::new(ApprovalService::new(clock.clone()));
+        let changed: Arc<Notify> = Arc::default();
+        {
+            let changed = changed.clone();
+            database.on_commit(move || changed.notify_one())?;
+        }
+        let cloud = CloudParts {
+            log: Arc::new(Journal::new(database.clone(), files.clone())),
+            vault: Arc::new(Keys::new(secrets.clone(), settings.clone())),
+            server: Arc::new(Server::new(secrets.clone())),
+            settings: settings.clone(),
+            events: events.clone(),
+            clock: clock.clone(),
+        };
         Ok(Arc::new(Self {
             conversations: ConversationService::new(database.clone(), events.clone(), clock.clone()),
             advice: AdviceService::new(
@@ -184,6 +201,7 @@ impl Friday {
                 events.clone(),
                 clock.clone(),
             )),
+            cloud: Arc::new(CloudService::new(cloud, changed)),
             notifications: Arc::new(NotificationService::new(
                 database.clone(),
                 Arc::new(WebPush::new(secrets.clone(), clock.clone())?),
@@ -299,6 +317,11 @@ impl Friday {
 
     pub fn notifications(&self) -> &Arc<NotificationService> {
         &self.notifications
+    }
+
+    /// For the daemon, which is the only one who talks to the server by itself.
+    pub fn cloud(&self) -> &Arc<CloudService> {
+        &self.cloud
     }
 
     /// Returns when Friday has to be started again.

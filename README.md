@@ -31,9 +31,10 @@ Phases 0–5 and 10 are built: a background daemon, and a CLI and a desktop app 
 everything: chat with tools on Gemini (default), Claude, Ollama or vLLM, saved conversations, a
 work board, a schedule, approvals and an audit log; web access; Moodle, Google, Outlook and, on a Mac, an account in
 the Mail app, read-only; and the planner, which can copy the plan to a Google calendar of its own. That copy is
-off by default. Your iPhone can use Friday too, over your own private network, and backups are made every night, encrypted;
-both are off until you turn them on. Not tried for real yet: Google's servers for AI agents, deleting events there, and
-notifications on an iPhone. Next is Phase 11, an encrypted copy in the cloud. See [docs/plan.md](docs/plan.md).
+off by default. Your iPhone can use Friday too, over your own private network, and backups are made every night, encrypted,
+and an encrypted copy in your own Supabase project is always up to date;
+all three are off until you turn them on. Not tried for real yet: Google's servers for AI agents, deleting events there,
+notifications on an iPhone, and Supabase itself. Phase 11 is being built: next, another computer can take over from the copy. See [docs/plan.md](docs/plan.md).
 
 ## Quick start
 

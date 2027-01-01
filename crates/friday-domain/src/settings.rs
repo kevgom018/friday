@@ -9,6 +9,7 @@ use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 
 use crate::backups::{BackupChanges, BackupSettings};
+use crate::cloud::CloudSettings;
 use crate::devices::{RemoteChanges, RemoteSettings};
 use crate::integrations::{Account, IntegrationName};
 use crate::planning::{Preferences, weekday};
@@ -42,6 +43,8 @@ pub struct Settings {
     pub planner: PlannerSettings,
     #[serde(default)]
     pub backup: BackupSettings,
+    #[serde(default)]
+    pub cloud: CloudSettings,
     #[serde(default)]
     pub remote: RemoteSettings,
     /// Other people's MCP servers the user wants to be able to connect.
@@ -337,6 +340,7 @@ impl Default for Settings {
             mail: MailAppSettings::default(),
             planner: PlannerSettings::default(),
             backup: BackupSettings::default(),
+            cloud: CloudSettings::default(),
             remote: RemoteSettings::default(),
             integrations: BTreeMap::new(),
         }
@@ -364,6 +368,7 @@ impl Settings {
         }
         self.planner.preferences()?;
         self.backup.check().context("[backup]")?;
+        self.cloud.check().context("[cloud]")?;
         self.remote.check().context("[remote]")?;
         if let Some(account) = self.integrations.keys().find_map(Account::of) {
             bail!("[integrations.{account}] has the name of an account Friday reads by herself; give it another name");

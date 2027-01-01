@@ -831,6 +831,88 @@ const WAYS: Record<keyof typeof CAPABILITIES, Way> = {
       screen.getByText("/scratch/before-restore-20270106T000000Z");
     },
   },
+  ViewCloud: {
+    at: "/settings",
+    given: (friday) => {
+      friday.cloud = {
+        ...friday.cloud,
+        waiting: 3,
+        problem: "Supabase can't be reached",
+        room: "nearly_full",
+      };
+    },
+    do: async () => {
+      const panel = within(await screen.findByRole("region", { name: "Cloud copy" }));
+      await panel.findByText(/3 changes still to send.*62 of 500 MB/);
+      panel.getByText(/It has to wait: Supabase can't be reached\. Nothing is lost/);
+      panel.getByText(/It’s nearly full/);
+    },
+  },
+  SetUpCloud: {
+    at: "/settings",
+    given: (friday) => {
+      friday.cloud = { ...friday.cloud, state: "off", has_connection: false };
+    },
+    do: async ({ user, friday }) => {
+      // Without a connection, turning it on asks for one first.
+      await user.click(await screen.findByRole("switch", { name: "Keep a copy in the cloud" }));
+      const sheet = within(await screen.findByRole("dialog", { name: "Set up the cloud copy" }));
+      await user.type(sheet.getByLabelText("Password for the role"), "abcdefgh12345678");
+      await user.type(sheet.getByLabelText("The password again"), "abcdefgh12345678{Enter}");
+      expect((await sheet.findByLabelText<HTMLTextAreaElement>("Script")).value).toBe("-- the script");
+      await user.click(sheet.getByRole("button", { name: "Copy the script" }));
+      expect(await navigator.clipboard.readText()).toBe("-- the script");
+      const connection = sheet.getByLabelText<HTMLInputElement>("Connection");
+      expect(connection.type).toBe("password");
+      await user.type(connection, "postgresql://x{Enter}");
+      await waitFor(() =>
+        expect(friday.hosted).toEqual(["make a script (16 characters)", "save supabase (14 characters)"]),
+      );
+      await waitFor(() => expect(friday.all("turn_on_cloud")).toHaveLength(1));
+    },
+  },
+  TurnOnCloud: {
+    at: "/settings",
+    given: (friday) => {
+      friday.cloud = { ...friday.cloud, state: "off" };
+    },
+    do: async ({ user }) =>
+      user.click(await screen.findByRole("switch", { name: "Keep a copy in the cloud" })),
+  },
+  TurnOffCloud: {
+    at: "/settings",
+    do: async ({ user, friday }) => {
+      await user.click(await button("Delete the copy"));
+      const sheet = within(await screen.findByRole("dialog", { name: "Delete the cloud copy?" }));
+      expect(friday.all("turn_off_cloud")).toEqual([]);
+      await user.click(sheet.getByRole("button", { name: "Delete the copy" }));
+      await waitFor(() =>
+        expect(friday.all("turn_off_cloud")).toEqual([{ type: "turn_off_cloud", delete: true }]),
+      );
+    },
+  },
+  ReplaceCloud: {
+    at: "/settings",
+    given: (friday) => {
+      friday.cloud = { ...friday.cloud, state: "asks", why: "found" };
+    },
+    do: async ({ user, friday }) => {
+      await screen.findByText(/There’s a copy already that this computer didn’t write/);
+      await user.click(await button("Compare both"));
+      await user.click(await button("Look at both"));
+      const sheet = within(await screen.findByRole("dialog", { name: "Replace the cloud copy?" }));
+      sheet.getByText(/12 chats, last changed/);
+      sheet.getByText("3 chats");
+      await user.click(sheet.getByRole("switch", { name: /Delete the old one first/ }));
+      sheet.getByText(/you only have your backups/);
+      await user.click(sheet.getByRole("button", { name: "Write the new copy" }));
+      await waitFor(() =>
+        expect(friday.all("replace_cloud")).toEqual([
+          { type: "replace_cloud", seen: "1:abc", delete_first: true },
+        ]),
+      );
+    },
+  },
   ViewDevices: {
     at: "/settings",
     given: (friday) => {

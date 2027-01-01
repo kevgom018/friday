@@ -65,8 +65,13 @@ each thing is done in the app, to see that it sends these messages.
 | See your backups, and how the last one went | `friday backup list` | Settings → Backups | `get_backups` |
 | Make an encrypted backup now | `friday backup` | Settings → Backups → Back up now | `make_backup` |
 | Back up every night or stop, and choose the folder and how many to keep | `friday backup on --folder ~/Documents/Friday --keep 7`<br>`friday backup off` | Settings → Backups → Back up every night, Folder, Keep | `set_backups` |
-| Choose the passphrase that backups are encrypted with | `friday backup passphrase` | Settings → Backups → Choose a passphrase | `reload_credentials` |
+| Choose the passphrase that backups and the cloud copy are encrypted with | `friday backup passphrase` | Settings → Backups → Choose a passphrase | `reload_credentials` |
 | Go back to a backup, on this computer or another one | `friday restore friday-20270112T070000Z.tar.age` | Settings → Backups → Restore | `apply_restore` |
+| See how the encrypted copy in the cloud is doing | `friday cloud` | Settings → Cloud copy | `get_cloud` |
+| Get the script that prepares your Supabase project, and save the connection | `friday cloud script`<br>`friday auth set supabase` | Settings → Cloud copy → Set up | `reload_credentials` |
+| Keep an encrypted copy of everything in Supabase | `friday cloud on` | Settings → Cloud copy → Keep a copy in the cloud | `turn_on_cloud` |
+| Stop sending to the cloud copy, and delete it there if you want | `friday cloud off`<br>`friday cloud off --delete --yes` | Settings → Cloud copy → Keep a copy in the cloud, Delete the copy | `turn_off_cloud` |
+| Compare the cloud copy with what's here, and write a new one with a new key | `friday cloud replace --yes`<br>`friday cloud replace --delete-first --yes` | Settings → Cloud copy → Write a new copy | `find_cloud`, `replace_cloud` |
 | See whether your phone can reach Friday, and which devices may | `friday remote`<br>`friday devices` | Settings → Devices | `list_devices` |
 | Turn remote access on or off | `friday remote on --address https://mac.example --port 7433`<br>`friday remote off` | Settings → Devices → Let my devices reach Friday | `set_remote` |
 | Pair a device with a code, or take the code back | `friday devices add iPhone`<br>`friday devices cancel` | Settings → Devices → Pair a device | `pair_device`, `cancel_pairing` |
@@ -487,6 +492,34 @@ In the app it's all under **Settings → Backups**.
 - `friday status` and the app say when the last one was made, and what went wrong if it wasn't.
 - Before an update changes the database, Friday also keeps a copy of it beside the original.
 
+### The cloud copy
+
+*FR-63, NFR-15.* An encrypted copy of all that, in your own Supabase project, a few seconds after something changes
+([ADR 0047](decisions/0047-an-encrypted-copy-in-supabase.md)). Off until you turn it on; [setting it up](operations.md#the-cloud-copy) takes a few steps
+in Supabase.
+
+```sh
+friday cloud script            # makes the script for your project, with a password you choose
+friday auth set supabase       # the connection, typed hidden
+friday cloud on
+friday cloud                   # how it's doing; also in `friday status`
+friday cloud replace           # compares both, and writes a new copy with a new key
+friday cloud off               # stops sending; --delete also deletes it there
+```
+
+In the app it's under **Settings → Cloud copy**.
+
+- **Friday doesn't need it.** She reads and writes only on this computer, so she's as fast as before, and works without internet.
+  Changes wait and go out later, and stopping her halfway loses and repeats nothing.
+- **Nobody can read it there**, not Supabase and not you. It has the passphrase of your backups; without that, it's lost.
+- It has your chats, work board, schedule, plan, audit log, notes and settings. It doesn't have keys, sign-ins, paired devices, or the account in
+  the Mail app.
+- Deleting a chat deletes it there too.
+- If there's no connection, or the project is paused or full, `friday status` and the app say so, and Friday goes on trying. She warns
+  you long before the space runs out.
+- **Your backups stay as they are.** The copy has what you have now, mistakes included; backups have earlier days.
+- If you copy Friday's folder to another computer, that one notices that it's a copy, and doesn't write.
+
 ### Devices
 
 *FR-61, NFR-14.* Let your phone reach Friday, over your own private network
@@ -531,7 +564,7 @@ Service; `friday auth remove <name>` deletes it.
 
 | Feature | Phase | Requirements |
 | --- | --- | --- |
-| **Cloud copy**: an encrypted copy in Supabase, always up to date; another computer takes over from it. A local model when the internet is down | 11 | FR-63, FR-64, FR-66, NFR-15 |
+| **Taking over** on another computer, from the cloud copy. A local model when the internet is down | 11 | FR-64, FR-66, NFR-15 |
 | **Voice**: wake word, local speech-to-text and text-to-speech, female voice | 6 | FR-42, NFR-4 |
 | Morning briefing, reminders, menu-bar icon, Today view | 7 | FR-34, FR-43 |
 | Long-term memory across conversations | 7 | FR-52 |

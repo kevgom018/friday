@@ -6,6 +6,27 @@
 //! cascade, or a migration. A table that's added later needs a place in one of the two lists here, and
 //! triggers of its own if it's copied. The tests below fail until it has them.
 
+use std::collections::HashSet;
+use std::io::ErrorKind;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use anyhow::{Context, Result, bail};
+use async_trait::async_trait;
+use friday_application::cloud::{Batch, CloudLog, Comparison, Contents};
+use friday_domain::Timestamp;
+use friday_domain::cloud::{
+    CloudRecord, CloudState, CopyId, Counts, DataKey, FILE, Head, Identity, Record, Token, Why, WriterId,
+};
+use rusqlite::types::{Value as Sql, ValueRef};
+use rusqlite::{Connection, OptionalExtension, Transaction, params, params_from_iter};
+use serde_json::{Map, Value};
+
+use super::{Database, MIGRATIONS, read, read_optional};
+use crate::backups::{Files, NOTES, SETTINGS};
+use crate::cloud::place;
+use crate::cloud::seal::{Sealer, hash};
+
 /// A table whose records are copied.
 pub struct Copied {
     pub table: &'static str,
@@ -63,14 +84,527 @@ pub const KEPT: &[(&str, &str)] = &[
     ("cloud_sent", "the copy itself"),
 ];
 
+/// A journal of what has to be sent, in the same file as the records, and the records themselves.
+pub struct Journal {
+    database: Arc<Database>,
+    files: Files,
+}
+
+/// How many records go in one batch, and about how many bytes.
+const MOST_RECORDS: usize = 500;
+const MOST_BYTES: usize = 1_000_000;
+
+impl Copied {
+    /// Its records, as `kind` and `key` are in the outbox.
+    fn keys(&self) -> String {
+        let only = self.only.unwrap_or("TRUE");
+        let key = self.key.join(", ");
+        format!("SELECT '{0}', json_array({key}) FROM {0} WHERE {only}", self.table)
+    }
+
+    /// What's in a record now. `None` if it's gone, or stays here.
+    fn read(&self, db: &Connection, key: &str) -> Result<Option<Map<String, Value>>> {
+        let found: Vec<Value> = serde_json::from_str(key)?;
+        let found = found.into_iter().map(|value| match value {
+            Value::String(text) => Ok(Sql::Text(text)),
+            Value::Number(number) => Ok(Sql::Integer(number.as_i64().context("a key isn't a whole number")?)),
+            other => bail!("`{other}` is no key"),
+        });
+        let found: Vec<Sql> = found.collect::<Result<_>>()?;
+        let place: Vec<_> = self.key.iter().map(|column| format!("{column} = ?")).collect();
+        let only = self.only.unwrap_or("TRUE");
+        let sql = format!("SELECT * FROM {} WHERE {} AND {only}", self.table, place.join(" AND "));
+        let mut statement = db.prepare_cached(&sql)?;
+        let names: Vec<String> = statement.column_names().map(str::to_string).collect();
+        let mut rows = statement.query(params_from_iter(found))?;
+        let Some(row) = rows.next()? else { return Ok(None) };
+        let mut record = Map::new();
+        for (index, name) in names.into_iter().enumerate() {
+            if self.left_out.contains(&name.as_str()) {
+                continue;
+            }
+            let value = match row.get_ref(index)? {
+                ValueRef::Null => Value::Null,
+                ValueRef::Integer(number) => number.into(),
+                ValueRef::Real(number) => number.into(),
+                ValueRef::Text(text) => std::str::from_utf8(text)?.into(),
+                ValueRef::Blob(_) => bail!("{}.{name} holds bytes, which can't be copied", self.table),
+            };
+            record.insert(name, value);
+        }
+        Ok(Some(record))
+    }
+}
+
+/// Everything that's copied, as it's in the outbox.
+fn all_keys() -> String {
+    let keys: Vec<_> = COPIED.iter().map(Copied::keys).collect();
+    keys.join(" UNION ALL ")
+}
+
+fn outbox_is_everything(tx: &Connection) -> Result<()> {
+    tx.execute("DELETE FROM cloud_outbox", [])?;
+    // One table after the other, so that what's sent first is what others need.
+    for copied in COPIED {
+        tx.execute(&format!("INSERT INTO cloud_outbox (kind, key) {}", copied.keys()), [])?;
+    }
+    Ok(())
+}
+
+/// By which Friday knows whether a record has changed.
+pub fn content(record: &Record) -> Result<[u8; 32]> {
+    Ok(hash(&serde_json::to_vec(record)?))
+}
+
+/// A change that's still to be sent.
+struct Change {
+    /// Its place in the outbox. Files aren't in there: they're compared each time.
+    number: Option<i64>,
+    kind: String,
+    key: String,
+    /// Missing if it's gone.
+    record: Option<Record>,
+}
+
+fn file_key(name: &str) -> String {
+    Value::from(vec![name]).to_string()
+}
+
+impl Journal {
+    pub fn new(database: Arc<Database>, files: Files) -> Self {
+        Self { database, files }
+    }
+
+    fn file(&self, name: &str) -> PathBuf {
+        match name {
+            SETTINGS => self.files.settings.clone(),
+            _ => self.files.data.join(name),
+        }
+    }
+
+    fn read_file(&self, name: &str) -> Result<Option<Record>> {
+        let path = self.file(name);
+        let text = match std::fs::read_to_string(&path) {
+            Err(err) if err.kind() == ErrorKind::NotFound => return Ok(None),
+            text => text.with_context(|| format!("could not read {}", path.display()))?,
+        };
+        Ok(Some(Record {
+            kind: FILE.into(),
+            key: file_key(name),
+            row: Map::from_iter([("text".to_string(), text.into())]),
+        }))
+    }
+
+    /// The files that changed since they were last sent, with what's in them now.
+    fn changed_files(&self, db: &Connection) -> Result<Vec<Change>> {
+        let mut changes = Vec::new();
+        for name in [NOTES, SETTINGS] {
+            let (record, key) = (self.read_file(name)?, file_key(name));
+            let now = record.as_ref().map(content).transpose()?;
+            if now != sent_content(db, FILE, &key)? {
+                changes.push(Change {
+                    number: None,
+                    kind: FILE.into(),
+                    key,
+                    record,
+                });
+            }
+        }
+        Ok(changes)
+    }
+
+    fn prepare(&self, tx: &Transaction<'_>, key: &DataKey, shrink: bool, now: Timestamp) -> Result<Option<Batch>> {
+        let record = load(tx)?;
+        let identity = record.identity.context("the cloud copy was never begun")?;
+        let sealer = Sealer::new(key, identity.copy);
+        let (number, token) = (record.number + 1, Token::new());
+        let mut writing = Writing::default();
+
+        for change in self.changed_files(tx)? {
+            if !shrink || change.record.is_none() {
+                writing.add(tx, &sealer, number, change)?;
+            }
+        }
+        let mut statement = tx.prepare("SELECT change, kind, key FROM cloud_outbox ORDER BY change")?;
+        let mut rows = statement.query([])?;
+        while let Some(row) = rows.next()? {
+            if writing.count >= MOST_RECORDS || writing.bytes >= MOST_BYTES {
+                break;
+            }
+            let (kind, key): (String, String) = (row.get(1)?, row.get(2)?);
+            let copied = COPIED.iter().find(|copied| copied.table == kind);
+            let copied = copied.with_context(|| format!("there's no table {kind} to copy"))?;
+            let row_now = copied.read(tx, &key)?;
+            if shrink && row_now.is_some() {
+                continue;
+            }
+            let record = row_now.map(|now| Record {
+                kind: kind.clone(),
+                key: key.clone(),
+                row: now,
+            });
+            let change = Change {
+                number: Some(row.get(0)?),
+                kind,
+                key,
+                record,
+            };
+            writing.add(tx, &sealer, number, change)?;
+        }
+        if writing.count == 0 {
+            return Ok(None);
+        }
+
+        let (counts, fingerprint) = describe(tx, &sealer)?;
+        let head = sealer.seal_head(&Head {
+            number,
+            token: token.to_string(),
+            writer: identity.writer.to_string(),
+            at: now.to_string(),
+            schema: identity.schema,
+            friday: env!("CARGO_PKG_VERSION").into(),
+            counts,
+            fingerprint,
+        })?;
+        tx.execute(
+            "UPDATE cloud_copy SET next_token = ?1, next_head = ?2",
+            params![token.to_string(), head],
+        )?;
+        stored_batch(tx)
+    }
+}
+
+/// How many of each kind the copy will have, and the fingerprint of all of it.
+fn describe(db: &Connection, sealer: &Sealer) -> Result<(Counts, String)> {
+    let mut counts = Counts::new();
+    let mut all = sealer.fingerprint();
+    let mut statement = db.prepare("SELECT name, number, sealed, kind FROM cloud_sent ORDER BY name")?;
+    let mut rows = statement.query([])?;
+    while let Some(row) = rows.next()? {
+        let (name, sealed): ([u8; 32], [u8; 32]) = (row.get(0)?, row.get(2)?);
+        all.add(&name, row.get::<_, i64>(1)? as u64, &sealed);
+        *counts.entry(row.get(3)?).or_default() += 1;
+    }
+    Ok((counts, all.finish()))
+}
+
+fn sent_content(db: &Connection, kind: &str, key: &str) -> Result<Option<[u8; 32]>> {
+    let sql = "SELECT content FROM cloud_sent WHERE kind = ?1 AND key = ?2";
+    Ok(db.query_row(sql, [kind, key], |row| row.get(0)).optional()?)
+}
+
+/// A batch while it's put together.
+#[derive(Default)]
+struct Writing {
+    count: usize,
+    bytes: usize,
+}
+
+impl Writing {
+    /// Takes a change out of the outbox, and into the batch if the copy doesn't have it yet.
+    fn add(&mut self, tx: &Transaction<'_>, sealer: &Sealer, number: u64, change: Change) -> Result<()> {
+        let Change { kind, key, record, .. } = change;
+        if let Some(number) = change.number {
+            tx.execute("DELETE FROM cloud_outbox WHERE change = ?1", [number])?;
+        }
+        let now = record.as_ref().map(content).transpose()?;
+        if now == sent_content(tx, &kind, &key)? {
+            return Ok(());
+        }
+        let name = sealer.name(&kind, &key);
+        let sealed = record.map(|record| sealer.seal(&record, number)).transpose()?;
+        let sealed = sealed.map(|(_, sealed)| sealed);
+        match (&sealed, now) {
+            (Some(sealed), Some(now)) => tx.execute(
+                "INSERT INTO cloud_sent (name, kind, key, number, content, sealed, bytes)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                 ON CONFLICT (name) DO UPDATE SET number = excluded.number, content = excluded.content,
+                     sealed = excluded.sealed, bytes = excluded.bytes",
+                params![name, kind, key, number as i64, now, hash(sealed), sealed.len() as i64],
+            )?,
+            _ => tx.execute("DELETE FROM cloud_sent WHERE name = ?1", [name])?,
+        };
+        self.count += 1;
+        self.bytes += sealed.as_ref().map_or(0, Vec::len);
+        tx.execute(
+            "INSERT INTO cloud_batch (name, kind, key, sealed) VALUES (?1, ?2, ?3, ?4)",
+            params![name, kind, key, sealed],
+        )?;
+        Ok(())
+    }
+}
+
+/// The batch that's on its way, exactly as it was made.
+fn stored_batch(db: &Connection) -> Result<Option<Batch>> {
+    let sql = "SELECT token, next_token, next_head, number FROM cloud_copy WHERE next_token IS NOT NULL";
+    let found = db.query_row(sql, [], |row| {
+        Ok(Batch {
+            last: read(row.get(0)?, Token::parse)?,
+            token: read(row.get(1)?, Token::parse)?,
+            head: row.get(2)?,
+            number: row.get::<_, i64>(3)? as u64 + 1,
+            records: Vec::new(),
+        })
+    });
+    let Some(mut batch) = found.optional()? else {
+        return Ok(None);
+    };
+    let mut statement = db.prepare("SELECT name, sealed FROM cloud_batch ORDER BY name")?;
+    let records = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+    batch.records = records.collect::<rusqlite::Result<_>>()?;
+    Ok(Some(batch))
+}
+
+fn load(db: &Connection) -> Result<CloudRecord> {
+    let sql = "SELECT state, why, since, copy, is_whole, schema, writer, epoch, place, number, token, next_token,
+             wrapped_key, passphrase_mark, arrived_at, looked_at, bytes, problem, set_aside
+         FROM cloud_copy";
+    let record = db.query_row(sql, [], |row| {
+        let copy: Option<String> = row.get(3)?;
+        let identity = match copy {
+            None => None,
+            Some(copy) => Some(Identity {
+                copy: read(copy, CopyId::parse)?,
+                schema: row.get(5)?,
+                writer: read(row.get(6)?, WriterId::parse)?,
+                epoch: row.get::<_, i64>(7)? as u64,
+                place: row.get(8)?,
+                token: read(row.get(10)?, Token::parse)?,
+                next: read_optional(row.get(11)?, Token::parse)?,
+                wrapped_key: row.get(12)?,
+                passphrase_mark: row.get(13)?,
+            }),
+        };
+        let problem: Option<String> = row.get(17)?;
+        Ok(CloudRecord {
+            state: read(row.get(0)?, CloudState::parse)?,
+            why: read_optional(row.get(1)?, Why::parse)?,
+            since: read_optional(row.get(2)?, Timestamp::parse)?,
+            identity,
+            is_whole: row.get(4)?,
+            number: row.get::<_, i64>(9)? as u64,
+            arrived_at: read_optional(row.get(14)?, Timestamp::parse)?,
+            looked_at: read_optional(row.get(15)?, Timestamp::parse)?,
+            bytes: row.get::<_, Option<i64>>(16)?.map(|bytes| bytes as u64),
+            problem: problem.and_then(|text| serde_json::from_str(&text).ok()),
+            set_aside: row.get(18)?,
+        })
+    });
+    record.context("could not read how the cloud copy is doing")
+}
+
+/// Everything but the batch on its way: its token and its head belong to `cloud_batch`.
+fn save(db: &Connection, record: &CloudRecord) -> Result<()> {
+    let identity = record.identity.as_ref();
+    let problem = record.problem.as_ref().map(serde_json::to_string).transpose()?;
+    let text = |at: Option<Timestamp>| at.map(|at| at.to_string());
+    db.execute(
+        "UPDATE cloud_copy SET state = ?1, why = ?2, since = ?3, copy = ?4, is_whole = ?5, schema = ?6, writer = ?7,
+             epoch = ?8, place = ?9, number = ?10, token = ?11, wrapped_key = ?12, passphrase_mark = ?13,
+             arrived_at = ?14, looked_at = ?15, bytes = ?16, problem = ?17, set_aside = ?18",
+        params![
+            record.state.as_str(),
+            record.why.map(Why::as_str),
+            text(record.since),
+            identity.map(|identity| identity.copy.to_string()),
+            record.is_whole,
+            identity.map(|identity| identity.schema),
+            identity.map(|identity| identity.writer.to_string()),
+            identity.map(|identity| identity.epoch as i64),
+            identity.map(|identity| &identity.place),
+            record.number as i64,
+            identity.map(|identity| identity.token.to_string()),
+            identity.map(|identity| &identity.wrapped_key),
+            identity.map(|identity| &identity.passphrase_mark),
+            text(record.arrived_at),
+            text(record.looked_at),
+            record.bytes.map(|bytes| bytes as i64),
+            problem,
+            record.set_aside,
+        ],
+    )?;
+    Ok(())
+}
+
+const NO_BATCH: &str = "DELETE FROM cloud_batch; UPDATE cloud_copy SET next_token = NULL, next_head = NULL;";
+
+#[async_trait]
+impl CloudLog for Journal {
+    async fn load(&self) -> Result<CloudRecord> {
+        load(&self.database.db())
+    }
+
+    async fn save(&self, record: &CloudRecord) -> Result<()> {
+        save(&self.database.db(), record)?;
+        if record.identity.is_none() {
+            // There's no copy that it could belong to.
+            let sql = "DELETE FROM cloud_outbox; DELETE FROM cloud_sent;";
+            self.database.db().execute_batch(&format!("{sql} {NO_BATCH}"))?;
+        }
+        Ok(())
+    }
+
+    async fn place(&self) -> Result<String> {
+        let path = self.database.db().path().map(PathBuf::from);
+        tokio::task::spawn_blocking(move || place::of(path.as_deref())).await?
+    }
+
+    fn schema(&self) -> u32 {
+        MIGRATIONS.len() as u32
+    }
+
+    async fn counts(&self) -> Result<Counts> {
+        let db = self.database.db();
+        let mut counts = Counts::new();
+        for copied in COPIED {
+            let only = copied.only.unwrap_or("TRUE");
+            let sql = format!("SELECT count(*) FROM {} WHERE {only}", copied.table);
+            let count: i64 = db.query_row(&sql, [], |row| row.get(0))?;
+            if count > 0 {
+                counts.insert(copied.table.into(), count as u64);
+            }
+        }
+        Ok(counts)
+    }
+
+    async fn begin(&self, identity: &Identity, now: Timestamp) -> Result<()> {
+        self.database.write(|tx| {
+            let mut record = load(tx)?;
+            record.enter(CloudState::On, None, now);
+            record.identity = Some(identity.clone());
+            (record.is_whole, record.number, record.arrived_at) = (false, 0, None);
+            save(tx, &record)?;
+            tx.execute_batch(&format!("DELETE FROM cloud_sent; {NO_BATCH}"))?;
+            outbox_is_everything(tx)
+        })
+    }
+
+    async fn resume(&self, now: Timestamp) -> Result<()> {
+        self.database.write(|tx| {
+            let mut record = load(tx)?;
+            record.enter(CloudState::On, None, now);
+            save(tx, &record)?;
+            outbox_is_everything(tx)?;
+            // And what has gone since.
+            tx.execute(
+                "INSERT OR IGNORE INTO cloud_outbox (kind, key) SELECT kind, key FROM cloud_sent WHERE kind <> ?1",
+                [FILE],
+            )?;
+            Ok(())
+        })
+    }
+
+    async fn waiting(&self) -> Result<u64> {
+        let db = self.database.db();
+        let (state, noted): (String, i64) = db.query_row(
+            "SELECT state, (SELECT count(*) FROM cloud_outbox) + (SELECT count(*) FROM cloud_batch) FROM cloud_copy",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        let files = match state.as_str() {
+            "on" | "taken" => self.changed_files(&db)?.len(),
+            _ => 0,
+        };
+        Ok(noted as u64 + files as u64)
+    }
+
+    async fn next_batch(&self, key: &DataKey, shrink: bool, now: Timestamp) -> Result<Option<Batch>> {
+        self.database.write(|tx| match stored_batch(tx)? {
+            Some(batch) => Ok(Some(batch)),
+            None => self.prepare(tx, key, shrink, now),
+        })
+    }
+
+    async fn arrived(&self, token: Token, now: Timestamp) -> Result<()> {
+        self.database.write(|tx| {
+            let changed = tx.execute(
+                "UPDATE cloud_copy SET number = number + 1, token = next_token, looked_at = ?2 WHERE next_token = ?1",
+                [token.to_string(), now.to_string()],
+            )?;
+            // It said so before.
+            if changed == 1 {
+                tx.execute_batch(NO_BATCH)?;
+            }
+            Ok(())
+        })
+    }
+
+    async fn retire(&self, why: Why, now: Timestamp) -> Result<()> {
+        self.database.write(|tx| {
+            // Nothing could be noted after that.
+            tx.execute(
+                "INSERT OR IGNORE INTO cloud_outbox (kind, key) SELECT kind, key FROM cloud_batch WHERE kind <> ?1",
+                [FILE],
+            )?;
+            let files = "DELETE FROM cloud_sent WHERE kind = ?1 AND name IN (SELECT name FROM cloud_batch)";
+            tx.execute(files, [FILE])?;
+            tx.execute_batch(NO_BATCH)?;
+            let mut record = load(tx)?;
+            record.enter(CloudState::Taken, Some(why), now);
+            save(tx, &record)
+        })
+    }
+
+    async fn compare(&self, mut there: Contents) -> Result<Comparison> {
+        let db = self.database.db();
+        let mut waiting = HashSet::new();
+        let mut statement = db.prepare("SELECT kind, key FROM cloud_outbox UNION SELECT kind, key FROM cloud_batch")?;
+        for entry in statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))? {
+            waiting.insert(entry?);
+        }
+        for change in self.changed_files(&db)? {
+            waiting.insert((change.kind, change.key));
+        }
+
+        let mut result = Comparison::new();
+        let mut compare = |kind: String, key: String, here: Option<[u8; 32]>| {
+            let compared = result.entry(kind.clone()).or_default();
+            let entry = (kind, key);
+            let there = there.remove(&entry);
+            match (here, there) {
+                _ if waiting.contains(&entry) => compared.waiting += 1,
+                (Some(here), Some(there)) if here == there => compared.same += 1,
+                (Some(_), Some(_)) => compared.different += 1,
+                (Some(_), None) => compared.only_here += 1,
+                (None, _) => compared.only_there += 1,
+            }
+        };
+        let mut statement = db.prepare(&all_keys())?;
+        let mut rows = statement.query([])?;
+        while let Some(row) = rows.next()? {
+            let (kind, key): (String, String) = (row.get(0)?, row.get(1)?);
+            let copied = COPIED.iter().find(|copied| copied.table == kind);
+            let now = copied.context("an unknown table")?.read(&db, &key)?;
+            let now = now.map(|row| Record {
+                kind: kind.clone(),
+                key: key.clone(),
+                row,
+            });
+            compare(kind, key, now.as_ref().map(content).transpose()?);
+        }
+        for name in [NOTES, SETTINGS] {
+            if let Some(record) = self.read_file(name)? {
+                let now = content(&record)?;
+                compare(record.kind, record.key, Some(now));
+            }
+        }
+        // What's left isn't here.
+        for (kind, key) in there.into_keys() {
+            let compared = result.entry(kind.clone()).or_default();
+            match waiting.contains(&(kind, key)) {
+                true => compared.waiting += 1,
+                false => compared.only_there += 1,
+            }
+        }
+        Ok(result)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;
     use std::path::Path;
 
-    use rusqlite::Connection;
-
-    use super::super::Database;
     use super::*;
 
     fn names(db: &Connection, sql: &str) -> BTreeSet<String> {
@@ -109,6 +643,13 @@ mod tests {
         let listed: BTreeSet<String> = decided.iter().map(|table| table.to_string()).collect();
         assert_eq!(listed.len(), decided.len(), "a table is listed twice");
         assert_eq!(all, listed, "say in sqlite/cloud.rs whether a new table is copied");
+    }
+
+    #[test]
+    fn every_kind_has_words_for_the_user() {
+        let copied = COPIED.iter().map(|copied| copied.table).chain([FILE]);
+        let words = friday_domain::cloud::WORDS.iter().map(|(kind, _)| *kind);
+        assert_eq!(copied.collect::<BTreeSet<_>>(), words.collect::<BTreeSet<_>>());
     }
 
     #[test]

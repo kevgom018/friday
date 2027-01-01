@@ -165,6 +165,8 @@ function refresh(queries: QueryClient, live: LiveStore, event: Event) {
       return stale("get_settings", "get_backups", "status", "list_integrations");
     case "backups_updated":
       return stale("get_backups", "status");
+    case "cloud_updated":
+      return stale("get_cloud", "status");
     case "devices_updated":
       return stale("list_devices", "status");
     case "integration_updated":

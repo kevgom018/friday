@@ -39,6 +39,10 @@ of truth.
 | `qrcode` | 0.15 | The address as something a phone's camera reads | Small, and draws nothing by itself. |
 | `tokio-tungstenite` (tests) | 0.29 | Being a device in tests | What `axum` uses. |
 | `tar` | 0.4 | Putting a backup's files in one | The format everybody can open. |
+| `tokio-postgres`, `tokio-postgres-rustls`, `postgres-protocol` | 0.7, 0.14, 0.6 | Sending the cloud copy; the role's password as a SCRAM verifier | The usual Postgres client for Tokio, without an ORM: Friday only calls a few functions ([ADR 0047](decisions/0047-an-encrypted-copy-in-supabase.md)). |
+| `rustls` | 0.23 (`aws_lc_rs`) | Checking Supabase's certificate against its own authority | What `reqwest` uses already. |
+| `chacha20poly1305`, `hkdf`, `hmac` | 0.11, 0.13, 0.13 | Encrypting the records of the cloud copy, and naming them | XChaCha20-Poly1305 from RustCrypto, reviewed and widely used. Its nonce is long enough to be random. |
+| `rcgen`, `tokio-rustls` (tests) | 0.14, 0.26 | A certificate for the Postgres of the tests | |
 | `keyring` | 3.6 | OS keychain (macOS Keychain, Linux Secret Service, Windows Credential Manager) | One API for all three platforms ([ADR 0005](decisions/0005-secrets-in-os-keychain.md)). On Linux it needs `libdbus-1-dev` to build. |
 | `security-framework` (macOS) | 3 | Telling "the user said no" from other keychain errors | `keyring` uses it already, and hands on its errors. |
 | `directories` | 5 | Per-OS config, data and runtime folders | Follows each platform's conventions (XDG on Linux). |
@@ -88,6 +92,8 @@ In `apps/desktop/package.json`, exact versions in `package-lock.json`
 | **Google's MCP servers** for Calendar and Gmail | Events and mail | Read-only permissions to read, through the user's own client; free up to 5,000 requests a day ([ADR 0026](decisions/0026-google-sign-in.md), [0039](decisions/0039-reading-google-calendar-over-mcp.md), [0040](decisions/0040-reading-gmail-over-mcp.md)). Don't enroll the project in Google's Scaled Tier: it's billed. |
 | **Microsoft Graph**, or a calendar published by Outlook | Events and mail, or only events | Read-only permissions, through the user's own client; the link needs none ([ADR 0028](decisions/0028-outlook-two-ways.md)). |
 | **Apple's Mail app** (macOS) | Mail that Friday can't reach herself | Asked with `osascript`, which is part of macOS, and only to read ([ADR 0046](decisions/0046-mail-through-the-mac.md)). Exchange accounts depend on Apple moving Mail to Microsoft Graph before April 1, 2027. |
+| **Supabase** | Hosted PostgreSQL for the cloud copy | The Free plan, through the session pooler. It has only encrypted records ([ADR 0047](decisions/0047-an-encrypted-copy-in-supabase.md)). |
+| **Docker** with the official `postgres:17` image | The tests of the cloud copy | Only for developing. Without it those tests end at once, except in CI on Linux. |
 | launchd / systemd | Runs `fridayd` at login | `packaging/`, installed by `scripts/install.sh`. |
 | `codesign` (macOS) | Signs the installed programs | Part of macOS. Approvals in the keychain then outlive an update ([ADR 0045](decisions/0045-signed-programs-on-macos.md)). |
 
@@ -99,4 +105,3 @@ In `apps/desktop/package.json`, exact versions in `package-lock.json`
 | 7 | **sqlite-vec** | Long-term memory (vector search inside SQLite). |
 | 9 | QUIC or gRPC | Daemons on several machines. |
 | 10 | **Tailscale** | Private network that publishes the daemon's localhost listener to the owner's devices over HTTPS ([ADR 0014](decisions/0014-remote-access-over-private-network.md)). |
-| 11 | **Supabase** (hosted PostgreSQL) | An encrypted copy, so data survives losing a computer ([ADR 0047](decisions/0047-an-encrypted-copy-in-supabase.md)). |

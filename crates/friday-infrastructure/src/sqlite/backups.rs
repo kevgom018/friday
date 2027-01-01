@@ -16,13 +16,18 @@ use super::{Database, MIGRATIONS, read_optional};
 
 /// What a backup leaves out. The plan's copy in Google Calendar has to be turned on again after
 /// restoring, or an old plan would overwrite what's there now. Devices have to be paired again, or one
-/// that was revoked since would be let in. The copy in the cloud may be newer than the backup, so the
-/// user is asked before anything is sent.
+/// that was revoked since would be let in.
 const LEFT_OUT: &str = "DELETE FROM plan_calendar; DELETE FROM push_subscriptions; DELETE FROM devices;
-    UPDATE backup_state SET night = NULL, made_at = NULL, problem = NULL;
-    DELETE FROM cloud_outbox; DELETE FROM cloud_batch; DELETE FROM cloud_sent;
+    UPDATE backup_state SET night = NULL, made_at = NULL, problem = NULL;";
+
+/// The copy in the cloud may be newer than what's restored later, so the user is asked before anything
+/// is sent.
+const CLOUD_ASKS: &str = "DELETE FROM cloud_outbox; DELETE FROM cloud_batch; DELETE FROM cloud_sent;
     INSERT OR REPLACE INTO cloud_copy (only, state, why)
         SELECT 1, iif(state = 'off', 'off', 'asks'), iif(state = 'off', NULL, 'restored') FROM cloud_copy;";
+
+/// The schema that the cloud copy came with.
+const CLOUD: i64 = 20;
 
 /// Copies from before an upgrade that are kept.
 const KEPT_COPIES: usize = 2;
@@ -52,7 +57,7 @@ impl Database {
         // SQLite may use a file of its own while it tidies up, and this isn't to be on the disk.
         memory.pragma_update(None, "temp_store", "MEMORY")?;
         // What's deleted would stay in the free pages without VACUUM.
-        memory.execute_batch(&format!("{LEFT_OUT} VACUUM;"))?;
+        memory.execute_batch(&format!("{LEFT_OUT} {CLOUD_ASKS} VACUUM;"))?;
         Ok(memory.serialize("main")?.to_vec())
     }
 }
@@ -121,6 +126,9 @@ pub(super) fn copy_before_upgrade(conn: &Connection, path: &Path) -> Result<()> 
     crate::files::create_private(&draft)?;
     let mut to = Connection::open(&draft)?;
     copy(conn, &mut to)?;
+    if version >= CLOUD {
+        to.execute_batch(CLOUD_ASKS)?;
+    }
     to.close().map_err(|(_, err)| err)?;
     std::fs::File::open(&draft)?.sync_all()?;
     std::fs::rename(&draft, &copied)?;

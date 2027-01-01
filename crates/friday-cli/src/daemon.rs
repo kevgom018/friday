@@ -6,7 +6,7 @@ use friday_protocol::{AssistantState, ClientMessage, DaemonMessage, Event, KeySo
 
 use crate::link::{Link, Place, expect_ok, unexpected};
 use crate::render::{dim, local_time, short};
-use crate::{backups, devices, integrations};
+use crate::{backups, cloud, devices, integrations};
 
 pub async fn status(place: &Place) -> Result<()> {
     let Some(mut daemon) = Link::daemon(&place.socket).await? else {
@@ -25,6 +25,7 @@ pub async fn status(place: &Place) -> Result<()> {
             search_key,
             planning,
             backup,
+            cloud,
             remote,
             ..
         } => {
@@ -54,6 +55,9 @@ pub async fn status(place: &Place) -> Result<()> {
             }
             if let Some(backup) = &backup {
                 println!("{}", backups::status_line(backup));
+            }
+            if let Some(cloud) = &cloud {
+                println!("{}", cloud::status_line(cloud));
             }
             if let Some(remote) = &remote {
                 println!("{}", devices::status_line(remote));
@@ -166,6 +170,7 @@ fn describe(event: &Event) -> Option<String> {
         Event::PlanUpdated => "The plan changed; see `friday plan`.".into(),
         Event::DevicesUpdated => "Devices changed; see `friday devices`.".into(),
         Event::BackupsUpdated => "Backups changed; see `friday backup list`.".into(),
+        Event::CloudUpdated => "The cloud copy has news; see `friday cloud`.".into(),
         Event::SettingsUpdated => "The settings changed.".into(),
         Event::IntegrationUpdated { integration } => integrations::line(integration),
         Event::StatusUpdated { state } => match state {

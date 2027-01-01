@@ -4,6 +4,7 @@
 
 pub mod accounts;
 pub mod backups;
+pub mod cloud;
 pub mod devices;
 mod files;
 pub mod launch;

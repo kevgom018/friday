@@ -98,6 +98,10 @@ keep = 14
 # Default: the folder Friday in iCloud Drive, on a Mac.
 # folder = "~/Backups/Friday"
 
+# An encrypted copy in your own Supabase project, turned on with `friday cloud on`. See docs/operations.md.
+[cloud]
+space_mb = 500                    # how big the database there may get; 500 is Supabase's Free plan
+
 # Using Friday from your phone, over a private network. See docs/operations.md before you turn it on.
 [remote]
 enabled = false

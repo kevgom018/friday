@@ -13,9 +13,7 @@
 
 mod audit;
 pub mod backups;
-// Only its tests use it until something is sent.
-#[cfg(test)]
-mod cloud;
+pub mod cloud;
 mod conversations;
 mod devices;
 mod integrations;
@@ -118,6 +116,17 @@ impl Database {
         let escaped = prefix.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_");
         let ids = statement.query_map([escaped], |row| row.get(0))?;
         Ok(ids.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Calls this after each change that was saved through this connection. It may not use the database.
+    pub fn on_commit(&self, tell: impl Fn() + Send + 'static) -> Result<()> {
+        let hook = move || {
+            tell();
+            // `true` would undo the change.
+            false
+        };
+        let mut db = self.db();
+        Ok(db.commit_hook(Some(hook))?)
     }
 
     pub fn schema_version(&self) -> Result<usize> {

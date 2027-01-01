@@ -2,6 +2,7 @@
 //! value objects here, so a bad date or priority is refused before any use case runs.
 
 pub mod backups;
+pub mod cloud;
 pub mod devices;
 pub mod plan;
 

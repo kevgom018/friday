@@ -12,6 +12,7 @@ import type {
   Block,
   CalendarEvent,
   ClientMessage,
+  Cloud,
   ConversationSummary,
   DaemonMessage,
   Device,
@@ -253,6 +254,17 @@ export class FakeFriday implements Transport, Host, Phone {
     made_at: AT,
     items: [{ name: "friday-20270105T070000Z.tar.age", made_at: "2027-01-05T07:00:00Z", bytes: 1_200_000 }],
   };
+  cloud: Cloud = {
+    state: "on",
+    is_whole: true,
+    waiting: 0,
+    arrived_at: AT,
+    bytes: 62_000_000,
+    space: 500_000_000,
+    room: "plenty",
+    has_connection: true,
+    has_passphrase: true,
+  };
   remote: Remote = {
     enabled: true,
     address: "https://mac.example",
@@ -381,6 +393,24 @@ export class FakeFriday implements Transport, Host, Phone {
         this.backups = { ...this.backups, ...changes, ...(folder && { folder, is_chosen: true }) };
         return { type: "backups", backups: this.backups };
       }
+      case "get_cloud":
+        return { type: "cloud", cloud: this.cloud };
+      case "turn_on_cloud":
+      case "replace_cloud":
+        this.cloud = { ...this.cloud, state: "on", why: undefined };
+        return { type: "cloud", cloud: this.cloud };
+      case "turn_off_cloud":
+        this.cloud = { ...this.cloud, state: "off" };
+        return { type: "cloud", cloud: this.cloud };
+      case "find_cloud":
+        return {
+          type: "cloud_found",
+          found: {
+            there: { changed_at: AT, counts: [{ what: "chats", count: 12 }], bytes: 62_000_000 },
+            here: [{ what: "chats", count: 3 }],
+            seen: "1:abc",
+          },
+        };
       case "list_devices":
         return { type: "devices", remote: this.remote };
       case "set_remote": {
@@ -556,6 +586,12 @@ export class FakeFriday implements Transport, Host, Phone {
     this.hosted.push(`save a passphrase (${passphrase.length} characters)`);
     this.backups = { ...this.backups, has_passphrase: true };
     await this.request({ type: "reload_credentials" });
+  }
+
+  async cloudScript(password: string, again: string) {
+    if (password !== again) throw new Failure("failed", "the two aren't the same; type it again");
+    this.hosted.push(`make a script (${password.length} characters)`);
+    return "-- the script";
   }
 
   async openBackup(file: string, passphrase: string) {

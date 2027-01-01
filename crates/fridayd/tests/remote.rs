@@ -442,7 +442,7 @@ fn example(kind: &str) -> Value {
     }
     json!({
         "type": kind, "name": "google", "calendars": [], "on": true, "device": "iPhone", "account": "school",
-        "is_outlook": true,
+        "is_outlook": true, "delete": true, "seen": "", "delete_first": false,
     })
 }
 
@@ -463,6 +463,11 @@ async fn what_belongs_on_the_computer_is_refused() {
         "set_backups",
         "make_backup",
         "apply_restore",
+        "get_cloud",
+        "turn_on_cloud",
+        "turn_off_cloud",
+        "find_cloud",
+        "replace_cloud",
         "list_devices",
         "pair_device",
         "cancel_pairing",

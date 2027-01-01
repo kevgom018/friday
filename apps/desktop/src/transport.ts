@@ -84,6 +84,9 @@ export interface Host {
   cancelSignIn(): Promise<void>;
   /** Saves what backups are encrypted with, typed twice, in the keychain. */
   savePassphrase(passphrase: string, again: string): Promise<void>;
+  /** The script that prepares a Supabase project, with what tells whether this password, typed twice, is
+   * right. */
+  cloudScript(password: string, again: string): Promise<string>;
   /** Opens a backup to look at: a file, or the name of one in the folder. Changes nothing. */
   openBackup(file: string, passphrase: string): Promise<BackupSummary>;
   /** Puts the opened one in place. Returns the folder with what was there before. */

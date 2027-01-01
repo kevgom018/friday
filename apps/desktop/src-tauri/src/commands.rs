@@ -13,7 +13,7 @@ use friday_infrastructure::accounts::{self, Purpose, moodle, outlook};
 use friday_infrastructure::backups::restore::{self, Opened};
 use friday_infrastructure::backups::{Files, PASSPHRASE};
 use friday_infrastructure::launch::{self, Launch};
-use friday_infrastructure::secrets::Keychain;
+use friday_infrastructure::secrets::{self, Keychain};
 use friday_infrastructure::settings::TomlSettings;
 use friday_protocol::{ClientMessage, DaemonMessage, Event};
 use tauri::ipc::Channel;
@@ -47,13 +47,9 @@ pub async fn subscribe(daemon: State<'_, Daemon>, on_event: Channel<Option<Event
 /// hears that something changed.
 #[tauri::command]
 pub async fn save_key(daemon: State<'_, Daemon>, provider: String, key: String) -> Result<(), Failure> {
-    let key = key.trim().to_string();
-    if key.is_empty() {
-        return Err(anyhow::anyhow!("no key entered").into());
-    }
     // The keychain may ask the user something, so it must not hold up other commands.
     let name = provider.clone();
-    blocking(move || Keychain::open().set(&provider, &key)).await?;
+    blocking(move || secrets::save_key(&Keychain::open(), &provider, &key)).await?;
     daemon.reload_credentials(&name).await
 }
 
@@ -170,6 +166,13 @@ pub async fn save_passphrase(daemon: State<'_, Daemon>, passphrase: String, agai
     let passphrase = Passphrase::chosen(&passphrase, &again)?;
     blocking(move || Keychain::open().set(PASSPHRASE, passphrase.reveal())).await?;
     daemon.reload_credentials(PASSPHRASE).await
+}
+
+/// What the owner runs once in their Supabase project. It has what tells whether this password is right,
+/// and not the password itself.
+#[tauri::command]
+pub async fn cloud_script(password: String, again: String) -> Result<String, Failure> {
+    blocking(move || friday_infrastructure::cloud::script_for(&password, &again)).await
 }
 
 /// The backup that the user is looking at. It stays on this side, and only its summary is shown.

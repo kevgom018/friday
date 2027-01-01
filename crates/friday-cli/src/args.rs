@@ -159,6 +159,11 @@ pub enum Command {
         /// A backup file, or the name of one from `friday backup list`.
         backup: String,
     },
+    /// Show how the encrypted copy in the cloud is doing, or turn it on or off.
+    Cloud {
+        #[command(subcommand)]
+        command: Option<CloudCommand>,
+    },
     /// Show whether your phone can reach Friday, or turn that on or off.
     Remote {
         #[command(subcommand)]
@@ -590,6 +595,32 @@ pub enum BackupCommand {
     Off,
     /// Choose the passphrase that backups are encrypted with.
     Passphrase,
+}
+
+#[derive(Subcommand)]
+pub enum CloudCommand {
+    /// Print the script that prepares a Supabase project, to paste in its SQL Editor.
+    Script,
+    /// Keep an encrypted copy of everything, as soon as something changes.
+    On,
+    /// Stop sending. The copy stays there.
+    Off {
+        /// Delete the copy there too.
+        #[arg(long)]
+        delete: bool,
+        /// Don't ask first.
+        #[arg(long, short)]
+        yes: bool,
+    },
+    /// Write a new copy, with a new key, in the place of the one that's there.
+    Replace {
+        /// Delete the old one first, if there's no room for both.
+        #[arg(long)]
+        delete_first: bool,
+        /// Don't ask first.
+        #[arg(long, short)]
+        yes: bool,
+    },
 }
 
 #[derive(Subcommand)]

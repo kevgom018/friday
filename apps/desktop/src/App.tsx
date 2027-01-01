@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { ago, time } from "./format";
+import type { CloudStatus } from "./protocol";
 import { Approvals } from "./screens/Approvals";
 import { Audit } from "./screens/Audit";
 import { Restored } from "./screens/Backups";
@@ -176,6 +177,32 @@ function Sidebar({ isShown, current, onSearch }: SidebarProps) {
 
 const STATES = { ready: "Ready", loading: "Starting…", needs_setup: "Needs setup" } as const;
 
+/** Only when there's something to know. A phone is told even less. */
+function CloudLine({ cloud }: { cloud: CloudStatus }) {
+  const { state, waiting, problem, room } = cloud;
+  const isBehind = waiting > 0 && (problem !== undefined || room === "full");
+  const isNearlyFull = room === "nearly_full" || room === "full";
+  const line =
+    state === "taken"
+      ? "Another computer has taken over: you can only look here"
+      : state === "asks"
+        ? "The cloud copy waits for your decision"
+        : state === "off"
+          ? undefined
+          : isBehind
+            ? "The cloud copy is behind"
+            : problem
+              ? "The cloud copy can’t be reached"
+              : isNearlyFull
+                ? "The cloud copy is nearly full"
+                : undefined;
+  return line ? (
+    <p className="hint" title={problem}>
+      {line}
+    </p>
+  ) : null;
+}
+
 function StatusLine() {
   const { data } = useRead({ type: "status" }, "status");
   if (!data) return null;
@@ -211,6 +238,7 @@ function StatusLine() {
           Backed up <time dateTime={data.backup.made_at}>{ago(data.backup.made_at)}</time>
         </p>
       )}
+      {data.cloud && <CloudLine cloud={data.cloud} />}
       {data.planning?.problem && (
         <p className="hint" title={data.planning.problem}>
           Suggestions are waiting for the model

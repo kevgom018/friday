@@ -1,4 +1,4 @@
-//! What a paired device may do. Keys, accounts, settings, devices and backups stay on the computer
+//! What a paired device may do. Keys, accounts, settings, devices, backups and the cloud copy stay on the computer
 //! that Friday runs on (docs/decisions/0042-paired-devices.md). Hiding a button isn't enough: whoever
 //! has the phone can send anything, so it's refused here.
 //!
@@ -127,6 +127,12 @@ fn device_may_send(message: &ClientMessage) -> bool {
         | ClientMessage::SetBackups(_)
         | ClientMessage::MakeBackup
         | ClientMessage::ApplyRestore
+        // The cloud copy. What a device may know of it is in `status`.
+        | ClientMessage::GetCloud
+        | ClientMessage::TurnOnCloud
+        | ClientMessage::TurnOffCloud { .. }
+        | ClientMessage::FindCloud
+        | ClientMessage::ReplaceCloud { .. }
         // Devices: one that was stolen must not let another in, or keep itself in.
         | ClientMessage::ListDevices
         | ClientMessage::PairDevice { .. }
@@ -155,6 +161,8 @@ fn device_may_see(event: &Event) -> bool {
         | Event::SettingsUpdated
         | Event::IntegrationUpdated { .. }
         | Event::StatusUpdated { .. }
+        // Says nothing but that `status` may have another line.
+        | Event::CloudUpdated
         | Event::Lagged { .. } => true,
         Event::BackupsUpdated | Event::DevicesUpdated => false,
     }

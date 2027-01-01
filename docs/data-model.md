@@ -334,8 +334,7 @@ can't open anything that Friday has. The row goes with its device, and when the 
 
 ### cloud_copy, cloud_outbox, cloud_batch and cloud_sent
 
-The encrypted copy in the cloud ([ADR 0047](decisions/0047-an-encrypted-copy-in-supabase.md)). Nothing is sent yet: the tables and
-triggers are there, and the copy is `off`.
+The encrypted copy in the cloud ([ADR 0047](decisions/0047-an-encrypted-copy-in-supabase.md)). Off until the user turns it on.
 
 - `cloud_copy` has one row: whether the copy is `off`, `on`, `asks` (waits for the user to decide) or `taken` (another computer has taken over), and how far it
   got.

@@ -5,10 +5,10 @@ use serde_json::Value;
 
 use crate::records::{
     ActiveTurn, Approval, AssistantState, AuditEntry, AuditOutcome, BackupChanges, BackupStatus, Backups, BlockStatus,
-    CalendarEvent, ConversationSummary, Goal, GoalChanges, Integration, KeySource, Leftover, LeftoverReason,
-    MailAccount, Milestone, Pairing, Plan, PlanCalendar, PlanLimits, PlanReview, Question, Remote, RemoteChanges,
-    Routine, Settings, SettingsChanges, Task, TaskChanges, TaskStatus, TimeRange, TranscriptItem, UsedUpModel,
-    WorkItem,
+    CalendarEvent, Cloud, CloudFound, CloudStatus, ConversationSummary, Goal, GoalChanges, Integration, KeySource,
+    Leftover, LeftoverReason, MailAccount, Milestone, Pairing, Plan, PlanCalendar, PlanLimits, PlanReview, Question,
+    Remote, RemoteChanges, Routine, Settings, SettingsChanges, Task, TaskChanges, TaskStatus, TimeRange,
+    TranscriptItem, UsedUpModel, WorkItem,
 };
 
 /// Bumped when a message changes incompatibly. Clients check it when they connect.
@@ -306,6 +306,26 @@ pub enum ClientMessage {
     /// Start again with the backup that a client on this computer has opened, shown to the user and put
     /// ready. Replies `ok` and closes every connection.
     ApplyRestore,
+    /// How the encrypted copy in the cloud is doing, without asking the server. Replies `cloud`.
+    GetCloud,
+    /// Keep one from now on. Replies `cloud`, and sends in the background. If there's a copy that this
+    /// computer didn't write, its `state` is `asks` and nothing is sent. The connection and the
+    /// passphrase are in the keychain, where the client saves them itself.
+    TurnOnCloud,
+    /// Stop sending. Replies `cloud`. The copy stays as it is there, unless it's to be deleted.
+    TurnOffCloud {
+        #[serde(default)]
+        delete: bool,
+    },
+    /// Look at the copy that's there and at what's here. Replies `cloud_found`.
+    FindCloud,
+    /// Write a new copy of what's here, with a new key, in the place of the one that the user `seen`.
+    /// Replies `cloud`. The old one stays until the new one is whole, unless it's to go first.
+    ReplaceCloud {
+        seen: String,
+        #[serde(default)]
+        delete_first: bool,
+    },
     /// Whether devices can reach Friday, and which ones may. Replies `devices`.
     ListDevices,
     /// Invite a device. Replies `pairing`, with a code to type there within ten minutes. Another
@@ -419,6 +439,9 @@ pub enum DaemonMessage {
         backup: Option<BackupStatus>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(test, ts(optional))]
+        cloud: Option<CloudStatus>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
         remote: Option<Remote>,
         version: String,
         protocol: u32,
@@ -516,6 +539,12 @@ pub enum DaemonMessage {
     },
     Backups {
         backups: Backups,
+    },
+    Cloud {
+        cloud: Cloud,
+    },
+    CloudFound {
+        found: CloudFound,
     },
     Devices {
         remote: Remote,
@@ -618,6 +647,8 @@ pub enum Event {
     SettingsUpdated,
     /// One was made, or couldn't be, or how they're made changed.
     BackupsUpdated,
+    /// The cloud copy was turned on or off, caught up, fell behind, or another computer took over.
+    CloudUpdated,
     /// One was paired, revoked, came or went, or remote access changed.
     DevicesUpdated,
     /// Connected, disconnected, refreshed or failing.

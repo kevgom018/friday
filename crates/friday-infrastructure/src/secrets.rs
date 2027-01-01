@@ -6,7 +6,7 @@ use std::ffi::OsStr;
 use std::fmt;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use friday_application::ports::{KeySource, SecretStore};
 
 /// The keychain's name for what belongs to Friday.
@@ -185,6 +185,18 @@ impl<S: SecretStore> SecretStore for KeptSecrets<S> {
     }
 }
 
+/// Saves a key that the user typed, if it can be what it's for.
+pub fn save_key(store: &dyn SecretStore, name: &str, typed: &str) -> Result<()> {
+    let key = typed.trim();
+    if key.is_empty() {
+        bail!("no key entered");
+    }
+    if name == crate::cloud::CONNECTION {
+        crate::cloud::server::parse(key)?;
+    }
+    store.set(name, key)
+}
+
 pub fn from_environment(variable: Option<&str>) -> Option<String> {
     variable
         .and_then(|name| std::env::var(name).ok())
@@ -231,6 +243,16 @@ mod tests {
     use std::sync::mpsc::{Receiver, Sender, channel};
 
     use super::*;
+
+    #[test]
+    fn a_connection_that_cant_work_isnt_saved() {
+        let secrets = MemorySecrets::default();
+        save_key(&secrets, "gemini", " abc ").unwrap();
+        assert_eq!(secrets.get("gemini").unwrap(), Some("abc".into()));
+        assert!(save_key(&secrets, "gemini", " ").is_err());
+        assert!(save_key(&secrets, "supabase", "postgresql://postgres.x:secret@host/postgres").is_err());
+        assert_eq!(secrets.get("supabase").unwrap(), None);
+    }
 
     #[test]
     fn test_instances_have_keys_of_their_own() {

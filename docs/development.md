@@ -20,6 +20,10 @@ npm run check      # lint, typecheck and tests
 npm run format     # fix formatting
 ```
 
+The tests of the cloud copy start a Postgres in Docker, with the official `postgres:17` image, on a port of `127.0.0.1`. The container
+is called `friday-test-postgres` and removes itself ten minutes after its last use. Without Docker these tests end at once and pass. To be
+sure that they ran, set `FRIDAY_NEEDS_DOCKER=1`, as CI does on Linux.
+
 CI runs all of these on macOS and Linux, and they must pass. Run them before every commit.
 On Linux, building the workspace needs the packages listed in
 [operations.md](operations.md#install).

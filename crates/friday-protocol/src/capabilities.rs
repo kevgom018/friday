@@ -362,7 +362,7 @@ capabilities! {
         app: "Settings → Backups → Back up every night, Folder, Keep",
     }
     SetPassphrase {
-        title: "Choose the passphrase that backups are encrypted with",
+        title: "Choose the passphrase that backups and the cloud copy are encrypted with",
         messages: ["reload_credentials"],
         cli: ["backup passphrase"],
         app: "Settings → Backups → Choose a passphrase",
@@ -372,6 +372,36 @@ capabilities! {
         messages: ["apply_restore"],
         cli: ["restore friday-20270112T070000Z.tar.age"],
         app: "Settings → Backups → Restore",
+    }
+    ViewCloud {
+        title: "See how the encrypted copy in the cloud is doing",
+        messages: ["get_cloud"],
+        cli: ["cloud"],
+        app: "Settings → Cloud copy",
+    }
+    SetUpCloud {
+        title: "Get the script that prepares your Supabase project, and save the connection",
+        messages: ["reload_credentials"],
+        cli: ["cloud script", "auth set supabase"],
+        app: "Settings → Cloud copy → Set up",
+    }
+    TurnOnCloud {
+        title: "Keep an encrypted copy of everything in Supabase",
+        messages: ["turn_on_cloud"],
+        cli: ["cloud on"],
+        app: "Settings → Cloud copy → Keep a copy in the cloud",
+    }
+    TurnOffCloud {
+        title: "Stop sending to the cloud copy, and delete it there if you want",
+        messages: ["turn_off_cloud"],
+        cli: ["cloud off", "cloud off --delete --yes"],
+        app: "Settings → Cloud copy → Keep a copy in the cloud, Delete the copy",
+    }
+    ReplaceCloud {
+        title: "Compare the cloud copy with what's here, and write a new one with a new key",
+        messages: ["find_cloud", "replace_cloud"],
+        cli: ["cloud replace --yes", "cloud replace --delete-first --yes"],
+        app: "Settings → Cloud copy → Write a new copy",
     }
     ViewDevices {
         title: "See whether your phone can reach Friday, and which devices may",
@@ -456,11 +486,15 @@ pub fn of(message: &ClientMessage) -> &'static [Capability] {
         ClientMessage::GetSettings => &[ViewSettings],
         ClientMessage::UpdateSettings(_) => &[EditSettings],
         ClientMessage::InitConfig => &[InitConfig],
-        ClientMessage::ReloadCredentials { .. } => &[SaveKey, RemoveKey, SetPassphrase],
+        ClientMessage::ReloadCredentials { .. } => &[SaveKey, RemoveKey, SetPassphrase, SetUpCloud],
         ClientMessage::GetBackups => &[ViewBackups],
         ClientMessage::MakeBackup => &[MakeBackup],
         ClientMessage::SetBackups(_) => &[SetBackups],
         ClientMessage::ApplyRestore => &[RestoreBackup],
+        ClientMessage::GetCloud => &[ViewCloud],
+        ClientMessage::TurnOnCloud => &[TurnOnCloud],
+        ClientMessage::TurnOffCloud { .. } => &[TurnOffCloud],
+        ClientMessage::FindCloud | ClientMessage::ReplaceCloud { .. } => &[ReplaceCloud],
         ClientMessage::ListDevices => &[ViewDevices],
         ClientMessage::PairDevice { .. } | ClientMessage::CancelPairing => &[PairDevice],
         ClientMessage::RevokeDevice { .. } => &[RevokeDevice],
@@ -553,7 +587,7 @@ mod tests {
         let mut wire = json!({
             "text": "x", "conversation": "x", "title": "x", "approval": "x", "approve": true, "name": "x", "event": "x",
             "plan": "x", "version": 1, "block": "x", "task": "x", "item": "x", "status": "done", "on": true, "goal": "x", "link": "x", "question": "x",
-            "calendars": [], "device": "x", "account": "x", "is_outlook": true,
+            "calendars": [], "device": "x", "account": "x", "is_outlook": true, "seen": "0:",
             "type": kind,
         });
         if ["update_settings", "save_goal", "save_task", "set_backups", "set_remote"].contains(&kind) {

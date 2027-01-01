@@ -105,6 +105,63 @@ busy_chosen: boolean, source: string, external_id: string | null,
  */
 imported?: ImportedDetails, };
 
+export type Cloud = { state: CloudState, 
+/**
+ * Why it asks, or can only be read here.
+ */
+why?: CloudWhy, 
+/**
+ * Since when it's in this state.
+ */
+since?: string, 
+/**
+ * Everything arrived once.
+ */
+is_whole: boolean, 
+/**
+ * Changes that are still to be sent.
+ */
+waiting: number, 
+/**
+ * The last time that nothing was left to send.
+ */
+arrived_at?: string, 
+/**
+ * Why it can't be sent now.
+ */
+problem?: string, 
+/**
+ * What the database there takes up, and may take up.
+ */
+bytes?: number, space: number, room: CloudRoom, has_connection: boolean, has_passphrase: boolean, };
+
+export type CloudCount = { what: string, count: number, };
+
+export type CloudFound = { 
+/**
+ * Missing if there's no copy yet.
+ */
+there?: CloudSummary, here: Array<CloudCount>, 
+/**
+ * What the user saw. Whoever replaces the copy sends it back, and it's refused if the copy has
+ * changed since.
+ */
+seen: string, };
+
+export type CloudRoom = "plenty" | "filling" | "nearly_full" | "full";
+
+export type CloudState = "off" | "on" | "asks" | "taken";
+
+export type CloudStatus = { state: CloudState, waiting: number, arrived_at?: string, problem?: string, room: CloudRoom, };
+
+export type CloudSummary = { changed_at?: string, 
+/**
+ * Missing if the passphrase of this computer doesn't open it.
+ */
+counts?: Array<CloudCount>, bytes: number, };
+
+export type CloudWhy = "restored" | "found" | "set_back" | "claimed" | "cloned";
+
 export type ConversationSummary = { id: string, 
 /**
  * Set from the first message unless renamed; `None` until something is said.
@@ -543,13 +600,13 @@ account: string,
 /**
  * It's what the user calls their Outlook mail.
  */
-is_outlook: boolean, } | { "type": "preview_disconnect", name: string, } | { "type": "disconnect_integration", name: string, } | { "type": "refresh_integration", name: string, } | { "type": "get_backups" } | { "type": "set_backups" } & BackupChanges | { "type": "make_backup" } | { "type": "apply_restore" } | { "type": "list_devices" } | { "type": "pair_device", name: string, } | { "type": "cancel_pairing" } | { "type": "revoke_device", device: string, } | { "type": "set_remote" } & RemoteChanges | { "type": "subscribe" } | { "type": "status" };
+is_outlook: boolean, } | { "type": "preview_disconnect", name: string, } | { "type": "disconnect_integration", name: string, } | { "type": "refresh_integration", name: string, } | { "type": "get_backups" } | { "type": "set_backups" } & BackupChanges | { "type": "make_backup" } | { "type": "apply_restore" } | { "type": "get_cloud" } | { "type": "turn_on_cloud" } | { "type": "turn_off_cloud", delete: boolean, } | { "type": "find_cloud" } | { "type": "replace_cloud", seen: string, delete_first: boolean, } | { "type": "list_devices" } | { "type": "pair_device", name: string, } | { "type": "cancel_pairing" } | { "type": "revoke_device", device: string, } | { "type": "set_remote" } & RemoteChanges | { "type": "subscribe" } | { "type": "status" };
 
 export type Event = { "kind": "turn_started", conversation: string, text: string, source: string, } | { "kind": "text_delta", conversation: string, text: string, } | { "kind": "text", conversation: string, text: string, } | { "kind": "tool_started", conversation: string, name: string, input: JsonValue, } | { "kind": "tool_finished", conversation: string, name: string, ok: boolean, } | { "kind": "confirm_requested", approval: Approval, } | { "kind": "approval_resolved", approval: string, conversation: string, approved?: boolean, by?: string, } | { "kind": "turn_finished", conversation: string, ok: boolean, 
 /**
  * The user stopped it, so `ok` is false but nothing went wrong.
  */
-stopped: boolean, error?: string, } | { "kind": "conversation_updated", conversation: ConversationSummary, } | { "kind": "conversation_deleted", conversation: string, } | { "kind": "work_updated", item: WorkItem, id: string, title: string, status: string, } | { "kind": "work_imported" } | { "kind": "schedule_updated" } | { "kind": "plan_updated" } | { "kind": "settings_updated" } | { "kind": "backups_updated" } | { "kind": "devices_updated" } | { "kind": "integration_updated", integration: Integration, } | { "kind": "status_updated", state: AssistantState, } | { "kind": "lagged", missed: number, };
+stopped: boolean, error?: string, } | { "kind": "conversation_updated", conversation: ConversationSummary, } | { "kind": "conversation_deleted", conversation: string, } | { "kind": "work_updated", item: WorkItem, id: string, title: string, status: string, } | { "kind": "work_imported" } | { "kind": "schedule_updated" } | { "kind": "plan_updated" } | { "kind": "settings_updated" } | { "kind": "backups_updated" } | { "kind": "cloud_updated" } | { "kind": "devices_updated" } | { "kind": "integration_updated", integration: Integration, } | { "kind": "status_updated", state: AssistantState, } | { "kind": "lagged", missed: number, };
 
 export type DaemonMessage = { "type": "turn_started", conversation: string, } | { "type": "already_started", conversation: string, } | { "type": "text_delta", text: string, } | { "type": "text", text: string, } | { "type": "tool_started", name: string, input: JsonValue, } | { "type": "tool_finished", name: string, ok: boolean, } | { "type": "confirm_request", approval: string, tool: string, input: JsonValue, 
 /**
@@ -579,7 +636,7 @@ search_key?: KeySource,
 /**
  * How looking at the plan by herself goes.
  */
-planning?: PlanReview, backup?: BackupStatus, remote?: Remote, version: string, protocol: number, } | { "type": "conversations", items: Array<ConversationSummary>, } | { "type": "conversation", summary: ConversationSummary, transcript: Array<TranscriptItem>, 
+planning?: PlanReview, backup?: BackupStatus, cloud?: CloudStatus, remote?: Remote, version: string, protocol: number, } | { "type": "conversations", items: Array<ConversationSummary>, } | { "type": "conversation", summary: ConversationSummary, transcript: Array<TranscriptItem>, 
 /**
  * The question that a failed turn left without an answer. The transcript ends with what
  * Friday found for it, and sending the same text again carries on from there.
@@ -604,7 +661,7 @@ because?: LeftoverReason, } | { "type": "audit", items: Array<AuditEntry>, } | {
 /**
  * After refreshing Google: how the plan's calendar there went, if the plan is copied to it.
  */
-plan_calendar?: PlanCalendar, } | { "type": "mail_accounts", items: Array<MailAccount>, } | { "type": "backups", backups: Backups, } | { "type": "devices", remote: Remote, } | { "type": "pairing", pairing: Pairing, } | { "type": "disconnect_preview", 
+plan_calendar?: PlanCalendar, } | { "type": "mail_accounts", items: Array<MailAccount>, } | { "type": "backups", backups: Backups, } | { "type": "cloud", cloud: Cloud, } | { "type": "cloud_found", found: CloudFound, } | { "type": "devices", remote: Remote, } | { "type": "pairing", pairing: Pairing, } | { "type": "disconnect_preview", 
 /**
  * Events copied from it, which are deleted.
  */
@@ -677,6 +734,11 @@ export const CAPABILITIES = {
   SetBackups: ["set_backups"],
   SetPassphrase: ["reload_credentials"],
   RestoreBackup: ["apply_restore"],
+  ViewCloud: ["get_cloud"],
+  SetUpCloud: ["reload_credentials"],
+  TurnOnCloud: ["turn_on_cloud"],
+  TurnOffCloud: ["turn_off_cloud"],
+  ReplaceCloud: ["find_cloud", "replace_cloud"],
   ViewDevices: ["list_devices"],
   SetRemote: ["set_remote"],
   PairDevice: ["pair_device", "cancel_pairing"],

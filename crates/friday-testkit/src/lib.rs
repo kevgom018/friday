@@ -5,6 +5,7 @@
 mod agenda;
 mod letters;
 mod mcp;
+mod postgres;
 
 use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
@@ -20,6 +21,7 @@ use tokio::net::{TcpListener, TcpStream, UnixStream};
 
 pub use agenda::{Agenda, Deleting, FRIDAY};
 pub use letters::Letters;
+pub use postgres::{COPY_PASSWORD, Supabase};
 
 /// A request's headers, with their names in lower case.
 type Headers = BTreeMap<String, String>;
@@ -445,6 +447,8 @@ pub struct Scratch {
     pub script: Script,
     /// How Outlook is signed in to, if not as the others.
     pub outlook: Option<String>,
+    /// The connection to the cloud copy, if this instance has one.
+    pub supabase: Option<String>,
 }
 
 impl Scratch {
@@ -478,6 +482,7 @@ impl Scratch {
             dir,
             script,
             outlook: None,
+            supabase: None,
         }
     }
 
@@ -491,6 +496,12 @@ impl Scratch {
         let config = std::fs::read_to_string(self.dir.path().join("friday.toml")).unwrap();
         let model = config.split('"').find_map(|part| part.strip_suffix("/v1"));
         model.unwrap().to_string()
+    }
+
+    /// Lets this instance keep its cloud copy there.
+    pub fn use_supabase(&mut self, supabase: &Supabase) {
+        self.supabase = Some(supabase.connection());
+        self.configure(&format!("[cloud]\ncertificate = {:?}\n", supabase.certificate));
     }
 
     /// Adds to `friday.toml`.
@@ -523,6 +534,7 @@ impl Scratch {
             // Set, so the keychain is never consulted.
             .env("FRIDAY_TEST_KEY", "not-a-real-key")
             .env("FRIDAY_TEST_PASSPHRASE", PASSPHRASE)
+            .env("FRIDAY_SUPABASE", self.supabase.as_deref().unwrap_or("none"))
             .env("FRIDAY_TEST_PUSH_KEY", PUSH_KEY)
             .env("FRIDAY_TEST_SIGN_IN", SIGN_IN)
             .env("FRIDAY_TEST_OUTLOOK", self.outlook.as_deref().unwrap_or(SIGN_IN));

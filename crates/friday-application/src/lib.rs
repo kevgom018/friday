@@ -7,6 +7,7 @@ pub mod agent;
 pub mod approvals;
 pub mod audit;
 pub mod backups;
+pub mod cloud;
 pub mod conversations;
 pub mod devices;
 pub mod imports;

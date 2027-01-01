@@ -2,10 +2,10 @@
 
 use std::collections::BTreeMap;
 
-use anyhow::{Result, bail};
+use anyhow::Result;
 use friday_application::ports::SecretStore;
 use friday_domain::settings::SettingsRepository;
-use friday_infrastructure::secrets::Keychain;
+use friday_infrastructure::secrets::{Keychain, save_key};
 use friday_infrastructure::settings::TomlSettings;
 use friday_protocol::{ClientMessage, DaemonMessage, PlannerChanges, Settings, SettingsChanges};
 
@@ -119,11 +119,7 @@ pub async fn auth(place: &Place, command: AuthCommand) -> Result<()> {
     let name = match command {
         AuthCommand::Set { name } => {
             let key = secret(&format!("Key for `{name}` (input hidden): "))?;
-            let key = key.trim();
-            if key.is_empty() {
-                bail!("no key entered");
-            }
-            Keychain::open().set(&name, key)?;
+            save_key(&Keychain::open(), &name, &key)?;
             println!("Saved in the OS keychain.");
             name
         }

@@ -136,6 +136,9 @@ fn log_filter() -> Result<EnvFilter> {
         "hyper=info",
         "hyper_util=info",
         "axum=info",
+        // And these what goes to the cloud copy. It's encrypted, but nobody needs it in a log.
+        "tokio_postgres=info",
+        "rustls=info",
     ];
     quiet
         .into_iter()
@@ -184,6 +187,8 @@ mod server {
         friday.load_in_background();
         tokio::spawn(crate::remote::keep_listening(friday.clone()));
         tokio::spawn(friday.notifications().clone().keep_notifying());
+        let cloud = friday.cloud().clone();
+        tokio::spawn(async move { cloud.keep_up_to_date().await });
 
         let mut terminate = signal(SignalKind::terminate())?;
         let ended = loop {

@@ -81,7 +81,7 @@ what's ours is only what goes in.
 - **The data key** is 32 random bytes, made when the copy is turned on, and kept in the keychain. Beside the records there's a copy of it that's
   encrypted with the **passphrase of the backups**, with `age` and its slow step (scrypt). That step runs when the passphrase is chosen or
   changed and when a computer takes over, never for a record. Changing the passphrase encrypts only the key again. Somebody who had the
-  old passphrase *and* the old encrypted key could still open the copy; `friday cloud new-key` makes a new key and sends everything again.
+  old passphrase *and* the old encrypted key could still open the copy; `friday cloud replace` makes a new key and sends everything again.
 - **Three keys** come from it with HKDF-SHA256, with the copy's id as the salt: for records, for names, and for the head. So a second copy
   has other keys.
 - **A record's name** in Postgres is HMAC-SHA256 of its table and its primary key. Nobody without the key can tell which table it's from, or whether
@@ -127,8 +127,11 @@ And they could still:
 
 - **delete it, or stop answering.** It's a copy: this computer has everything, and so do the backups.
 - **set the whole copy back** to an earlier moment, with its head, records and key of then. Everything fits together, so it opens. The
-  computer that writes notices, since it knows the last token. *A new computer can't*: it has nothing to compare with. So taking over
+  computer that writes notices at its next visit, since it knows the last number and token. *A new computer can't*: it has nothing to compare with. So taking over
   shows the time of the last change and how many chats there are, and the user has to look.
+- **set back or change single records** while the newest head stays. The fingerprint doesn't fit then, so a download is refused, and
+  `friday cloud check` says so. Between checks, the computer that writes doesn't notice: it compares the number and the token each time, and
+  not every record.
 - **bring deleted records back in that way**, or keep what was deleted. Deleting removes the row at once, but Postgres keeps the encrypted bytes until it
   cleans up, and Supabase may have copies of its own disks.
 - **pretend that another computer took over**, which makes this one read-only until it takes over again.
@@ -137,8 +140,8 @@ And they could still:
 
 They can't read a record, change one, make one, leave one out of a download, or mix two moments, without being noticed.
 
-Somebody with only the **connection string** reaches seven functions, and no table. They could read the encrypted records, and as above delete, set
-back or take over. Somebody with the project's **public API keys** reaches nothing.
+Somebody with only the **connection string** reaches eight functions, and no table: look at the copy, take over, begin a copy, send a batch,
+finish a copy, read a page of records, change the encrypted key, and erase. They could read the encrypted records, and as above delete or take over. Somebody with the project's **public API keys** reaches nothing.
 
 ### In Postgres
 
@@ -150,7 +153,7 @@ of the schema. Taking over makes a database of that version and lets the usual m
 log in and run Friday's functions, nothing else. They run with the rights of their owner (`SECURITY DEFINER`), each with a fixed `search_path`, and the right
 to run them is taken from `PUBLIC`, `anon`, `authenticated` and `service_role`: Postgres lets everybody run a new function otherwise.
 
-**The user runs the script themselves**, in Supabase's SQL editor. `friday cloud sql` prints it. It has the role's password only as a SCRAM verifier,
+**The user runs the script themselves**, in Supabase's SQL editor. `friday cloud script` prints it, and the app shows it. It has the role's password only as a SCRAM verifier,
 from which the password can't be read.
 
 **Only the daemon connects**, through the session pooler, and only over TLS that checks the server's certificate and its name against Supabase's own authority. There's no setting to skip that.
