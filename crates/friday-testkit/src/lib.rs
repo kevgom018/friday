@@ -15,6 +15,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
+use chrono::Timelike;
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
@@ -456,6 +457,12 @@ const PUSH_KEY: &str = "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc";
 /// What the backups of a scratch instance are encrypted with.
 pub const PASSPHRASE: &str = "seven lazy otters sing";
 
+/// Twelve hours that begin one to two hours after this one. With the usual ones, a plan depends on when the
+/// tests run: shortly before the end of the day, what's left of it gets half of a task.
+fn study_hours(now: u32) -> String {
+    format!("{:02}:00-{:02}:00", (now + 2) % 24, (now + 14) % 24)
+}
+
 /// A data folder and config of its own, pointed at a fake model.
 pub struct Scratch {
     pub dir: tempfile::TempDir,
@@ -470,8 +477,9 @@ impl Scratch {
     pub async fn new() -> Self {
         let script = Script::default();
         let port = fake_services(script.clone()).await;
+        let study_hours = study_hours(chrono::Local::now().hour());
         let config = format!(
-            "# my notes\ndefault_provider = \"fake\"\n\n[providers.fake]\nkind = \"openai_compatible\"\nbase_url = \"http://127.0.0.1:{port}/v1\"\nmodel = \"fake-1\" # the model\napi_key_env = \"FRIDAY_TEST_KEY\"\n\n[providers.private]\nkind = \"openai_compatible\"\nbase_url = \"http://127.0.0.1:{port}/v1\"\nmodel = \"private-1\"\napi_key_env = \"FRIDAY_TEST_KEY\"\n\n[search]\nbase_url = \"http://127.0.0.1:{port}\"\napi_key_env = \"FRIDAY_TEST_KEY\"\n\n[moodle]\nurl = \"http://127.0.0.1:{port}/moodle\"\ntoken_env = \"FRIDAY_TEST_KEY\"\n\n[google]\ntest_server = \"http://127.0.0.1:{port}/google\"\nsign_in_env = \"FRIDAY_TEST_SIGN_IN\"\nplan_sign_in_env = \"FRIDAY_TEST_SIGN_IN\"\n\n[outlook]\ntest_server = \"http://127.0.0.1:{port}/outlook\"\nsign_in_env = \"FRIDAY_TEST_OUTLOOK\"\n\n[planner]\nsuggest = false\n\n[backup]\npassphrase_env = \"FRIDAY_TEST_PASSPHRASE\"\n"
+            "# my notes\ndefault_provider = \"fake\"\n\n[providers.fake]\nkind = \"openai_compatible\"\nbase_url = \"http://127.0.0.1:{port}/v1\"\nmodel = \"fake-1\" # the model\napi_key_env = \"FRIDAY_TEST_KEY\"\n\n[providers.private]\nkind = \"openai_compatible\"\nbase_url = \"http://127.0.0.1:{port}/v1\"\nmodel = \"private-1\"\napi_key_env = \"FRIDAY_TEST_KEY\"\n\n[search]\nbase_url = \"http://127.0.0.1:{port}\"\napi_key_env = \"FRIDAY_TEST_KEY\"\n\n[moodle]\nurl = \"http://127.0.0.1:{port}/moodle\"\ntoken_env = \"FRIDAY_TEST_KEY\"\n\n[google]\ntest_server = \"http://127.0.0.1:{port}/google\"\nsign_in_env = \"FRIDAY_TEST_SIGN_IN\"\nplan_sign_in_env = \"FRIDAY_TEST_SIGN_IN\"\n\n[outlook]\ntest_server = \"http://127.0.0.1:{port}/outlook\"\nsign_in_env = \"FRIDAY_TEST_OUTLOOK\"\n\n[planner]\nsuggest = false\nstudy_hours = \"{study_hours}\"\n\n[backup]\npassphrase_env = \"FRIDAY_TEST_PASSPHRASE\"\n"
         );
         let scratch = Self::with_config(script, &config);
         // Always, so that no test can reach the Mail app of whoever runs it.
