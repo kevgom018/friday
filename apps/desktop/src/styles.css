@@ -650,6 +650,9 @@ kbd {
 }
 
 .toggle {
+  /* Holds the real checkbox, which is hidden. Without this it lies far below the window, and a click on the
+   * switch scrolls the whole app out of sight to get to it. */
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 8px;
