@@ -51,7 +51,7 @@ each thing is done in the app, to see that it sends these messages.
 | Move a planned block | `friday plan move ab12 --start 2027-01-15T16:00 --minutes 60` | Schedule → drag a block or its edge, or a block → Move | `move_block` |
 | See everything Friday did, filtered and page by page | `friday audit`<br>`friday audit --outcome declined --conversation ab12 --before 40 -n 10` | Audit, filters, Show older | `list_audit` |
 | See the settings and where they are | `friday settings show`<br>`friday config path` | Settings | `get_settings` |
-| Change provider, provider for private content, model, names, persona, and how to plan | `friday settings set --provider claude --private-provider ollama --model claude-x --fallback-models claude-y,claude-z --name Friday --user-name boss --persona ''`<br>`friday settings set --study-hours 09:00-21:00 --study-on sat=10:00-14:00 --study-on sun=off --longest-block 90 --shortest-block 30 --break 15 --daily-limit 180 --buffer 24 --suggest off` | Settings | `update_settings` |
+| Change provider, provider for private content, the one for when the internet is down, model, names, persona, and how to plan | `friday settings set --provider claude --private-provider ollama --offline-provider ollama --model claude-x --fallback-models claude-y,claude-z --name Friday --user-name boss --persona ''`<br>`friday settings set --study-hours 09:00-21:00 --study-on sat=10:00-14:00 --study-on sun=off --longest-block 90 --shortest-block 30 --break 15 --daily-limit 180 --buffer 24 --suggest off` | Settings | `update_settings` |
 | Create the annotated friday.toml | `friday config init` | Settings → Create friday.toml (when there is none) | `init_config` |
 | Save a key in the OS keychain, for a model provider or web search | `friday auth set gemini`<br>`friday auth set tavily` | Settings → Keys → Save | `reload_credentials` |
 | Remove a saved key | `friday auth remove gemini` | Settings → Keys → Remove | `reload_credentials` |
@@ -338,6 +338,24 @@ friday status                                                               # wh
 
 In the app it's Settings → Assistant → After its daily limit, and the status at the bottom left.
 
+### A local model when the internet is down
+
+*FR-66, NFR-4.* Off by default. A model on this computer, such as Ollama's, answers while the usual one can't be
+reached, also in private conversations ([ADR 0049](decisions/0049-a-local-model-without-internet.md),
+[how to set it up](operations.md#a-local-model-for-when-the-internet-is-down)):
+
+```sh
+friday settings set --offline-provider ollama    # "" waits for the internet
+friday status                                    # which one answers now
+```
+
+In the app it's Settings → Assistant → When the internet is down. The chat says when the local model answers, and the
+status until when. Friday keeps trying the usual model, and goes back to it by herself. No tool runs twice because of the change, and
+nothing that you've already read is said again. A busy model, a daily limit or a wrong key don't count.
+
+Without internet you can also read and change everything else as always. Searching the web and refreshing accounts fail within
+seconds, and say why.
+
 Provider-specific details are handled for you: Gemini's thought signatures are sent
 back, Claude's thinking blocks are preserved, and a conversation can switch providers.
 
@@ -464,7 +482,7 @@ comes from.
 *NFR-4.* When content from an account or another integration is in a conversation, Friday asks before each
 web search in it and shows the exact words, and before giving it to another integration. You
 can choose another model provider for such conversations, such as Ollama on this computer
-(Settings → For private content). See [ADR 0023](decisions/0023-private-conversations.md).
+(Settings → For private content), and a model on this computer can stand in when that one can't be reached. See [ADR 0023](decisions/0023-private-conversations.md).
 
 ### Install and update in one command
 
@@ -582,7 +600,6 @@ Service; `friday auth remove <name>` deletes it.
 
 | Feature | Phase | Requirements |
 | --- | --- | --- |
-| A local model when the internet is down | 11 | FR-66 |
 | **Voice**: wake word, local speech-to-text and text-to-speech, female voice | 6 | FR-42, NFR-4 |
 | Morning briefing, reminders, menu-bar icon, Today view | 7 | FR-34, FR-43 |
 | Long-term memory across conversations | 7 | FR-52 |

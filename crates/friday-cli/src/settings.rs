@@ -40,6 +40,7 @@ pub async fn settings(place: &Place, command: SettingsCommand) -> Result<()> {
     let update = ClientMessage::UpdateSettings(SettingsChanges {
         default_provider: fields.provider,
         private_provider: fields.private_provider,
+        offline_provider: fields.offline_provider,
         models,
         fallback_models,
         assistant_name: fields.name,
@@ -93,6 +94,9 @@ fn print(settings: &Settings) {
     }
     if let Some(name) = &settings.private_provider {
         println!("private     {name} (for conversations with private content)");
+    }
+    if let Some(name) = &settings.offline_provider {
+        println!("offline     {name} (on this computer, while the usual one can't be reached)");
     }
     println!("name        {}", settings.assistant_name);
     println!("user name   {}", settings.user_name.as_deref().unwrap_or("(not set)"));

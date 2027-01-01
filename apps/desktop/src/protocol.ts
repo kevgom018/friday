@@ -482,7 +482,11 @@ export type ProviderInfo = { name: string, model: string,
  * The models that take over when the daily allowance of the one before is used up. Missing
  * when this provider can't do that.
  */
-fallback_models?: Array<string>, };
+fallback_models?: Array<string>, 
+/**
+ * Whether it runs on this computer. Only such a one can be the `offline_provider`.
+ */
+is_here: boolean, };
 
 export type KeyUse = "model" | "search";
 
@@ -536,13 +540,17 @@ exists: boolean, default_provider: string,
 /**
  * For conversations with private content in them. Missing means the default one.
  */
-private_provider?: string, providers: Array<ProviderInfo>, 
+private_provider?: string, 
+/**
+ * Answers while the usual one can't be reached. Missing means that Friday waits for the internet.
+ */
+offline_provider?: string, providers: Array<ProviderInfo>, 
 /**
  * The keys Friday can use. Never the keys themselves, nor whether they're saved.
  */
 keys: Array<KeyInfo>, assistant_name: string, user_name: string | null, persona: string | null, planner: PlannerSettings, };
 
-export type SettingsChanges = { default_provider?: string, private_provider?: string, 
+export type SettingsChanges = { default_provider?: string, private_provider?: string, offline_provider?: string, 
 /**
  * New models, by provider.
  */
@@ -626,13 +634,13 @@ account: string,
  */
 is_outlook: boolean, } | { "type": "preview_disconnect", name: string, } | { "type": "disconnect_integration", name: string, } | { "type": "refresh_integration", name: string, } | { "type": "get_backups" } | { "type": "set_backups" } & BackupChanges | { "type": "make_backup" } | { "type": "apply_restore" } | { "type": "get_cloud" } | { "type": "turn_on_cloud" } | { "type": "turn_off_cloud", delete: boolean, } | { "type": "find_cloud" } | { "type": "check_cloud" } | { "type": "take_over_cloud", seen: string, } | { "type": "list_unsent" } | { "type": "replace_cloud", seen: string, delete_first: boolean, } | { "type": "list_devices" } | { "type": "pair_device", name: string, } | { "type": "cancel_pairing" } | { "type": "revoke_device", device: string, } | { "type": "set_remote" } & RemoteChanges | { "type": "subscribe" } | { "type": "status" };
 
-export type Event = { "kind": "turn_started", conversation: string, text: string, source: string, } | { "kind": "text_delta", conversation: string, text: string, } | { "kind": "text", conversation: string, text: string, } | { "kind": "tool_started", conversation: string, name: string, input: JsonValue, } | { "kind": "tool_finished", conversation: string, name: string, ok: boolean, } | { "kind": "confirm_requested", approval: Approval, } | { "kind": "approval_resolved", approval: string, conversation: string, approved?: boolean, by?: string, } | { "kind": "turn_finished", conversation: string, ok: boolean, 
+export type Event = { "kind": "turn_started", conversation: string, text: string, source: string, } | { "kind": "text_delta", conversation: string, text: string, } | { "kind": "text", conversation: string, text: string, } | { "kind": "stand_in", conversation: string, model: string, instead_of: string, } | { "kind": "tool_started", conversation: string, name: string, input: JsonValue, } | { "kind": "tool_finished", conversation: string, name: string, ok: boolean, } | { "kind": "confirm_requested", approval: Approval, } | { "kind": "approval_resolved", approval: string, conversation: string, approved?: boolean, by?: string, } | { "kind": "turn_finished", conversation: string, ok: boolean, 
 /**
  * The user stopped it, so `ok` is false but nothing went wrong.
  */
 stopped: boolean, error?: string, } | { "kind": "conversation_updated", conversation: ConversationSummary, } | { "kind": "conversation_deleted", conversation: string, } | { "kind": "work_updated", item: WorkItem, id: string, title: string, status: string, } | { "kind": "work_imported" } | { "kind": "schedule_updated" } | { "kind": "plan_updated" } | { "kind": "settings_updated" } | { "kind": "backups_updated" } | { "kind": "cloud_updated" } | { "kind": "devices_updated" } | { "kind": "integration_updated", integration: Integration, } | { "kind": "status_updated", state: AssistantState, } | { "kind": "lagged", missed: number, };
 
-export type DaemonMessage = { "type": "turn_started", conversation: string, } | { "type": "already_started", conversation: string, } | { "type": "text_delta", text: string, } | { "type": "text", text: string, } | { "type": "tool_started", name: string, input: JsonValue, } | { "type": "tool_finished", name: string, ok: boolean, } | { "type": "confirm_request", approval: string, tool: string, input: JsonValue, 
+export type DaemonMessage = { "type": "turn_started", conversation: string, } | { "type": "already_started", conversation: string, } | { "type": "text_delta", text: string, } | { "type": "text", text: string, } | { "type": "stand_in", model: string, instead_of: string, } | { "type": "tool_started", name: string, input: JsonValue, } | { "type": "tool_finished", name: string, ok: boolean, } | { "type": "confirm_request", approval: string, tool: string, input: JsonValue, 
 /**
  * Why Friday has to ask.
  */
@@ -649,6 +657,11 @@ model: string,
  * Those that would answer first, if their daily allowance weren't used up.
  */
 used_up?: Array<UsedUpModel>, 
+/**
+ * The usual model, if it couldn't be reached the last time. Then `model` is the one on this computer
+ * that answers instead.
+ */
+unreachable?: string, 
 /**
  * Where the provider's key was found. Missing until the assistant has loaded.
  */

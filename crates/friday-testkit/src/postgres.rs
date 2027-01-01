@@ -8,16 +8,16 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use rcgen::{BasicConstraints, CertificateParams, IsCa, Issuer, KeyPair};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::Notify;
 use tokio_rustls::TlsAcceptor;
 use tokio_rustls::rustls::ServerConfig;
 use tokio_rustls::rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
+
+use crate::line::Switch;
 
 const CONTAINER: &str = "friday-test-postgres";
 /// Both only ever exist in that container.
@@ -44,17 +44,8 @@ pub struct Supabase {
     port: u16,
     /// The certificate of the authority that signed the server's.
     pub certificate: PathBuf,
-    line: Arc<Line>,
+    line: Arc<Switch>,
     _dir: tempfile::TempDir,
-}
-
-/// The line between Friday and the server.
-#[derive(Default)]
-struct Line {
-    is_cut: AtomicBool,
-    cut: Notify,
-    /// How many connections were made.
-    calls: AtomicUsize,
 }
 
 fn docker(args: &[&str]) -> Output {
@@ -229,21 +220,11 @@ impl Supabase {
         let tls = TlsAcceptor::from(Arc::new(server));
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
-        let line = Arc::new(Line::default());
-        let shared = line.clone();
-        tokio::spawn(async move {
-            while let Ok((client, _)) = listener.accept().await {
-                if shared.is_cut.load(Ordering::SeqCst) {
-                    continue;
-                }
-                shared.calls.fetch_add(1, Ordering::SeqCst);
-                let (tls, line) = (tls.clone(), shared.clone());
-                tokio::spawn(async move {
-                    tokio::select! {
-                        _ = carry(client, tls, postgres) => {}
-                        _ = line.cut.notified() => {}
-                    }
-                });
+        let line = Arc::<Switch>::default();
+        line.clone().serve(listener, move |client| {
+            let tls = tls.clone();
+            async move {
+                let _ = carry(client, tls, postgres).await;
             }
         });
         Some(Self {
@@ -269,15 +250,12 @@ impl Supabase {
 
     /// Cuts the line, also for those who are talking, or mends it.
     pub fn cut(&self, is_cut: bool) {
-        self.line.is_cut.store(is_cut, Ordering::SeqCst);
-        if is_cut {
-            self.line.cut.notify_waiters();
-        }
+        self.line.cut(is_cut);
     }
 
     /// How many connections have been made since the last time that somebody asked.
     pub fn calls(&self) -> usize {
-        self.line.calls.swap(0, Ordering::SeqCst)
+        self.line.calls()
     }
 
     /// Runs SQL as the superuser, whom Supabase is. One line for each row, with `|` between columns.

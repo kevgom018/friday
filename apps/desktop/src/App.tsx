@@ -218,6 +218,11 @@ function StatusLine() {
       <p className="mono hint">
         {data.provider} · fridayd {data.version}
       </p>
+      {data.unreachable && (
+        <p className="hint">
+          On this computer, until <span className="mono">{data.unreachable}</span> can be reached again
+        </p>
+      )}
       {data.used_up?.map(({ model, until }) => (
         <p className="hint used-up" key={model}>
           <span className="mono">{model}</span> is used up until {time(new Date(until))}

@@ -30,7 +30,7 @@ Programs on this computer use a socket. A [paired device](#from-a-paired-device)
 
 | Client sends | Daemon replies |
 | --- | --- |
-| `chat` | `turn_started`, then any of `text_delta` / `text` / `tool_started` / `tool_finished` / `confirm_request` / `approval_resolved` / `rejected`, then `done`, `cancelled` or `error` |
+| `chat` | `turn_started`, then any of `stand_in` / `text_delta` / `text` / `tool_started` / `tool_finished` / `confirm_request` / `approval_resolved` / `rejected`, then `done`, `cancelled` or `error` |
 | `cancel_turn` | `ok` |
 | `list_conversations` | `conversations` |
 | `get_conversation` | `conversation` |
@@ -115,6 +115,8 @@ The daemon replies, in order:
 {"type": "done", "text": "You have two things due: ..."}
 ```
 
+- `{"type": "stand_in", "model": "qwen3:8b", "instead_of": "gemini-helium"}` comes before the first answer of a model on
+  this computer, while the usual one can't be reached. At most once in a turn for the same pair.
 - `turn_started` always comes first and carries the full conversation id; keep it to
   continue the conversation.
 - `text_delta` is a piece of the text being written. The `text` that follows has the whole
@@ -442,8 +444,9 @@ page, send the last `id` as `before`.
 {"type": "get_settings"}
 {"type": "settings", "settings": {
   "location": "/Users/me/Library/Application Support/friday/friday.toml", "exists": true,
-  "default_provider": "gemini", "providers": [{"name": "gemini", "model": "gemini-helium", "fallback_models": ["gemini-3.8-flash"]}],
-  "private_provider": "ollama",
+  "default_provider": "gemini", "providers": [{"name": "gemini", "model": "gemini-helium", "fallback_models": ["gemini-3.8-flash"], "is_here": false},
+    {"name": "ollama", "model": "qwen3:8b", "fallback_models": [], "is_here": true}],
+  "private_provider": "ollama", "offline_provider": "ollama",
   "keys": [{"name": "gemini", "used_for": "model"}, {"name": "tavily", "used_for": "search"}],
   "assistant_name": "Friday", "user_name": "boss", "persona": null}}
 {"type": "update_settings", "default_provider": "claude", "models": {"claude": "claude-opus-5-5"},
@@ -451,8 +454,8 @@ page, send the last `id` as `before`.
 ```
 
 `update_settings` edits `friday.toml`, keeping its comments, and applies the change at once
-(running turns finish as they began). An empty string clears `private_provider`, `user_name` or
-`persona`. `fallback_models` replaces the whole list of a provider; a provider without that field can't have one. `planner` has the [preferences for planning](configuration.md#planner), and in an update
+(running turns finish as they began). An empty string clears `private_provider`, `offline_provider`, `user_name` or
+`persona`. Only a provider that `is_here`, on this computer, can be the `offline_provider`. `fallback_models` replaces the whole list of a provider; a provider without that field can't have one. `planner` has the [preferences for planning](configuration.md#planner), and in an update
 only those that change; an empty string in its `days` makes that day like the others. `keys` lists what a key can be saved for, not whether there is one.
 Unknown fields are refused: in particular a provider's address can only be changed in the
 file, because pointing a provider at another server would send it the user's key.
@@ -622,6 +625,7 @@ those.
 | `turn_started` | `conversation`, `text`, `source` | A client sent `chat` |
 | `text_delta` | `conversation`, `text` | A piece of the text being written |
 | `text` | `conversation`, `text` | A whole block of text; replaces the pieces |
+| `stand_in` | `conversation`, `model`, `instead_of` | `instead_of` can't be reached, so `model` on this computer answers |
 | `tool_started` | `conversation`, `name`, `input` | A tool began |
 | `tool_finished` | `conversation`, `name`, `ok` | A tool ended |
 | `confirm_requested` | `approval` (as in `list_approvals`) | A turn is waiting for a yes or no, from any client |
@@ -662,6 +666,7 @@ Example:
 | `state` | `loading` (macOS may be asking about the key), `ready`, or `needs_setup`: everything but `chat` works |
 | `model` | The model that answers now |
 | `used_up` | Models that would answer first, if their requests for the day weren't used up: `[{"model": "...", "until": "..."}]`. Left out when there are none |
+| `unreachable` | The usual model, if it couldn't be reached the last time. Then `provider` and `model` are those on this computer that answer instead. Otherwise left out |
 | `problem` | What's missing, when `state` is `needs_setup` |
 | `key` | Where the key was found: `keychain`, `environment` or `none`. Missing until loaded |
 | `search_key` | The same, for the key to search the web |
@@ -726,7 +731,7 @@ is in `crates/friday-core/src/permissions.rs`.
 | --- | --- |
 | 1 | Phase 1: `chat` with a client-chosen session name, `reset`, `status`. |
 | 2 | Phase 2: stored conversations (`turn_started`, `list_conversations`, `get_conversation`, `rename_conversation`, `archive_conversation`), `subscribe` and events, `protocol` in `status`; `reset` removed. |
-| 3 | Phase 3: approvals have ids and can be answered from any connection (`answer_approval` replaces `confirm`); turns outlive their client; `cancel_turn`, `text_delta`, work board, schedule, audit and settings requests; `status` has a `state`; a malformed line gets `error` instead of closing the connection. Added since: `delete_conversation`, `conversation_deleted`; in Phase 4 the integration requests, `integration_updated`, an optional `reason` on approvals and `confirm_request`, `private_provider` and `keys` in the settings, and `search_key` in `status`; in Phase 5 the requests about [the plan](#the-plan), `plan_updated`, `set_event_busy`, milestones (`parent_id` on goals) and study material (`material` on tasks), `planner` in the settings, and `planning` in `status`; `fallback_models` in the settings and `used_up` in `status`; after it, `plan_calendar` in `integration`, `place_task`, `sort_tasks` and `placed` on tasks, `list_leftovers`, `delete_leftover`, `answer_leftover`, `leftovers` and `asking` in the plan's `calendar`, `choose_calendars`, `preview_disconnect`, `disconnect_preview`, and `calendars` and `held_back` on integrations; in Phase 10 the requests about backups, `backups_updated`, and `backup` in `status`; paired devices: their requests, `devices_updated`, `remote` in `status`, `key` in `chat` and `already_started`, and `source` and `answered_by` in `list_audit`; `is_notified` on devices; `stops_plan_copy` in `disconnect_preview`; `list_mail_accounts`, `mail_accounts`, `choose_mail_account`, and `mail_account` on integrations; in Phase 11 the requests about the cloud copy, `cloud_updated`, and `cloud` in `status`. |
+| 3 | Phase 3: approvals have ids and can be answered from any connection (`answer_approval` replaces `confirm`); turns outlive their client; `cancel_turn`, `text_delta`, work board, schedule, audit and settings requests; `status` has a `state`; a malformed line gets `error` instead of closing the connection. Added since: `delete_conversation`, `conversation_deleted`; in Phase 4 the integration requests, `integration_updated`, an optional `reason` on approvals and `confirm_request`, `private_provider` and `keys` in the settings, and `search_key` in `status`; in Phase 5 the requests about [the plan](#the-plan), `plan_updated`, `set_event_busy`, milestones (`parent_id` on goals) and study material (`material` on tasks), `planner` in the settings, and `planning` in `status`; `fallback_models` in the settings and `used_up` in `status`; after it, `plan_calendar` in `integration`, `place_task`, `sort_tasks` and `placed` on tasks, `list_leftovers`, `delete_leftover`, `answer_leftover`, `leftovers` and `asking` in the plan's `calendar`, `choose_calendars`, `preview_disconnect`, `disconnect_preview`, and `calendars` and `held_back` on integrations; in Phase 10 the requests about backups, `backups_updated`, and `backup` in `status`; paired devices: their requests, `devices_updated`, `remote` in `status`, `key` in `chat` and `already_started`, and `source` and `answered_by` in `list_audit`; `is_notified` on devices; `stops_plan_copy` in `disconnect_preview`; `list_mail_accounts`, `mail_accounts`, `choose_mail_account`, and `mail_account` on integrations; in Phase 11 the requests about the cloud copy, `cloud_updated`, and `cloud` in `status`; `offline_provider` and `is_here` in the settings, `stand_in`, and `unreachable` in `status`. |
 
 ## Adding a message
 

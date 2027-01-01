@@ -12,6 +12,7 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use super::how_to_sign_in;
+use crate::llm::CONNECT;
 
 const PATIENCE: Duration = Duration::from_secs(30);
 const LARGEST_ANSWER: usize = 30 * 1024 * 1024;
@@ -104,14 +105,17 @@ pub fn too_often(name: &str) -> anyhow::Error {
 
 pub fn http() -> reqwest::ClientBuilder {
     let version = concat!("Friday/", env!("CARGO_PKG_VERSION"));
-    reqwest::Client::builder().timeout(PATIENCE).user_agent(version)
+    reqwest::Client::builder()
+        .connect_timeout(CONNECT)
+        .timeout(PATIENCE)
+        .user_agent(version)
 }
 
 /// The status and the whole body. One that breaks off is an error: what's missing from it would
 /// look removed.
 pub async fn answer(request: reqwest::RequestBuilder, name: &str, largest: usize) -> Result<(StatusCode, Vec<u8>)> {
     // Reqwest's errors quote the address, which can have what was searched for, or a secret.
-    let problem = |err: reqwest::Error| match err.is_timeout() {
+    let problem = |err: reqwest::Error| match err.is_timeout() && !err.is_connect() {
         true => anyhow!("{name} didn't answer in time; Friday will try again later"),
         false => anyhow!("Friday couldn't reach {name}; check the internet connection"),
     };

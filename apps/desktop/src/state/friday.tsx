@@ -179,6 +179,7 @@ function refresh(queries: QueryClient, live: LiveStore, event: Event) {
       return stale("list_devices", "status");
     case "integration_updated":
       return stale("list_integrations");
+    case "stand_in":
     case "status_updated":
       return stale("status");
     case "lagged":

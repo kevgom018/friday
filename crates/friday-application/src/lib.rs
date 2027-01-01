@@ -20,6 +20,7 @@ pub mod refresh;
 pub mod schedule;
 pub mod sent;
 pub mod settings;
+pub mod stand_in;
 pub mod time;
 pub mod titles;
 pub mod turns;

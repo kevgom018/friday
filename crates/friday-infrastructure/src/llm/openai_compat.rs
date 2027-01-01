@@ -17,8 +17,9 @@ use friday_application::ports::{ChatRequest, ChatResponse, KeySource, OnText, Pr
 use friday_domain::Timestamp;
 use friday_domain::assistant::{StopReason, TurnedDown, Usage};
 use friday_domain::messages::{ContentBlock, Message, Role, text_of};
-use friday_domain::models::{Lineup, UsedUp};
+use friday_domain::models::{Lineup, NotReached, UsedUp};
 
+use super::{CONNECT, on_this_computer};
 use crate::secrets::find_key;
 
 /// Type of the opaque block that carries a tool call's `extra_content` (Gemini puts its
@@ -29,6 +30,14 @@ pub(crate) const TOOL_CALL_EXTRA: &str = "openai_tool_call_extra";
 const WAITS: [Duration; 3] = [Duration::from_secs(1), Duration::from_secs(2), Duration::from_secs(4)];
 /// A server that wants a longer pause than this has to be asked again by the user.
 const PATIENCE: Duration = Duration::from_secs(10);
+/// A connection that wasn't used for this long may have died with the network, and nobody would notice
+/// before the request on it has waited for minutes.
+const KEPT: Duration = Duration::from_secs(20);
+
+/// What Google documents for a tool call that Gemini didn't make, such as one of the local model that stood
+/// in for it. Without any signature it refuses the whole request.
+const GEMINI: &str = "https://generativelanguage.googleapis.com/";
+const UNSIGNED: &str = "skip_thought_signature_validator";
 
 pub struct OpenAiCompatProvider {
     name: String,
@@ -48,12 +57,17 @@ impl OpenAiCompatProvider {
     pub fn new(
         name: &str,
         base_url: &str,
+        is_here: bool,
         models: Lineup,
         api_key_env: Option<&str>,
         reasoning_effort: Option<String>,
         secrets: &dyn SecretStore,
     ) -> Result<Self> {
         let (api_key, key_source) = find_key(name, api_key_env, secrets);
+        let http = reqwest::Client::builder()
+            .connect_timeout(CONNECT)
+            .timeout(Duration::from_secs(600))
+            .pool_idle_timeout(KEPT);
         Ok(Self {
             name: name.into(),
             models: Mutex::new(models),
@@ -62,7 +76,11 @@ impl OpenAiCompatProvider {
             key_source,
             reasoning_effort,
             cannot_stream: AtomicBool::new(false),
-            http: reqwest::Client::builder().timeout(Duration::from_secs(600)).build()?,
+            http: match is_here {
+                true => on_this_computer(http),
+                false => http,
+            }
+            .build()?,
         })
     }
 }
@@ -105,7 +123,7 @@ impl Provider for OpenAiCompatProvider {
             return if is_event_stream(&response) {
                 read_stream(response, on_text).await
             } else {
-                parse_response(&response.text().await?)
+                parse_response(&whole_text(response).await?)
             };
         }
         let status = response.status();
@@ -135,8 +153,12 @@ impl OpenAiCompatProvider {
 
     /// Everything but the model, which `send` fills in.
     fn body(&self, request: &ChatRequest<'_>) -> Value {
+        let mut messages = to_wire_messages(request.system, request.messages);
+        if self.endpoint.starts_with(GEMINI) {
+            sign_for_gemini(&mut messages);
+        }
         let mut body = json!({
-            "messages": to_wire_messages(request.system, request.messages),
+            "messages": messages,
             "max_tokens": request.max_tokens,
         });
         if !request.tools.is_empty() {
@@ -217,10 +239,15 @@ impl OpenAiCompatProvider {
         if let Some(key) = &self.api_key {
             request = request.bearer_auth(key);
         }
-        request
-            .send()
-            .await
-            .with_context(|| format!("could not reach {}", self.endpoint))
+        request.send().await.map_err(|err| {
+            // Not one that's only slow: it has the request, and may be at work on it.
+            let is_lost = err.is_connect() || (err.is_request() && !err.is_timeout());
+            let err = anyhow::Error::from(err).context(format!("could not reach {}", self.endpoint));
+            match is_lost {
+                true => NotReached(format!("{err:#}")).into(),
+                false => err,
+            }
+        })
     }
 
     async fn whole(&self, body: &Value) -> Result<ChatResponse> {
@@ -229,7 +256,7 @@ impl OpenAiCompatProvider {
         if !status.is_success() {
             return Err(self.refused(status, &response.text().await.unwrap_or_default()));
         }
-        parse_response(&response.text().await?)
+        parse_response(&whole_text(response).await?)
     }
 
     fn refused(&self, status: StatusCode, text: &str) -> anyhow::Error {
@@ -331,11 +358,40 @@ fn is_event_stream(response: &Response) -> bool {
         .is_some_and(|value| value.starts_with("text/event-stream"))
 }
 
+/// The line broke before the reply was whole.
+fn broken_off(err: reqwest::Error) -> anyhow::Error {
+    let is_slow = err.is_timeout();
+    let err = anyhow::Error::from(err).context("the model server stopped mid-reply");
+    match is_slow {
+        true => err,
+        false => NotReached(format!("{err:#}")).into(),
+    }
+}
+
+async fn whole_text(response: Response) -> Result<String> {
+    response.text().await.map_err(broken_off)
+}
+
+/// Gemini checks the calls since the user's last message, and of each step the first one.
+fn sign_for_gemini(messages: &mut [Value]) {
+    let turn = messages.iter().rposition(|message| message["role"] == "user");
+    for message in messages.iter_mut().skip(turn.unwrap_or_default()) {
+        let Some(calls) = message.get_mut("tool_calls").and_then(Value::as_array_mut) else {
+            continue;
+        };
+        if calls.iter().all(|call| call.get("extra_content").is_none())
+            && let Some(first) = calls.first_mut()
+        {
+            first["extra_content"] = json!({ "google": { "thought_signature": UNSIGNED } });
+        }
+    }
+}
+
 /// Reads server-sent events: lines of `data: {json}`, ending with `data: [DONE]`.
 async fn read_stream(mut response: Response, on_text: OnText<'_>) -> Result<ChatResponse> {
     let mut reply = StreamedReply::default();
     let mut unread: Vec<u8> = Vec::new();
-    while let Some(chunk) = response.chunk().await.context("the model server stopped mid-reply")? {
+    while let Some(chunk) = response.chunk().await.map_err(broken_off)? {
         unread.extend_from_slice(&chunk);
         // A chunk can end anywhere, even inside a letter, so only whole lines are read.
         while let Some(end) = unread.iter().position(|byte| *byte == b'\n') {
@@ -431,7 +487,7 @@ impl StreamedReply {
     fn finish(self) -> Result<ChatResponse> {
         // Without either, the connection was cut: half an answer must not pass for a whole one.
         if !self.done && self.finish_reason.is_none() {
-            bail!("the model server's reply ended early");
+            bail!(NotReached("the model server's reply ended early".into()));
         }
         let calls = self.calls.into_iter().map(|(_, call)| call).collect();
         Ok(assemble(
@@ -788,6 +844,27 @@ mod tests {
         assert_eq!(call["id"], "function-call-1");
         assert_eq!(call["extra_content"], json!({"google": {"thought_signature": "c2ln"}}));
         assert_eq!(wire[2]["tool_calls"].as_array().unwrap().len(), 1);
+    }
+
+    /// Google refuses a call without a signature, and a local model that stood in never makes one.
+    #[test]
+    fn calls_of_another_model_are_marked_for_gemini() {
+        let call = |id: &str| json!({"id": id, "type": "function"});
+        let signed = json!({"id": "b", "extra_content": {"google": {"thought_signature": "s"}}});
+        let mut messages = vec![
+            json!({"role": "user", "content": "Before"}),
+            json!({"role": "assistant", "tool_calls": [call("old")]}),
+            json!({"role": "user", "content": "Now"}),
+            json!({"role": "assistant", "tool_calls": [signed, call("c")]}),
+            json!({"role": "tool", "content": "1"}),
+            json!({"role": "assistant", "tool_calls": [call("d"), call("e")]}),
+        ];
+        let before = messages.clone();
+        sign_for_gemini(&mut messages);
+        assert_eq!(messages[..5], before[..5]);
+        let calls = &messages[5]["tool_calls"];
+        assert_eq!(calls[0]["extra_content"]["google"]["thought_signature"], UNSIGNED);
+        assert!(calls[1].get("extra_content").is_none());
     }
 
     #[test]

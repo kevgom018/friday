@@ -6,6 +6,9 @@ default_provider = "gemini"
 # Which one to use once private content, such as email or grades, is in a conversation.
 # Leave it out to use the same one. With "ollama" it stays on this computer.
 # private_provider = "ollama"
+# Which one answers while the internet is down. It has to be on this computer.
+# Leave it out to wait for the internet.
+# offline_provider = "ollama"
 
 [assistant]
 name = "Friday"

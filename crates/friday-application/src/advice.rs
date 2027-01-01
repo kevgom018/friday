@@ -283,6 +283,7 @@ async fn ask(models: &Models, private: &PrivateSources, instructions: &str, item
             messages: &[Message::user(vec![ContentBlock::Text { text: item.to_string() }])],
             tools: &[],
             max_tokens: MAX_TOKENS,
+            on_stand_in: None,
         })
         .await?;
     Ok(text_of(&reply.content))

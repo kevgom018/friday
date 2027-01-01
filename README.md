@@ -34,8 +34,8 @@ the Mail app, read-only; and the planner, which can copy the plan to a Google ca
 off by default. Your iPhone can use Friday too, over your own private network, and backups are made every night, encrypted,
 and an encrypted copy in your own Supabase project is always up to date;
 all three are off until you turn them on. Not tried for real yet: Google's servers for AI agents, deleting events there,
-notifications on an iPhone, and Supabase itself. Phase 11 is being built: another computer can already take over from the copy, and next is a local model for when
-the internet is down. See [docs/plan.md](docs/plan.md).
+notifications on an iPhone, and Supabase itself. Another computer can take over from the copy, and
+a model on your computer can answer while the internet is down. Phase 11 is almost done. See [docs/plan.md](docs/plan.md).
 
 ## Quick start
 

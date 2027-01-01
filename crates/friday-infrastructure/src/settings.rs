@@ -235,6 +235,7 @@ impl SettingsRepository for TomlSettings {
             set(root, "default_provider", name);
         }
         change(root, "private_provider", &changes.private_provider);
+        change(root, "offline_provider", &changes.offline_provider);
         for (provider, model) in &changes.models {
             // A provider that only exists in the built-in defaults has no table to edit.
             let providers = table(root, "providers")?;

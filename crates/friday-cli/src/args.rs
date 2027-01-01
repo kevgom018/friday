@@ -461,6 +461,10 @@ pub struct SettingsFields {
     /// usual one.
     #[arg(long)]
     pub private_provider: Option<String>,
+    /// Use this provider while the usual one can't be reached. It has to be on this computer, such as
+    /// ollama. "" waits for the internet.
+    #[arg(long)]
+    pub offline_provider: Option<String>,
     /// The model of that provider, or of the current one.
     #[arg(long)]
     pub model: Option<String>,

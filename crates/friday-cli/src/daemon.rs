@@ -5,7 +5,7 @@ use friday_infrastructure::launch::{self, Launch};
 use friday_protocol::{AssistantState, ClientMessage, DaemonMessage, Event, KeySource, WorkItem};
 
 use crate::link::{Link, Place, expect_ok, unexpected};
-use crate::render::{dim, local_time, short};
+use crate::render::{dim, local_time, short, stands_in};
 use crate::{backups, cloud, devices, integrations};
 
 pub async fn status(place: &Place) -> Result<()> {
@@ -20,6 +20,7 @@ pub async fn status(place: &Place) -> Result<()> {
             provider,
             model,
             used_up,
+            unreachable,
             version,
             protocol,
             search_key,
@@ -34,6 +35,9 @@ pub async fn status(place: &Place) -> Result<()> {
                 AssistantState::Ready => {}
                 AssistantState::Loading => println!("Loading the model provider…"),
                 AssistantState::NeedsSetup => println!("Friday can't answer yet: {}", problem.unwrap_or_default()),
+            }
+            if let Some(usual) = &unreachable {
+                println!("note        {}; Friday keeps trying {usual}", stands_in(&model, usual));
             }
             for gone in &used_up {
                 println!(
@@ -104,6 +108,11 @@ fn describe(event: &Event) -> Option<String> {
             source,
         } => said(conversation, format!("you ({source})> {text}")),
         Event::Text { conversation, text } => said(conversation, format!("friday> {text}")),
+        Event::StandIn {
+            conversation,
+            model,
+            instead_of,
+        } => said(conversation, dim(&stands_in(model, instead_of))),
         Event::ToolStarted {
             conversation,
             name,

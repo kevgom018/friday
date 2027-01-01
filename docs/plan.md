@@ -297,7 +297,7 @@ Keep a continuous, encrypted copy of Friday's data in Supabase, without making h
 | B | Encryption, the script for Postgres, and sending; on, off and status in both clients | Done; not tried with Supabase itself |
 | C | Comparing both sides, warnings about space, restored backups, another passphrase or key | Done |
 | D | Taking over on another computer, and the old one only reading ([ADR 0048](decisions/0048-taking-over-on-another-computer.md)) | Done; not tried with Supabase itself |
-| E | A local model when the internet is down | Planned |
+| E | A local model when the internet is down ([ADR 0049](decisions/0049-a-local-model-without-internet.md)) | Done; not tried with a real Ollama |
 | F | Everything together offline and with two computers, a security review, and measuring | Planned |
 
 - **Done when** a Friday without network still chats with a local model, searches and changes tasks, and everything arrives

@@ -117,6 +117,9 @@ Key properties of the loop (`crates/friday-application/src/agent.rs`):
   begun. For Claude, the SDK does this. When a Gemini model's requests for the day are used up, the
   adapter sends the same request to the next model in the provider's list; which one that is, is the
   domain's `Lineup` ([ADR 0036](decisions/0036-the-next-model-at-the-daily-limit.md)).
+- **Without a connection, a model on this computer can answer.** `WithStandIn` in `friday-application` is a provider
+  around two others, so the loop doesn't know. An adapter reports a failed connection as `NotReached`; the
+  domain's `Reach` says when to try the usual model again ([ADR 0049](decisions/0049-a-local-model-without-internet.md)).
 - **A failure keeps the progress.** A turn's messages are saved when it ends. If the model call
   fails, the reply is cut off at `max_tokens` or the steps run out, the messages up to the last tool
   results are saved, and the same question carries on from there. Stopped turns save nothing, and
@@ -293,6 +296,7 @@ switch providers ([ADR 0003](decisions/0003-provider-abstraction.md)).
 | --- | --- | --- |
 | `claude.rs` | Claude API | Official `anthropic` SDK, beta Messages endpoint with server-side refusal fallbacks; `effort` setting. |
 | `openai_compat.rs` | Gemini, Ollama, vLLM, OpenAI, LM Studio | `/chat/completions`; `reasoning_effort`; tool-call `extra_content` round-trips. |
+| `local.rs` | The one that stands in without internet | Around `openai_compat.rs`. Asks Ollama before each request whether the model runs here and can use tools. |
 
 ## The daemon
 

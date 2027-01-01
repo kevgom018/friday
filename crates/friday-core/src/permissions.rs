@@ -231,6 +231,7 @@ fn device_may_see(event: &Event) -> bool {
         Event::TurnStarted { .. }
         | Event::TextDelta { .. }
         | Event::Text { .. }
+        | Event::StandIn { .. }
         | Event::ToolStarted { .. }
         | Event::ToolFinished { .. }
         | Event::ConfirmRequested { .. }

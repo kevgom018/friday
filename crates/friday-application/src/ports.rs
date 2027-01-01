@@ -12,7 +12,7 @@ use friday_domain::conversations::{ConversationId, PrivateSources};
 use friday_domain::events::DomainEvent;
 use friday_domain::integrations::{Account, FoundCalendar, FoundMailAccount, IntegrationName};
 use friday_domain::messages::{ContentBlock, Message};
-use friday_domain::models::UsedUp;
+use friday_domain::models::{StandIn, UsedUp};
 use friday_domain::planning::{Leftover, Seen, Watch, Write};
 use friday_domain::schedule::{EventImport, ImportedEvent};
 use friday_domain::settings::IntegrationSettings;
@@ -32,11 +32,14 @@ pub struct ToolSpec {
     pub input_schema: Value,
 }
 
+#[derive(Clone, Copy)]
 pub struct ChatRequest<'a> {
     pub system: &'a str,
     pub messages: &'a [Message],
     pub tools: &'a [ToolSpec],
     pub max_tokens: u32,
+    /// Told before a model on this computer is asked in the place of this one (`stand_in.rs`).
+    pub on_stand_in: Option<&'a (dyn Fn(StandIn) + Send + Sync)>,
 }
 
 #[derive(Debug, Clone)]
@@ -68,6 +71,10 @@ pub trait Provider: Send + Sync {
     }
     fn key_source(&self) -> KeySource {
         KeySource::None
+    }
+    /// The model that couldn't be reached the last time, while another one on this computer answers.
+    fn unreachable(&self) -> Option<String> {
+        None
     }
     /// Sends a request and waits for the whole reply.
     async fn chat(&self, request: ChatRequest<'_>) -> Result<ChatResponse>;

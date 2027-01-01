@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use anyhow::{Context, Result, bail};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
+use url::{Host, Url};
 
 use crate::backups::{BackupChanges, BackupSettings};
 use crate::cloud::CloudSettings;
@@ -25,6 +26,10 @@ pub struct Settings {
     /// uses the default one.
     #[serde(default)]
     pub private_provider: Option<String>,
+    /// A provider on this computer that answers while the usual one can't be reached. Missing means that
+    /// Friday waits for the internet.
+    #[serde(default)]
+    pub offline_provider: Option<String>,
     #[serde(default)]
     pub assistant: AssistantSettings,
     #[serde(default = "default_providers")]
@@ -331,6 +336,7 @@ impl Default for Settings {
         Self {
             default_provider: default_provider_name(),
             private_provider: None,
+            offline_provider: None,
             assistant: AssistantSettings::default(),
             providers: default_providers(),
             search: SearchSettings::default(),
@@ -366,12 +372,30 @@ impl Settings {
         if let Some(name) = &self.private_provider {
             self.provider(name).context("private_provider")?;
         }
+        self.check_offline_provider().context("offline_provider")?;
         self.planner.preferences()?;
         self.backup.check().context("[backup]")?;
         self.cloud.check().context("[cloud]")?;
         self.remote.check().context("[remote]")?;
         if let Some(account) = self.integrations.keys().find_map(Account::of) {
             bail!("[integrations.{account}] has the name of an account Friday reads by herself; give it another name");
+        }
+        Ok(())
+    }
+
+    /// It gets private content too, which may never leave this computer that way.
+    fn check_offline_provider(&self) -> Result<()> {
+        let Some(name) = &self.offline_provider else {
+            return Ok(());
+        };
+        let provider = self.provider(name)?;
+        if !provider.is_here() {
+            bail!("`{name}` isn't on this computer: its `base_url` has to be at localhost or 127.0.0.1");
+        }
+        let others = provider.fallback_models().unwrap_or_default();
+        let models = others.iter().map(String::as_str).chain([provider.model()]);
+        if let Some(model) = models.into_iter().find(|model| is_cloud_model(model)) {
+            bail!("`{model}` runs in Ollama's cloud, not on this computer; choose one that you have downloaded");
         }
         Ok(())
     }
@@ -384,7 +408,29 @@ impl Settings {
     }
 }
 
+/// Ollama offers models of its own servers under the address of this computer, named `gemma4:cloud` or
+/// `gpt-oss:120b-cloud`. The adapter also asks Ollama, for those that were given another name.
+fn is_cloud_model(model: &str) -> bool {
+    let tag = model.trim().rsplit_once(':').map(|(_, tag)| tag);
+    tag.is_some_and(|tag| tag == "cloud" || tag.ends_with("-cloud"))
+}
+
 impl ProviderSettings {
+    /// Whether its server is on this computer, so that nothing leaves it.
+    pub fn is_here(&self) -> bool {
+        let Self::OpenaiCompatible { base_url, .. } = self else {
+            return false;
+        };
+        let Ok(url) = Url::parse(base_url) else { return false };
+        matches!(url.scheme(), "http" | "https")
+            && match url.host() {
+                Some(Host::Domain(name)) => name == "localhost",
+                Some(Host::Ipv4(address)) => address.is_loopback(),
+                Some(Host::Ipv6(address)) => address.is_loopback(),
+                None => false,
+            }
+    }
+
     pub fn model(&self) -> &str {
         match self {
             Self::Anthropic { model, .. } | Self::OpenaiCompatible { model, .. } => model,
@@ -457,6 +503,7 @@ fn default_providers() -> BTreeMap<String, ProviderSettings> {
 pub struct SettingsChanges {
     pub default_provider: Option<String>,
     pub private_provider: Change<String>,
+    pub offline_provider: Change<String>,
     /// New models, by provider.
     pub models: BTreeMap<String, String>,
     /// New lists of the models that take over at the daily limit, by provider.
@@ -505,6 +552,9 @@ impl Settings {
             self.provider(name)?;
         }
         changes.private_provider.clone().apply(&mut settings.private_provider);
+        changes.offline_provider.clone().apply(&mut settings.offline_provider);
+        // Also when only the model of that provider changed.
+        settings.check_offline_provider()?;
         if let Some(name) = &changes.assistant_name {
             if name.trim().is_empty() {
                 bail!("the assistant needs a name");
@@ -585,6 +635,63 @@ mod tests {
             },
         ] {
             assert!(settings.edited(&bad).is_err());
+        }
+    }
+
+    /// What the offline provider gets may be private, so nothing that looks local but isn't may pass.
+    #[test]
+    fn only_a_model_on_this_computer_stands_in() {
+        let with = |base_url: &str, model: &str| {
+            let mut settings = Settings::default();
+            let local = ProviderSettings::OpenaiCompatible {
+                base_url: base_url.into(),
+                model: model.into(),
+                fallback_models: vec![],
+                api_key_env: None,
+                reasoning_effort: None,
+            };
+            settings.providers.insert("local".into(), local);
+            settings.edited(&SettingsChanges {
+                offline_provider: Change::Set("local".into()),
+                ..Default::default()
+            })
+        };
+        for here in [
+            "http://localhost:11434/v1",
+            "http://LOCALHOST/v1",
+            "http://127.0.0.1:8000/v1",
+            "http://[::1]:8000/v1",
+        ] {
+            assert!(with(here, "qwen3:8b").is_ok(), "{here}");
+        }
+        for elsewhere in [
+            "http://gpu-box.local:8000/v1",
+            "http://192.168.1.5:11434/v1",
+            "http://0.0.0.0:11434/v1",
+            "http://localhost.example.com/v1",
+            "http://localhost@example.com/v1",
+            "http://127.0.0.1@example.com/v1",
+            "https://ollama.com/v1",
+            "localhost:11434",
+            "",
+        ] {
+            assert!(with(elsewhere, "qwen3:8b").is_err(), "{elsewhere}");
+        }
+        for model in ["gemma4:cloud", "gpt-oss:120b-cloud"] {
+            assert!(with("http://localhost:11434/v1", model).is_err(), "{model}");
+        }
+        let chosen = with("http://localhost:11434/v1", "qwen3:8b").unwrap();
+        let to_cloud = SettingsChanges {
+            models: BTreeMap::from([("local".into(), "gemma4:cloud".into())]),
+            ..Default::default()
+        };
+        assert!(chosen.edited(&to_cloud).is_err(), "not later either");
+        for name in ["claude", "gemini", "nope"] {
+            let change = SettingsChanges {
+                offline_provider: Change::Set(name.into()),
+                ..Default::default()
+            };
+            assert!(Settings::default().edited(&change).is_err(), "{name}");
         }
     }
 

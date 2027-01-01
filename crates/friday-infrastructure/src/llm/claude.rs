@@ -16,6 +16,7 @@ use serde_json::{Value, json};
 use friday_application::ports::{ChatRequest, ChatResponse, KeySource, OnText, Provider, SecretStore};
 use friday_domain::assistant::{StopReason, TurnedDown, Usage};
 use friday_domain::messages::{ContentBlock, Message};
+use friday_domain::models::NotReached;
 
 use super::ToolWire;
 use super::openai_compat::TOOL_CALL_EXTRA;
@@ -168,7 +169,16 @@ impl Provider for ClaudeProvider {
 fn failed(err: impl Into<::anthropic::Error>) -> anyhow::Error {
     let err = err.into();
     let status = err.status().map(|status| status.as_u16());
+    // The SDK has tried again a few times by then.
+    let is_lost = match &err {
+        ::anthropic::Error::Connection(_) => true,
+        ::anthropic::Error::Timeout(timeout) => timeout.is_connect(),
+        _ => false,
+    };
     let err = anyhow::Error::from(err).context("the Claude API request failed");
+    if is_lost {
+        return NotReached(format!("{err:#}")).into();
+    }
     match status {
         // About the request itself. The others, such as "overloaded", are worth another try.
         Some(400 | 413 | 422) => TurnedDown(format!("{err:#}")).into(),

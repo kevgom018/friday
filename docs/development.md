@@ -174,6 +174,12 @@ during a test to have it closed, refusing or hanging; what it was asked is in th
 `mail.applescript`: tests only compile that one, on a Mac, and check that it changes nothing. After you change the script, run
 `fridayd check-mail` ([how](operations.md#connect-mail-on-this-mac)) on your own account, with its owner's permission.
 
+### Test without internet
+
+`Scratch::with_local_model` puts the usual model and the private one at the other end of a `Line` that a test can `cut`, and adds a third
+on this computer that stands in. `Script::show` makes the pretend server Ollama, and says what it tells about its models.
+`Supabase::cut` does the same to the line of the cloud copy.
+
 ### Test something that uses the web
 
 `friday-testkit` answers searches at `POST /search` with what the `Script` was given, and never

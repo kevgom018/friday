@@ -29,10 +29,11 @@ use friday_application::integrations::{IntegrationService, Toolbox};
 use friday_application::mail::MailService;
 use friday_application::notifications::NotificationService;
 use friday_application::planning::{CopyService, ModelSource, PlanService, Records};
-use friday_application::ports::{Clock, EventPublisher, Models, SecretStore, SystemClock, ToolRegistry};
+use friday_application::ports::{Clock, EventPublisher, Models, Provider, SecretStore, SystemClock, ToolRegistry};
 use friday_application::schedule::ScheduleService;
 use friday_application::sent::SentMessages;
 use friday_application::settings::SettingsService;
+use friday_application::stand_in::WithStandIn;
 use friday_application::titles::TitleService;
 use friday_application::turns::TurnService;
 use friday_application::web::{KnownAddresses, WebService};
@@ -369,10 +370,10 @@ impl Friday {
 
     async fn build_agent(&self) -> Result<Loaded> {
         let settings = self.settings.load().await?;
-        let (models, search) = {
+        let (usual_models, models, search) = {
             // Reading a key can block while macOS asks the user, so it gets its own thread.
-            let (settings, secrets) = (settings.clone(), self.secrets.clone());
-            tokio::task::spawn_blocking(move || adapters(&settings, secrets.as_ref())).await??
+            let (settings, secrets, clock) = (settings.clone(), self.secrets.clone(), self.clock.clone());
+            tokio::task::spawn_blocking(move || adapters(&settings, secrets.as_ref(), &clock)).await??
         };
         let search_key = search.key_source();
         let web = Arc::new(WebService::new(
@@ -401,6 +402,7 @@ impl Friday {
         );
         Ok(Loaded {
             agent: Arc::new(agent),
+            usual_models,
             web,
             search_key,
         })
@@ -410,20 +412,45 @@ impl Friday {
 #[async_trait]
 impl ModelSource for Friday {
     async fn models(&self) -> Result<Models> {
-        Ok(self.agent().await?.models().clone())
+        // Suggestions can wait for the usual models, so a local one isn't kept busy with them.
+        self.agent().await?;
+        self.assistant
+            .usual_models()
+            .context("the settings have just changed; try again")
     }
 }
 
-/// The adapters that need keys.
-fn adapters(settings: &Settings, secrets: &dyn SecretStore) -> Result<(Models, Tavily)> {
+/// The adapters that need keys: the models, the same ones with a local model that stands in for them, and the
+/// search.
+fn adapters(
+    settings: &Settings,
+    secrets: &dyn SecretStore,
+    clock: &Arc<dyn Clock>,
+) -> Result<(Models, Models, Tavily)> {
     let provider = |name: &str| llm::build_provider(name, settings.provider(name)?, secrets);
     let private = settings.private_provider.as_ref();
     let models = Models {
         usual: provider(&settings.default_provider)?,
         private: private.map(|name| provider(name)).transpose()?,
     };
+    let with_local = match &settings.offline_provider {
+        None => models.clone(),
+        Some(local) => {
+            let stand_in = llm::build_local(local, settings.provider(local)?, secrets)?;
+            let aided = |provider: &Arc<dyn Provider>| -> Arc<dyn Provider> {
+                match provider.name() == local {
+                    true => stand_in.clone(),
+                    false => Arc::new(WithStandIn::new(provider.clone(), stand_in.clone(), clock.clone())),
+                }
+            };
+            Models {
+                usual: aided(&models.usual),
+                private: models.private.as_ref().map(aided),
+            }
+        }
+    };
     let search = match settings.search.kind {
         SearchKind::Tavily => Tavily::new(&settings.search, secrets)?,
     };
-    Ok((models, search))
+    Ok((models, with_local, search))
 }

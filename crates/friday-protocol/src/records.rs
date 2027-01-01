@@ -728,6 +728,10 @@ pub struct Settings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub private_provider: Option<String>,
+    /// Answers while the usual one can't be reached. Missing means that Friday waits for the internet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub offline_provider: Option<String>,
     pub providers: Vec<ProviderInfo>,
     /// The keys Friday can use. Never the keys themselves, nor whether they're saved.
     #[serde(default)]
@@ -799,6 +803,9 @@ pub struct ProviderInfo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub fallback_models: Option<Vec<String>>,
+    /// Whether it runs on this computer. Only such a one can be the `offline_provider`.
+    #[serde(default)]
+    pub is_here: bool,
 }
 
 /// A model whose daily allowance is used up.
@@ -827,9 +834,8 @@ pub struct KeyInfo {
     pub used_for: KeyUse,
 }
 
-/// A missing field is left alone; an empty string clears `private_provider`, `user_name` and
-/// `persona`. A
-/// provider's address isn't here on purpose: changing it could send a key elsewhere.
+/// A missing field is left alone; an empty string clears `private_provider`, `offline_provider`,
+/// `user_name` and `persona`. A provider's address isn't here on purpose: changing it could send a key elsewhere.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(default, deny_unknown_fields)]
@@ -840,6 +846,9 @@ pub struct SettingsChanges {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub private_provider: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub offline_provider: Option<String>,
     /// New models, by provider.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub models: BTreeMap<String, String>,

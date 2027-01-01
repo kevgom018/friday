@@ -249,6 +249,24 @@ since that backup is still in `before-restore-…`.
 **To take back a takeover**, move the files of `before-takeover-…` back as [after a restore](#backups). The copy stays with the last one who took it, so Friday only reads until
 you take over or restore a backup.
 
+## A local model for when the internet is down
+
+Friday can go on with a model on this computer while the usual one can't be reached
+([ADR 0049](decisions/0049-a-local-model-without-internet.md)). With [Ollama](https://ollama.com):
+
+1. Choose a model that [can use tools](https://ollama.com/search?c=tools) and fits in the memory, and get it while there's internet: `ollama pull qwen3:8b`.
+2. **Give it enough context.** With little memory for the model, Ollama uses only 4,096 tokens
+   ([its rules](https://docs.ollama.com/context-length)) and quietly leaves out the rest. Friday's instructions and
+   tools need about that much before you've said anything. 32,768 is a good start: in Ollama's app, move the slider for the context length in the settings. If you
+   start it in a terminal: `OLLAMA_CONTEXT_LENGTH=32768 ollama serve`. More context needs more memory.
+3. Check that `friday.toml` has it under `[providers.ollama]` with that model; the example file does.
+4. Turn it on: `friday settings set --offline-provider ollama`, or Settings → Assistant → When the internet is down.
+5. Try it: turn off Wi-Fi and ask something. The chat says which model answers. `ollama ps` shows the context that it got, and whether it
+   runs on the graphics processor.
+
+Ollama has to be running when you need it, so let it start at login. To make sure that it never uses its own cloud, set
+`OLLAMA_NO_CLOUD=1` ([its FAQ](https://docs.ollama.com/faq)). Friday refuses such models anyway.
+
 ## Connect Google
 
 Once, about five minutes ([why a client of your own](decisions/0026-google-sign-in.md)):
@@ -515,5 +533,9 @@ The app uses the same variables, and may run next to your usual one:
 | The phone says that it isn't paired any more | Its access was taken away, it wasn't used for 90 days, or a backup was restored. Pair it again. |
 | "another computer has taken over, so Friday only reads here" | That's what happened, or this folder was copied from another computer. [Take over here](#take-over-on-another-computer), or use the other one. |
 | `fridayd` doesn't start after a restore or a takeover | Its log says why. The backup is in `restoring` in the data folder, and the old files are there or in `before-restore-…` (or `before-takeover-…`). Starting it again goes on where it stopped. |
+| "can't be reached, and neither can … on this computer" | There's no internet, and the local model's server isn't running. Start Ollama. |
+| The local model "can't use tools" or "runs in Ollama's cloud" | Choose [another model](#a-local-model-for-when-the-internet-is-down): `friday settings set --provider ollama --model …`, and then set the usual provider again. |
+| The local model forgets what you said, or ignores its tools | It probably has too little context: `ollama ps` shows how much. [Give it more](#a-local-model-for-when-the-internet-is-down). |
+| `friday status` says that the usual model can't be reached, but there's internet | Ask something: a minute after the last failure, Friday tries it again. If it stays like this, the model's server is down. |
 | qwen3 on Ollama takes minutes to answer | It's thinking silently. Set `reasoning_effort = "none"` for that provider. |
 | A key in the shell profile isn't picked up by the service | launchd and systemd don't read your shell profile. Use `friday auth set` instead. |

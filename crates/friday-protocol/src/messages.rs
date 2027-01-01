@@ -378,6 +378,11 @@ pub enum DaemonMessage {
     Text {
         text: String,
     },
+    /// The usual model can't be reached, so `model` on this computer answers.
+    StandIn {
+        model: String,
+        instead_of: String,
+    },
     ToolStarted {
         name: String,
         input: Value,
@@ -433,6 +438,11 @@ pub enum DaemonMessage {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         #[cfg_attr(test, ts(optional, as = "Option<Vec<UsedUpModel>>"))]
         used_up: Vec<UsedUpModel>,
+        /// The usual model, if it couldn't be reached the last time. Then `model` is the one on this computer
+        /// that answers instead.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        unreachable: Option<String>,
         /// Where the provider's key was found. Missing until the assistant has loaded.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(test, ts(optional))]
@@ -614,6 +624,12 @@ pub enum Event {
     Text {
         conversation: String,
         text: String,
+    },
+    /// The usual model can't be reached, so `model` on this computer answers.
+    StandIn {
+        conversation: String,
+        model: String,
+        instead_of: String,
     },
     ToolStarted {
         conversation: String,

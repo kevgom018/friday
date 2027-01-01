@@ -84,6 +84,7 @@ The words Friday's code, docs and interfaces use, each with one meaning
 | **Agent loop** | Send the conversation to the model, run the tools it asks for, send the results back, repeat until it answers. |
 | **Tool** | Something Friday can do, described to the model with a JSON Schema. |
 | **Provider** | A model backend: Gemini, Claude, Ollama, vLLM. Configured in `friday.toml`. |
+| **Stand-in** | A model on this computer that answers while the usual one can't be reached. In the settings, `offline_provider`. |
 
 **Approvals and audit**
 

@@ -52,6 +52,7 @@ api_key_env = "GEMINI_API_KEY"
 | --- | --- | --- |
 | `default_provider` | `"gemini"` | The provider Friday uses. Must name an entry under `[providers]`, or loading fails. |
 | `private_provider` | none | The provider for conversations with private content in them, such as email or grades. Without it, that's `default_provider` too. If it fails, Friday doesn't fall back to the other one ([ADR 0023](decisions/0023-private-conversations.md)). |
+| `offline_provider` | none | The provider that answers while the one that should can't be reached, also in private conversations. Its `base_url` has to be on this computer (`localhost`, `127.0.0.1` or `[::1]`), and its model can't be one of Ollama's cloud, or loading fails. Without it, Friday waits for the internet ([ADR 0049](decisions/0049-a-local-model-without-internet.md), [setting it up](operations.md#a-local-model-for-when-the-internet-is-down)). |
 
 ### [assistant]
 

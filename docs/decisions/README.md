@@ -68,6 +68,7 @@ accident.
 | [0046](0046-mail-through-the-mac.md) | Mail that Friday can't reach herself comes through Apple's Mail app | Accepted |
 | [0047](0047-an-encrypted-copy-in-supabase.md) | SQLite stays the main copy, and Supabase gets an encrypted one | Accepted (Phase 11) |
 | [0048](0048-taking-over-on-another-computer.md) | Another computer takes over with the whole copy, and the old one only reads | Accepted (Phase 11) |
+| [0049](0049-a-local-model-without-internet.md) | A model on this computer answers while the usual one can't be reached | Accepted (Phase 11) |
 
 ## Template
 

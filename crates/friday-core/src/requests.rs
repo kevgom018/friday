@@ -34,6 +34,7 @@ pub async fn answer(friday: &Arc<Friday>, caller: &Caller, request: ClientMessag
                 provider: status.provider,
                 model: status.model,
                 used_up: status.used_up.into_iter().map(convert::used_up).collect(),
+                unreachable: status.unreachable,
                 key: status.key.map(convert::key_source),
                 search_key: status.search_key.map(convert::key_source),
                 backup: match caller.is_device() {

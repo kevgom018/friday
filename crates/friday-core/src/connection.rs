@@ -13,6 +13,7 @@ use friday_application::agent::{AgentEvent, Stopped, TurnObserver};
 use friday_application::sent::Place;
 use friday_application::turns::ActiveTurn;
 use friday_domain::conversations::ConversationId;
+use friday_domain::models::StandIn;
 use friday_protocol::{ClientMessage, DaemonMessage, Event};
 use tokio::sync::{broadcast, mpsc};
 use tokio::task::JoinHandle;
@@ -288,6 +289,17 @@ impl TurnObserver for Relay {
             AgentEvent::Text(text) => (
                 DaemonMessage::Text { text: text.clone() },
                 Event::Text { conversation, text },
+            ),
+            AgentEvent::StandIn(StandIn { model, instead_of, .. }) => (
+                DaemonMessage::StandIn {
+                    model: model.clone(),
+                    instead_of: instead_of.clone(),
+                },
+                Event::StandIn {
+                    conversation,
+                    model,
+                    instead_of,
+                },
             ),
             AgentEvent::ToolStarted { name, input } => (
                 DaemonMessage::ToolStarted {

@@ -269,9 +269,9 @@ capabilities! {
         app: "Settings",
     }
     EditSettings {
-        title: "Change provider, provider for private content, model, names, persona, and how to plan",
+        title: "Change provider, provider for private content, the one for when the internet is down, model, names, persona, and how to plan",
         messages: ["update_settings"],
-        cli: ["settings set --provider claude --private-provider ollama --model claude-x --fallback-models claude-y,claude-z --name Friday --user-name boss --persona ''",
+        cli: ["settings set --provider claude --private-provider ollama --offline-provider ollama --model claude-x --fallback-models claude-y,claude-z --name Friday --user-name boss --persona ''",
             "settings set --study-hours 09:00-21:00 --study-on sat=10:00-14:00 --study-on sun=off --longest-block 90 --shortest-block 30 --break 15 --daily-limit 180 --buffer 24 --suggest off"],
         app: "Settings",
     }

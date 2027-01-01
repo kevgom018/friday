@@ -4,6 +4,7 @@
 
 mod agenda;
 mod letters;
+mod line;
 mod mcp;
 mod postgres;
 
@@ -21,6 +22,7 @@ use tokio::net::{TcpListener, TcpStream, UnixStream};
 
 pub use agenda::{Agenda, Deleting, FRIDAY};
 pub use letters::Letters;
+pub use line::Line;
 pub use postgres::{COPY_PASSWORD, Supabase};
 
 /// A request's headers, with their names in lower case.
@@ -38,6 +40,8 @@ pub struct Script {
     offered: Arc<Mutex<Vec<String>>>,
     /// Which model each request was for, in order.
     asked: Arc<Mutex<Vec<String>>>,
+    /// What Ollama says about its models, if the pretend model is one of them.
+    shown: Arc<Mutex<Option<Value>>>,
     /// What the search service finds, whatever the search.
     results: Arc<Mutex<Value>>,
     searches: Arc<Mutex<Vec<Value>>>,
@@ -103,6 +107,11 @@ impl Script {
     /// The names of the tools the model could use the last time it was asked.
     pub fn offered(&self) -> Vec<String> {
         self.offered.lock().unwrap().clone()
+    }
+
+    /// Be Ollama, which says this about each model.
+    pub fn show(&self, about: Value) {
+        *self.shown.lock().unwrap() = Some(about);
     }
 
     pub fn asked(&self) -> Vec<String> {
@@ -281,6 +290,12 @@ pub async fn fake_services(script: Script) -> u16 {
                         let (status, answer) =
                             script.answer_as_service(&head, &headers, &String::from_utf8(body).unwrap());
                         send(&mut stream, &status, &answer).await;
+                        continue;
+                    }
+                    if head.starts_with("POST /api/show ") {
+                        let shown = script.shown.lock().unwrap().clone();
+                        let status = shown.as_ref().map_or("404 Not Found", |_| "200 OK");
+                        send(&mut stream, status, &shown.unwrap_or_default().to_string()).await;
                         continue;
                     }
                     let request: Value = serde_json::from_slice(&body).unwrap();
@@ -463,6 +478,27 @@ impl Scratch {
         let program = scratch.dir.path().join(PRETEND_OSASCRIPT);
         scratch.configure(&format!("[mail]\ntest_program = {program:?}\n"));
         scratch
+    }
+
+    /// The usual model and the private one are at the other end of a line that can be cut. A third one, on
+    /// this computer, stands in for them. They all read from the same script.
+    pub async fn with_local_model() -> (Self, Line) {
+        let scratch = Self::new().await;
+        let services = scratch.services();
+        let line = Line::to(services.rsplit_once(':').unwrap().1.parse().unwrap()).await;
+        let file = scratch.dir.path().join("friday.toml");
+        let config = std::fs::read_to_string(&file).unwrap();
+        let config = config
+            .replace(&format!("{services}/v1"), &format!("http://127.0.0.1:{}/v1", line.port))
+            .replace(
+                "default_provider = \"fake\"",
+                "default_provider = \"fake\"\nprivate_provider = \"private\"\noffline_provider = \"local\"",
+            );
+        std::fs::write(&file, config).unwrap();
+        scratch.configure(&format!(
+            "[providers.local]\nkind = \"openai_compatible\"\nbase_url = \"{services}/v1\"\nmodel = \"local-1\"\n"
+        ));
+        (scratch, line)
     }
 
     /// Outlook is read from a published calendar, at `/outlook/calendar.ics`.
