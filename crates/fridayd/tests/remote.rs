@@ -58,11 +58,12 @@ impl Browser {
             .map(|(name, value)| format!("{name}: {value}\r\n"))
             .collect();
         let length = body.len();
-        write!(
-            stream,
+        // In one piece. Friday may refuse after the headers and hang up, and a body that comes after that
+        // would reset the connection while the answer is read.
+        let request = format!(
             "{request} HTTP/1.1\r\n{headers}Content-Type: application/json\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n{body}"
-        )
-        .unwrap();
+        );
+        stream.write_all(request.as_bytes()).unwrap();
         let mut answer = String::new();
         stream.read_to_string(&mut answer).unwrap();
         let (head, body) = answer.split_once("\r\n\r\n").expect("an HTTP answer");
