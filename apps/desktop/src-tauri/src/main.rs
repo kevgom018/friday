@@ -50,6 +50,7 @@ fn main() -> anyhow::Result<()> {
             commands::cancel_sign_in,
             commands::save_passphrase,
             commands::cloud_script,
+            commands::cloud_passphrase,
             commands::open_backup,
             commands::restore_backup,
             commands::close_backup,

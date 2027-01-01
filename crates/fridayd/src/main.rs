@@ -187,8 +187,8 @@ mod server {
         friday.load_in_background();
         tokio::spawn(crate::remote::keep_listening(friday.clone()));
         tokio::spawn(friday.notifications().clone().keep_notifying());
-        let cloud = friday.cloud().clone();
-        tokio::spawn(async move { cloud.keep_up_to_date().await });
+        let copied = friday.clone();
+        tokio::spawn(async move { copied.keep_cloud_copy().await });
 
         let mut terminate = signal(SignalKind::terminate())?;
         let ended = loop {

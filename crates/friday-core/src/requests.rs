@@ -14,7 +14,7 @@ use friday_domain::cloud::Seen;
 use friday_domain::conversations::{ConversationQuery, PrivateSources, unfinished_question};
 use friday_infrastructure::accounts::Purpose;
 use friday_infrastructure::backups::PASSPHRASE;
-use friday_infrastructure::cloud::CONNECTION;
+use friday_infrastructure::cloud::{CONNECTION, PASSPHRASE_TO_TAKE_OVER};
 use friday_protocol::{ActiveTurn, ClientMessage, DaemonMessage, PROTOCOL_VERSION};
 
 use crate::convert::{backups, cloud, devices, plan::plan_reply};
@@ -302,7 +302,7 @@ pub async fn answer(friday: &Arc<Friday>, caller: &Caller, request: ClientMessag
             friday.backups.passphrase_changed();
             if name
                 .as_deref()
-                .is_none_or(|name| [CONNECTION, PASSPHRASE].contains(&name))
+                .is_none_or(|name| [CONNECTION, PASSPHRASE, PASSPHRASE_TO_TAKE_OVER].contains(&name))
             {
                 friday.cloud.credentials_changed();
             }
@@ -323,6 +323,15 @@ pub async fn answer(friday: &Arc<Friday>, caller: &Caller, request: ClientMessag
         ClientMessage::TurnOffCloud { delete } => cloud::reply(friday.cloud.turn_off(delete).await?),
         ClientMessage::CheckCloud => cloud::checked(&friday.cloud.check().await?),
         ClientMessage::FindCloud => cloud::found(friday.cloud.find().await?),
+        ClientMessage::ListUnsent => cloud::unsent(friday.cloud.unsent().await?),
+        ClientMessage::TakeOverCloud { seen } => {
+            let taken = friday.cloud.take_over(Seen::parse(&seen)?).await?;
+            friday.apply_restore()?;
+            DaemonMessage::CloudTakenOver {
+                aside: taken.aside,
+                unsent: taken.unsent,
+            }
+        }
         ClientMessage::ReplaceCloud { seen, delete_first } => {
             cloud::reply(friday.cloud.replace(Seen::parse(&seen)?, delete_first).await?)
         }

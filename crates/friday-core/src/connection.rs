@@ -17,7 +17,7 @@ use friday_protocol::{ClientMessage, DaemonMessage, Event};
 use tokio::sync::{broadcast, mpsc};
 use tokio::task::JoinHandle;
 
-use crate::permissions::Caller;
+use crate::permissions::{Caller, changes_something};
 use crate::{Friday, convert, requests};
 
 /// How long the first turn may wait for integrations that are still starting.
@@ -91,6 +91,14 @@ impl Connection {
         }
         if !self.caller.may_send(&message) {
             let message = "this can only be done on the computer that Friday runs on".to_string();
+            return self.send(match self.running_turn() {
+                Some(_) => DaemonMessage::Rejected { message },
+                None => DaemonMessage::Error { message },
+            });
+        }
+        // The records are protected by the database itself. This says it in words, and covers what isn't a record.
+        if changes_something(&message) && !self.friday.may_write().await {
+            let message = "another computer has taken over, so Friday only reads here; `friday cloud` says more".into();
             return self.send(match self.running_turn() {
                 Some(_) => DaemonMessage::Rejected { message },
                 None => DaemonMessage::Error { message },

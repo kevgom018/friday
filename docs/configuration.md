@@ -236,6 +236,7 @@ Or in the app: **Settings → Keys**.
 | `outlook` | UPR Outlook: the calendar link, or Microsoft's sign-in. As `moodle` | Phase 4 |
 | `cloud-copy-key` | The cloud copy. Friday makes this key herself, and the copy has it too, encrypted with your passphrase | Phase 11 |
 | `backup-passphrase` | Backups and the cloud copy. **Keep it somewhere else too**: without it they can't be opened. `friday backup passphrase` changes it | Phase 10 |
+| `cloud-passphrase` | The passphrase of a copy that this computer is taking over, if it isn't the one here. Becomes `backup-passphrase` when that's done | Phase 11 |
 | `supabase` | The connection of the cloud copy, with the password of the role `friday_copy` | Phase 11 |
 | `outlook-client` | The client you registered with Microsoft. As `google-client` | Phase 4 |
 

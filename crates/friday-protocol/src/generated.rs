@@ -49,6 +49,7 @@ fn typescript() -> String {
         CloudState,
         CloudStatus,
         CloudSummary,
+        CloudUnsent,
         CloudWhy,
         ConversationSummary,
         Device,

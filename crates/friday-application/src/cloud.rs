@@ -36,6 +36,8 @@ const LONGEST_RETRY: TimeDelta = TimeDelta::minutes(30);
 const LOOK: TimeDelta = TimeDelta::hours(4);
 /// What an empty database takes up at Supabase, about.
 const EMPTY: u64 = 50_000_000;
+/// How often to try to become the writer while the one before sends something.
+const CLAIMS: usize = 10;
 /// How much to ask for at a time when everything is read.
 const PAGE: u64 = 1_000_000;
 
@@ -96,6 +98,29 @@ pub type Comparison = std::collections::BTreeMap<String, Compared>;
 /// A record, by its kind and key, with a hash of what's in it.
 pub type Contents = HashMap<(String, String), [u8; 32]>;
 
+/// A record of the copy's, once it was opened, and how it's stored there.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Opened {
+    pub record: Record,
+    pub name: Vec<u8>,
+    /// Of the batch that it came in.
+    pub number: u64,
+    /// A hash of it as it's there, and how long that is.
+    pub sealed: [u8; 32],
+    pub bytes: u64,
+}
+
+/// Changes of one sort that another computer's takeover left behind here.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unsent {
+    /// The name of the table.
+    pub kind: String,
+    /// What the user calls it, such as a task's title.
+    pub label: Option<String>,
+    pub is_deleted: bool,
+    pub count: u64,
+}
+
 /// What this computer knows about the copy, and what it still has to send.
 #[async_trait]
 pub trait CloudLog: Send + Sync {
@@ -124,6 +149,27 @@ pub trait CloudLog: Send + Sync {
     async fn retire(&self, why: Why, now: Timestamp) -> Result<()>;
     /// Compares what the copy has with what's here.
     async fn compare(&self, there: Contents) -> Result<Comparison>;
+    /// What's still to be sent, for the user to read.
+    async fn unsent(&self) -> Result<Vec<Unsent>>;
+    /// Writes all of that to a file that Friday never deletes, and returns where it is.
+    async fn set_aside(&self, now: Timestamp) -> Result<String>;
+}
+
+/// Where a copy goes when this computer takes over: beside what's here, until all of it is right.
+#[async_trait]
+pub trait CloudLanding: Send + Sync {
+    /// An empty database of the version that the copy's records are in. One that was begun before goes.
+    async fn begin(&self, schema: u32) -> Result<Box<dyn Arrival>>;
+}
+
+#[async_trait]
+pub trait Arrival: Send {
+    fn add(&mut self, opened: Opened) -> Result<()>;
+    /// Whether everything fits together, and opens in this Friday.
+    async fn check(&mut self) -> Result<()>;
+    /// Gets it ready for the next start, which moves it in and what's here aside. `identity` lacks its
+    /// place. Returns the folder for what's here now.
+    async fn finish(self: Box<Self>, record: CloudRecord, now: Timestamp) -> Result<String>;
 }
 
 /// The keys, and what they open.
@@ -137,8 +183,11 @@ pub trait CloudVault: Send + Sync {
     async fn keep(&self, copy: CopyId, key: &DataKey) -> Result<()>;
     /// The key of the copy that this computer writes.
     async fn key(&self, identity: &Identity) -> Result<DataKey>;
-    /// Opens a copy's key with the passphrase. Slow.
+    /// Opens a copy's key with the passphrase: the one that the user typed for it, or the backups'. Slow.
     async fn open(&self, copy: &RemoteCopy) -> Result<DataKey>;
+    /// This computer writes the copy from now on. The passphrase that opened it becomes the one of the
+    /// backups here too. Returns how to know it again.
+    async fn adopt(&self, copy: &RemoteCopy, key: &DataKey) -> Result<Vec<u8>>;
     /// The key encrypted again and the new mark, if the user has chosen another passphrase.
     async fn rewrapped(&self, identity: &Identity, key: &DataKey) -> Result<Option<(Vec<u8>, Vec<u8>)>>;
     /// The passphrase may be another.
@@ -154,7 +203,7 @@ pub trait CloudVault: Send + Sync {
 /// Opens records, and remembers what it saw of them.
 pub trait CloudReader: Send {
     /// In the order of their names.
-    fn read(&mut self, page: &[Sealed]) -> Result<Vec<Record>>;
+    fn read(&mut self, page: &[Sealed]) -> Result<Vec<Opened>>;
     /// Whether that was everything, and nothing else, by what the copy says about itself.
     fn finish(self: Box<Self>, head: &Head) -> Result<()>;
 }
@@ -215,9 +264,27 @@ pub struct Found {
     pub seen: Seen,
 }
 
+/// This computer writes the copy now, once Friday has started again.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TakenOver {
+    /// The folder with what was here before.
+    pub aside: String,
+    /// The file with what was never sent from here.
+    pub unsent: Option<String>,
+}
+
+/// A copy that was downloaded and checked.
+struct Fetched {
+    arrival: Box<dyn Arrival>,
+    copy: RemoteCopy,
+    key: DataKey,
+    head: Head,
+}
+
 /// All the adapters that the copy needs.
 pub struct CloudParts {
     pub log: Arc<dyn CloudLog>,
+    pub landing: Arc<dyn CloudLanding>,
     pub vault: Arc<dyn CloudVault>,
     pub server: Arc<dyn CloudServer>,
     pub settings: Arc<dyn SettingsRepository>,
@@ -277,9 +344,32 @@ impl CloudService {
         })
     }
 
-    /// Whether copied records may change on this computer.
-    pub async fn is_read_only(&self) -> Result<bool> {
-        Ok(self.parts.log.load().await?.is_read_only())
+    /// Whether records may change on this computer, as far as it can tell without asking the server. A clone
+    /// finds out here that it's one, before it does anything.
+    pub async fn may_write(&self) -> Result<bool> {
+        let record = self.parts.log.load().await?;
+        let may_write = !record.is_read_only() && !self.is_clone(&record).await?;
+        if !may_write && !record.is_read_only() {
+            self.parts.log.retire(Why::Cloned, self.now()).await?;
+            self.announce();
+        }
+        Ok(may_write)
+    }
+
+    /// Whether the copy is being sent from another place than the one that began it.
+    async fn is_clone(&self, record: &CloudRecord) -> Result<bool> {
+        match record.identity.as_ref().filter(|_| record.state == CloudState::On) {
+            Some(identity) => Ok(identity.place != self.parts.log.place().await?),
+            None => Ok(false),
+        }
+    }
+
+    /// What another computer's takeover left behind here.
+    pub async fn unsent(&self) -> Result<Vec<Unsent>> {
+        match self.parts.log.load().await?.is_read_only() {
+            true => self.parts.log.unsent().await,
+            false => Ok(Vec::new()),
+        }
     }
 
     /// A key, the passphrase or the connection may be another.
@@ -534,11 +624,11 @@ impl CloudService {
     /// Connects, and returns the line if this computer may go on sending, with what the database takes up.
     async fn arrive(&self) -> Result<Option<(Box<dyn CloudLink>, u64)>> {
         let record = self.parts.log.load().await?;
-        let Some(identity) = &record.identity else {
+        if record.identity.is_none() {
             bail!("the cloud copy is on, but was never begun; turn it off and on again");
-        };
+        }
         // Before anything else: a clone mustn't even ask as somebody that it isn't.
-        if identity.place != self.parts.log.place().await? {
+        if self.is_clone(&record).await? {
             self.parts.log.retire(Why::Cloned, self.now()).await?;
             self.announce();
             return Ok(None);
@@ -639,7 +729,7 @@ impl CloudService {
         link: &dyn CloudLink,
         copy: &RemoteCopy,
         key: &DataKey,
-        each: &mut (dyn FnMut(Record) -> Result<()> + Send),
+        each: &mut (dyn FnMut(Opened) -> Result<()> + Send),
     ) -> Result<Head> {
         let head = self.parts.vault.head(key, copy)?;
         let head = head.context("the cloud copy has nothing in it yet")?;
@@ -649,8 +739,8 @@ impl CloudService {
             let page = link.page(copy.id, &after, PAGE).await?;
             let Some(last) = page.last() else { break };
             after.clone_from(&last.name);
-            for record in reader.read(&page)? {
-                each(record)?;
+            for opened in reader.read(&page)? {
+                each(opened)?;
             }
         }
         reader.finish(&head)?;
@@ -679,7 +769,7 @@ impl CloudService {
         let key = self.parts.vault.key(identity).await?;
         let mut there = Contents::new();
         let vault = &self.parts.vault;
-        self.read_all(link.as_ref(), copy, &key, &mut |record| {
+        self.read_all(link.as_ref(), copy, &key, &mut |Opened { record, .. }| {
             let hash = vault.hash(&record)?;
             there.insert((record.kind, record.key), hash);
             Ok(())
@@ -688,8 +778,134 @@ impl CloudService {
         self.parts.log.compare(there).await
     }
 
-    /// Runs for as long as Friday does. While the copy is off, it only waits.
+    /// Downloads the copy and continues with it here. Nothing here or there changes until all of it was
+    /// opened and checked. Then the server lets only this computer write, and the next start moves it in.
+    ///
+    /// If it stops in between, nothing here has changed yet, and the user takes over again.
+    pub async fn take_over(&self, seen: Seen) -> Result<TakenOver> {
+        let _one = self.one_at_a_time.lock().await;
+        self.may_write().await?;
+        let record = self.parts.log.load().await?;
+        let link = self.connect().await?;
+        let remote = link.look().await?;
+        // It may be about to find out that another computer has taken over.
+        if record.state == CloudState::On && self.settle(link.as_ref(), record, &remote).await? {
+            bail!("this computer writes the cloud copy already, so there's nothing to take over");
+        }
+        drop(link);
+        let fetched = self.fetch().await?;
+        let record = self.parts.log.load().await?;
+        let has_unsent = record.is_read_only() && self.parts.log.waiting().await? > 0;
+        let unsent = match has_unsent {
+            true => Some(self.parts.log.set_aside(self.now()).await?),
+            // From the time before, if it's taking over once more.
+            false => record.set_aside,
+        };
+
+        let (writer, epoch) = self.claim(seen).await?;
+        let rest = async {
+            // The other computer may have sent something meanwhile. Nobody can any more.
+            let remote = self.connect().await?.look().await?;
+            let copy = remote.current().context("the cloud copy is gone")?;
+            let is_current = copy.token == fetched.copy.token;
+            let Fetched {
+                arrival,
+                copy,
+                key,
+                head,
+            } = match is_current {
+                true => fetched,
+                false => {
+                    // Both use the same folder, and letting go of one empties it.
+                    drop(fetched);
+                    self.fetch().await?
+                }
+            };
+            let now = self.now();
+            let identity = Identity {
+                copy: copy.id,
+                writer,
+                epoch,
+                place: String::new(),
+                schema: head.schema,
+                token: copy.token,
+                next: None,
+                passphrase_mark: self.parts.vault.adopt(&copy, &key).await?,
+                wrapped_key: copy.wrapped_key,
+            };
+            let record = CloudRecord {
+                state: CloudState::On,
+                why: None,
+                since: Some(now),
+                identity: Some(identity),
+                is_whole: true,
+                number: copy.number,
+                arrived_at: Some(now),
+                looked_at: None,
+                bytes: Some(remote.bytes),
+                problem: None,
+                set_aside: unsent.clone(),
+            };
+            arrival.finish(record, now).await
+        };
+        let aside = rest.await.context(
+            "only this computer may write the cloud copy now, but getting its records ready didn't work. Nothing was \
+             lost: take over again",
+        )?;
+        Ok(TakenOver { aside, unsent })
+    }
+
+    /// Downloads the copy as it is at one moment, and checks it. Its records are beside this computer's own.
+    async fn fetch(&self) -> Result<Fetched> {
+        let link = self.connect().await?;
+        link.hold_still().await?;
+        let remote = link.look().await?;
+        let copy = remote
+            .current()
+            .context("there's no whole copy in the cloud to take over")?
+            .clone();
+        let key = self.parts.vault.open(&copy).await?;
+        let head = self.parts.vault.head(&key, &copy)?;
+        let schema = head.context("the cloud copy has nothing in it yet")?.schema;
+        if schema > self.parts.log.schema() {
+            bail!("the cloud copy is from a newer Friday; update Friday on this computer first");
+        }
+        let mut arrival = self.parts.landing.begin(schema).await?;
+        let head = self
+            .read_all(link.as_ref(), &copy, &key, &mut |opened| arrival.add(opened))
+            .await?;
+        arrival.check().await?;
+        Ok(Fetched {
+            arrival,
+            copy,
+            key,
+            head,
+        })
+    }
+
+    /// Becomes the one who writes. The writer before may send something at any moment, which is fine, but
+    /// nobody else may have taken over since the user looked.
+    async fn claim(&self, seen: Seen) -> Result<(WriterId, u64)> {
+        let link = self.connect().await?;
+        let writer = WriterId::new();
+        for _ in 0..CLAIMS {
+            let now = Seen::of(&link.look().await?);
+            if now.epoch != seen.epoch {
+                break;
+            }
+            match link.take_over(now, writer).await {
+                Ok(epoch) => return Ok((writer, epoch)),
+                Err(err) if err.is::<Moved>() => {}
+                Err(err) => return Err(err),
+            }
+        }
+        bail!(Moved)
+    }
+
+    /// Runs for as long as this computer may write. While the copy is off, it only waits. It returns when
+    /// another computer has taken over, and everything that runs by itself has to stop.
     pub async fn keep_up_to_date(&self) {
+        let could_write = self.may_write().await.unwrap_or(false);
         sleep(START).await;
         let mut not_before = DateTime::<Utc>::MIN_UTC;
         let mut wait = RETRY;
@@ -710,6 +926,9 @@ impl CloudService {
                         wait = (wait * 2).min(LONGEST_RETRY);
                         self.failed(err).await;
                     }
+                }
+                if could_write && !self.may_write().await.unwrap_or(true) {
+                    return;
                 }
             }
             let until = (not_before - self.now().instant())

@@ -7,12 +7,13 @@ use anyhow::{Context, Result, anyhow, bail};
 use async_trait::async_trait;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use friday_application::cloud::{CloudReader, CloudVault, Sealed};
+use friday_application::cloud::{CloudReader, CloudVault, Opened, Sealed};
 use friday_application::ports::{KeySource, SecretStore};
 use friday_domain::backups::Passphrase;
 use friday_domain::cloud::{CopyId, Counts, DataKey, Head, Identity, Problem, ProblemKind, Record, RemoteCopy};
 use friday_domain::settings::SettingsRepository;
 
+use super::PASSPHRASE_TO_TAKE_OVER;
 use super::seal::{self, Fingerprint, Sealer};
 use crate::backups::PASSPHRASE;
 use crate::secrets::find_key;
@@ -26,6 +27,8 @@ const KEY: &str = "cloud-copy-key";
 struct Known {
     passphrase: Option<(Passphrase, KeySource)>,
     key: Option<(CopyId, DataKey)>,
+    /// What opened a copy last.
+    opened_with: Option<Passphrase>,
 }
 
 pub struct Keys {
@@ -71,6 +74,18 @@ impl Keys {
         };
         let found = self.passphrase().await?;
         Ok(found.ok_or_else(missing)?.0)
+    }
+
+    /// What may open a copy that this computer doesn't write: first what the user typed for it.
+    async fn candidates(&self) -> Result<Vec<Passphrase>> {
+        let usual = self.passphrase().await?;
+        if let Some((passphrase, KeySource::Environment)) = usual {
+            return Ok(vec![passphrase]);
+        }
+        let secrets = self.secrets.clone();
+        let typed = tokio::task::spawn_blocking(move || secrets.get(PASSPHRASE_TO_TAKE_OVER)).await??;
+        let typed = typed.and_then(|text| Passphrase::typed(&text).ok());
+        Ok(typed.into_iter().chain(usual.map(|(usual, _)| usual)).collect())
     }
 
     /// A passphrase from the environment means that there's no keychain to use.
@@ -139,8 +154,44 @@ impl CloudVault for Keys {
     }
 
     async fn open(&self, copy: &RemoteCopy) -> Result<DataKey> {
-        let (passphrase, wrapped) = (self.expect_passphrase().await?, copy.wrapped_key.clone());
-        tokio::task::spawn_blocking(move || seal::unwrap(&wrapped, &passphrase)).await?
+        let mut last = None;
+        for passphrase in self.candidates().await? {
+            let (wrapped, tried) = (copy.wrapped_key.clone(), passphrase.clone());
+            match tokio::task::spawn_blocking(move || seal::unwrap(&wrapped, &tried)).await? {
+                Ok(key) => {
+                    self.known().opened_with = Some(passphrase);
+                    return Ok(key);
+                }
+                Err(err) => last = Some(err),
+            }
+        }
+        // Without any, this says that it's missing.
+        Err(match last {
+            Some(err) => err,
+            None => self
+                .expect_passphrase()
+                .await
+                .map(drop)
+                .err()
+                .context("no passphrase")?,
+        })
+    }
+
+    async fn adopt(&self, copy: &RemoteCopy, key: &DataKey) -> Result<Vec<u8>> {
+        let opened_with = self.known().opened_with.clone();
+        let passphrase = opened_with.context("the copy wasn't opened yet")?;
+        let usual = self.passphrase().await?;
+        if usual.is_none_or(|(usual, _)| usual != passphrase) {
+            let (secrets, text) = (self.secrets.clone(), passphrase.reveal().to_string());
+            tokio::task::spawn_blocking(move || secrets.set(PASSPHRASE, &text)).await??;
+            self.known().passphrase = Some((passphrase.clone(), KeySource::Keychain));
+        }
+        if self.has_keychain().await? {
+            let secrets = self.secrets.clone();
+            tokio::task::spawn_blocking(move || secrets.delete(PASSPHRASE_TO_TAKE_OVER)).await??;
+        }
+        self.keep(copy.id, key).await?;
+        Ok(Sealer::mark(key, &passphrase))
     }
 
     async fn rewrapped(&self, identity: &Identity, key: &DataKey) -> Result<Option<(Vec<u8>, Vec<u8>)>> {
@@ -194,7 +245,7 @@ struct Reader {
 }
 
 impl CloudReader for Reader {
-    fn read(&mut self, page: &[Sealed]) -> Result<Vec<Record>> {
+    fn read(&mut self, page: &[Sealed]) -> Result<Vec<Opened>> {
         let mut records = Vec::with_capacity(page.len());
         for sealed in page {
             if sealed.name <= self.last {
@@ -205,7 +256,13 @@ impl CloudReader for Reader {
             let hash = seal::hash(&sealed.contents);
             self.fingerprint.add(&sealed.name, sealed.number, &hash);
             *self.counts.entry(record.kind.clone()).or_default() += 1;
-            records.push(record);
+            records.push(Opened {
+                record,
+                name: sealed.name.clone(),
+                number: sealed.number,
+                sealed: hash,
+                bytes: sealed.contents.len() as u64,
+            });
         }
         Ok(records)
     }

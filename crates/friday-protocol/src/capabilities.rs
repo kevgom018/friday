@@ -409,6 +409,18 @@ capabilities! {
         cli: ["cloud replace --yes", "cloud replace --delete-first --yes"],
         app: "Settings → Cloud copy → Write a new copy",
     }
+    TakeOverCloud {
+        title: "Go on with the cloud copy on this computer, so that the other one only reads",
+        messages: ["find_cloud", "take_over_cloud"],
+        cli: ["cloud take-over --yes"],
+        app: "Settings → Cloud copy → Take over",
+    }
+    ViewUnsent {
+        title: "See what this computer hadn't sent when another one took over",
+        messages: ["list_unsent"],
+        cli: ["cloud unsent"],
+        app: "Settings → Cloud copy → What wasn't sent",
+    }
     ViewDevices {
         title: "See whether your phone can reach Friday, and which devices may",
         messages: ["list_devices"],
@@ -501,7 +513,10 @@ pub fn of(message: &ClientMessage) -> &'static [Capability] {
         ClientMessage::TurnOnCloud => &[TurnOnCloud],
         ClientMessage::TurnOffCloud { .. } => &[TurnOffCloud],
         ClientMessage::CheckCloud => &[CheckCloud],
-        ClientMessage::FindCloud | ClientMessage::ReplaceCloud { .. } => &[ReplaceCloud],
+        ClientMessage::FindCloud => &[ReplaceCloud, TakeOverCloud],
+        ClientMessage::ReplaceCloud { .. } => &[ReplaceCloud],
+        ClientMessage::TakeOverCloud { .. } => &[TakeOverCloud],
+        ClientMessage::ListUnsent => &[ViewUnsent],
         ClientMessage::ListDevices => &[ViewDevices],
         ClientMessage::PairDevice { .. } | ClientMessage::CancelPairing => &[PairDevice],
         ClientMessage::RevokeDevice { .. } => &[RevokeDevice],

@@ -29,7 +29,7 @@ What Supabase's documentation said on 2027-01-01:
 
 **SQLite on this computer stays the main copy.** Friday reads and writes only there, as in [ADR 0008](0008-sqlite-local-storage.md),
 so she works the same without internet. The **cloud copy** is written in the background, and read only to check it or to
-[take over](../plan.md#11-the-cloud-copy). It's off until the user turns it on. Backups stay as they are.
+[take over](0048-taking-over-on-another-computer.md). It's off until the user turns it on. Backups stay as they are.
 
 ### What is sent
 

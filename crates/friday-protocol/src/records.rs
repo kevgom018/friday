@@ -1032,6 +1032,10 @@ pub struct Cloud {
     pub room: CloudRoom,
     pub has_connection: bool,
     pub has_passphrase: bool,
+    /// The file with what this computer had never sent when it took over again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub set_aside: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -1093,6 +1097,20 @@ pub struct CloudStatus {
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct CloudCount {
     pub what: String,
+    pub count: u64,
+}
+
+/// Changes of one sort that were never sent.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct CloudUnsent {
+    /// In the user's words, as in `CloudCount`.
+    pub what: String,
+    /// What the user calls it. For messages, their chat.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub label: Option<String>,
+    pub is_deleted: bool,
     pub count: u64,
 }
 

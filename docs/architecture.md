@@ -366,9 +366,30 @@ flowchart LR
 - `CloudService` decides what happens next, and never makes anyone wait: it runs in `fridayd` only, and sends about three seconds after a
   change. When it can't, it tries again after a minute, and then less often, up to every half hour. Without changes, it looks at the
   copy every four hours and otherwise sleeps.
-- Its ports are `CloudLog` (`sqlite/cloud.rs`: what has to be sent), `CloudVault` (`cloud/vault.rs`: keys and encryption) and
-  `CloudServer` (`cloud/server.rs`: Postgres). What goes into the encryption is in `cloud/seal.rs`, and what runs in Postgres in
+- Its ports are `CloudLog` (`sqlite/cloud.rs`: what has to be sent), `CloudVault` (`cloud/vault.rs`: keys and encryption),
+  `CloudServer` (`cloud/server.rs`: Postgres) and `CloudLanding` (`sqlite/arrival.rs`: a new database from what's there). What goes into the encryption is in `cloud/seal.rs`, and what runs in Postgres in
   `cloud/setup.sql`.
+
+**Taking over** ([ADR 0048](decisions/0048-taking-over-on-another-computer.md)): the new computer downloads and checks the copy, and only then claims it. Postgres gives
+it the next epoch, and refuses whoever names an older one.
+
+```mermaid
+sequenceDiagram
+    participant New as New computer
+    participant PG as Supabase
+    participant Old as Old computer
+    New->>PG: download everything, as it is at one moment
+    New->>New: check it, in a database beside its own
+    New->>PG: claim: the next epoch is mine
+    New->>PG: has anything arrived meanwhile? (then download again)
+    New->>New: start again, and move the new database in
+    Old->>PG: a batch, with the epoch it knows
+    PG-->>Old: refused: another computer has taken over
+    Old->>Old: start again, and only read
+```
+
+A computer that was taken over from only reads: a trigger protects the records, `permissions.rs` refuses the messages, and what runs by itself isn't started
+(`start_what_runs_by_itself` in `friday-core`).
 
 ### Backups and restoring
 
@@ -376,7 +397,7 @@ flowchart LR
 memory, `tar`, `age`, and one rename at the end ([ADR 0041](decisions/0041-encrypted-backups.md)). Restoring replaces the
 file that everything else has open, so it isn't a use case of a running Friday. A client puts the files ready
 (`backups/restore.rs`) and sends `apply_restore`; `fridayd` ends its runtime, becomes a new process with `exec`, and
-moves them in before it opens the database.
+moves them in before it opens the database. Taking over from the cloud copy ends the same way.
 
 ## Security model
 
@@ -400,6 +421,7 @@ moves them in before it opens the database.
 | Notifications | They say only that Friday needs the user, and are encrypted for the phone. The phone gives the address, so only Apple's push service counts, and redirects aren't followed ([ADR 0044](decisions/0044-notifications.md)). |
 | Backups | Encrypted with a passphrase before anything is written. Keys and sign-ins aren't in them. |
 | The cloud copy | Encrypted on this computer with a key that Supabase never gets; only sizes, counts and times can be seen there. The server's certificate has to come from Supabase's own authority. Friday signs in with a role that can only run her functions, and Supabase's public roles can't. Changed, swapped or missing records are noticed ([what others could still do](decisions/0047-an-encrypted-copy-in-supabase.md#what-others-could-see-and-do)). |
+| Two computers that both write | Only one holds the newest epoch, and Postgres compares it in every write. The other one's own database refuses changes too ([ADR 0048](decisions/0048-taking-over-on-another-computer.md)). |
 | Data leaving the machine | To Supabase, encrypted, if the user turned on the cloud copy. To Apple, that a phone gets a notification, if the user turned them on. To the model provider the user configured, and what is searched for to Tavily. The default (Gemini free tier) lets Google use content to improve its products; see [ADR 0004](decisions/0004-gemini-free-tier-default.md). |
 
 ## Platform support
@@ -410,6 +432,5 @@ Windows support is Phase 9.
 
 ## Planned changes to this architecture
 
-- **Phase 11**: another computer can take over from the [cloud copy](#the-cloud-copy).
 - **Phase 6**: a voice front end process (wake word, speech-to-text, text-to-speech).
 - **Phase 9**: daemons on several machines with one "brain" node.

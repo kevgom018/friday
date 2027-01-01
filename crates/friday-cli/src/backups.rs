@@ -18,7 +18,7 @@ use crate::render::{dim, local_time, secret, visible};
 use crate::settings::reload_credentials;
 
 /// How long a daemon may take to put the backup in place and start again.
-const PATIENCE: Duration = Duration::from_secs(30);
+pub const PATIENCE: Duration = Duration::from_secs(30);
 
 pub async fn backup(place: &Place, command: Option<BackupCommand>) -> Result<()> {
     let message = match command {
@@ -156,7 +156,7 @@ fn count(number: u32, what: &str) -> String {
     format!("{number} {what}{}", if number == 1 { "" } else { "s" })
 }
 
-async fn until_restored(place: &Place, files: &Files) {
+pub async fn until_restored(place: &Place, files: &Files) {
     while restore::is_ready(files) || !matches!(Link::daemon(&place.socket).await, Ok(Some(_))) {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }

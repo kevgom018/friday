@@ -49,6 +49,7 @@ use friday_infrastructure::push::WebPush;
 use friday_infrastructure::secrets::{KeptSecrets, Keychain};
 use friday_infrastructure::settings::TomlSettings;
 use friday_infrastructure::sqlite::Database;
+use friday_infrastructure::sqlite::arrival::Landing;
 use friday_infrastructure::sqlite::cloud::Journal;
 use friday_infrastructure::web::{HttpPageReader, Tavily};
 use friday_infrastructure::{llm, paths, tools as system_tools};
@@ -159,6 +160,7 @@ impl Friday {
         }
         let cloud = CloudParts {
             log: Arc::new(Journal::new(database.clone(), files.clone())),
+            landing: Arc::new(Landing::new(files.clone())),
             vault: Arc::new(Keys::new(secrets.clone(), settings.clone())),
             server: Arc::new(Server::new(secrets.clone())),
             settings: settings.clone(),
@@ -278,15 +280,12 @@ impl Friday {
     /// Loads the assistant without making anyone wait. macOS may take as long as the user
     /// does to answer "allow access to this key?".
     pub fn load_in_background(self: &Arc<Self>) {
-        self.integrations.start();
-        if !self.is_running.swap(true, Ordering::SeqCst) {
-            let copy = self.plan_copy.clone();
-            tokio::spawn(async move { copy.keep_up_to_date().await });
-            let backups = self.backups.clone();
-            tokio::spawn(async move { backups.keep_backing_up().await });
-            let friday = self.clone();
-            tokio::spawn(async move { friday.plans.keep_reviewing(friday.as_ref(), &friday.review).await });
-        }
+        let friday = self.clone();
+        tokio::spawn(async move {
+            if friday.may_write().await {
+                friday.start_what_runs_by_itself();
+            }
+        });
         let friday = self.clone();
         tokio::spawn(async move {
             tracing::info!("loading the model provider (macOS may ask to allow reading its key: choose Always Allow)");
@@ -299,6 +298,39 @@ impl Friday {
                 Err(err) => tracing::warn!("Friday can't answer yet: {err:#}"),
             }
         });
+    }
+
+    /// Imports, the plan's copy in Google Calendar, backups and the nightly review. None of it is for a computer
+    /// that another one has taken over from, and a start is the one place where that's decided: when it
+    /// happens later, the daemon starts again.
+    fn start_what_runs_by_itself(self: &Arc<Self>) {
+        self.integrations.start();
+        if self.is_running.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let copy = self.plan_copy.clone();
+        tokio::spawn(async move { copy.keep_up_to_date().await });
+        let backups = self.backups.clone();
+        tokio::spawn(async move { backups.keep_backing_up().await });
+        let friday = self.clone();
+        tokio::spawn(async move { friday.plans.keep_reviewing(friday.as_ref(), &friday.review).await });
+    }
+
+    /// Whether another computer has taken over is known to the copy. If even that can't be read, nothing
+    /// should be written.
+    async fn may_write(&self) -> bool {
+        self.cloud.may_write().await.unwrap_or_else(|err| {
+            tracing::error!("{err:#}");
+            false
+        })
+    }
+
+    /// Sends what changed to the cloud copy, for as long as Friday runs. Only the daemon does. Once another
+    /// computer takes over, Friday starts again to only read.
+    pub async fn keep_cloud_copy(&self) {
+        self.cloud.keep_up_to_date().await;
+        tracing::warn!("another computer has taken over from the cloud copy; from now on, Friday only reads here");
+        self.restart.notify_one();
     }
 
     /// Asks whoever runs Friday to start her again, which puts the backup in place.
@@ -317,11 +349,6 @@ impl Friday {
 
     pub fn notifications(&self) -> &Arc<NotificationService> {
         &self.notifications
-    }
-
-    /// For the daemon, which is the only one who talks to the server by itself.
-    pub fn cloud(&self) -> &Arc<CloudService> {
-        &self.cloud
     }
 
     /// Returns when Friday has to be started again.

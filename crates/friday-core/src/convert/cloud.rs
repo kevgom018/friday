@@ -1,11 +1,11 @@
 //! The cloud copy, between the wire format and the domain model. Ids, tokens and epochs stay inside,
 //! except for what the user saw, which clients only hand back.
 
-use friday_application::cloud::{CloudProgress, CloudView, Compared, Comparison, Found};
-use friday_domain::cloud::{CloudState, Counts, Room, Why, in_words};
+use friday_application::cloud::{CloudProgress, CloudView, Compared, Comparison, Found, Unsent};
+use friday_domain::cloud::{CloudState, Counts, Room, Why, in_words, word};
 use friday_protocol::{
     Cloud, CloudCompared, CloudCount, CloudFound, CloudRoom, CloudState as WireState, CloudStatus, CloudSummary,
-    CloudWhy, DaemonMessage,
+    CloudUnsent, CloudWhy, DaemonMessage,
 };
 
 fn state(state: CloudState) -> WireState {
@@ -54,6 +54,7 @@ pub fn reply(view: CloudView) -> DaemonMessage {
             room,
             has_connection: view.has_connection,
             has_passphrase: view.has_passphrase,
+            set_aside: record.set_aside,
         },
     }
 }
@@ -89,6 +90,16 @@ fn counts(counts: &Counts) -> Vec<CloudCount> {
         count,
     });
     words.collect()
+}
+
+pub fn unsent(items: Vec<Unsent>) -> DaemonMessage {
+    let items = items.into_iter().map(|item| CloudUnsent {
+        what: word(&item.kind).into(),
+        label: item.label,
+        is_deleted: item.is_deleted,
+        count: item.count,
+    });
+    DaemonMessage::Unsent { items: items.collect() }
 }
 
 pub fn checked(comparison: &Comparison) -> DaemonMessage {

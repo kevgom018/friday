@@ -343,7 +343,8 @@ The encrypted copy in the cloud ([ADR 0047](decisions/0047-an-encrypted-copy-in-
 - `cloud_batch` is the batch on its way, already encrypted.
 - `cloud_sent` is what the copy has: each record's name there, and hashes of its contents and of its encrypted form.
 
-Which tables are copied is in `COPIED` and `KEPT` in `sqlite/cloud.rs`. While the state is `taken`, the trigger `cloud_read_only` refuses every change to a copied table.
+Which tables are copied is in `COPIED` and `KEPT` in `sqlite/cloud.rs`. While the state is `taken`, the trigger `cloud_read_only` refuses every change to a copied table
+([ADR 0048](decisions/0048-taking-over-on-another-computer.md)). `set_aside` is the file with what was never sent from here, after this computer took over again.
 
 ## Conventions
 
@@ -370,6 +371,7 @@ in-process CLI can use the database at the same time.
 - SQLite's `PRAGMA user_version` stores how many migrations have run. On open, the
   missing ones run in order, each in its own transaction.
 - **Never edit a migration that has shipped.** Fix forward with a new one.
+- On a computer that another one has taken over from, the state is `off` while a migration runs, in the same transaction. Otherwise the trigger would refuse it.
 - Before the missing ones run, the database is copied to `friday.db.before-N`, `N` being the first version that it lacks. The last two
   copies are kept. To go back: stop the daemon, install the older Friday, and put the copy in the place of `friday.db`
   (without `friday.db-wal` and `friday.db-shm`). It has the devices of that day: revoke any that you had revoked since.

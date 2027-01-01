@@ -24,6 +24,14 @@ export const NEW_CHAT = "new";
 /** How this client signs its turns and approvals. */
 export const SOURCE = "app";
 
+/** What took the place of Friday's records. */
+export interface Restored {
+  from: "backup" | "cloud";
+  folder: string;
+  /** The file with what this computer had never sent to the cloud copy. */
+  unsent?: string;
+}
+
 type Friday = {
   transport: Transport;
   /** Only on the computer that Friday runs on. */
@@ -41,9 +49,9 @@ type Friday = {
   /** What's typed but not sent, by conversation. */
   drafts: Readonly<Record<string, string>>;
   setDraft(conversation: string, text: string): void;
-  /** The folder with what was there before a backup was restored, until the user has read it. */
-  restored: string | undefined;
-  setRestored(folder: string | undefined): void;
+  /** Where what was there before went, until the user has read it. */
+  restored: Restored | undefined;
+  setRestored(restored: Restored | undefined): void;
   /** Runs a turn. `opened` gets the conversation as soon as it's known. */
   say(text: string, conversation?: string, opened?: (conversation: string) => void): Promise<void>;
 };
@@ -194,7 +202,7 @@ export function FridayProvider({ transport, host, phone, children }: ProviderPro
   const [connection, setConnection] = useState<Connection>({ state: "connecting" });
   const [notices, setNotices] = useState<Record<string, Notice>>({});
   const [drafts, setDrafts] = useState<Record<string, string>>({});
-  const [restored, setRestored] = useState<string>();
+  const [restored, setRestored] = useState<Restored>();
   /** Messages that may have arrived or not, because the connection was lost. The same text sent again
    * from the same place gets the same key, so that Friday doesn't answer it twice. */
   const unanswered = useRef<Record<string, { text: string; key: string }>>({});

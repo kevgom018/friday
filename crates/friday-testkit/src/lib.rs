@@ -650,6 +650,14 @@ impl Client {
         self.next().await
     }
 
+    /// As [`Client::request`], for a daemon that may be about to start again. `None` if it did.
+    pub async fn ask(&mut self, message: Value) -> Option<Value> {
+        self.writer.write_all(format!("{message}\n").as_bytes()).await.ok()?;
+        let mut line = String::new();
+        self.reader.read_line(&mut line).await.ok()?;
+        serde_json::from_str(&line).ok()
+    }
+
     /// Reads until a message whose `type` (or an event whose `kind`) is `wanted`.
     pub async fn until(&mut self, wanted: &str) -> Value {
         loop {

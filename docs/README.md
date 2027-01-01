@@ -150,6 +150,8 @@ The words Friday's code, docs and interfaces use, each with one meaning
 | **Cloud copy** | The encrypted copy of Friday's records in the user's own Supabase project. This computer's database stays the main one. |
 | **Connection** | How Friday reaches that project: an address with the password of her role there. |
 | **Batch** | Changes that go to the cloud copy together, and arrive all or not at all. |
+| **Take over** | To go on with the cloud copy on another computer. That one is the **writer** then, and the one before only reads. |
+| **Unsent** | What a computer hadn't sent when another one took over. It stays there, or in a file. |
 | **Head** | What the cloud copy says about itself, encrypted: what it has, and the **fingerprint** of all its records. |
 | **Notification** | What a paired phone shows when Friday needs the user. It never says why. |
 | **Remote access** | Letting devices reach Friday over a private network. Off until the user turns it on. |

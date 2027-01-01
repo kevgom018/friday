@@ -13,19 +13,20 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
 use async_trait::async_trait;
-use friday_application::cloud::{Batch, CloudLog, Comparison, Contents};
+use friday_application::cloud::{Batch, CloudLog, Comparison, Contents, Unsent};
 use friday_domain::Timestamp;
 use friday_domain::cloud::{
     CloudRecord, CloudState, CopyId, Counts, DataKey, FILE, Head, Identity, Record, Token, Why, WriterId,
 };
 use rusqlite::types::{Value as Sql, ValueRef};
 use rusqlite::{Connection, OptionalExtension, Transaction, params, params_from_iter};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 use super::{Database, MIGRATIONS, read, read_optional};
 use crate::backups::{Files, NOTES, SETTINGS};
 use crate::cloud::place;
 use crate::cloud::seal::{Sealer, hash};
+use crate::files::{sync_folder, write_private};
 
 /// A table whose records are copied.
 pub struct Copied {
@@ -213,6 +214,31 @@ impl Journal {
         Ok(changes)
     }
 
+    /// Everything that's still to be sent, in order, as it is now.
+    fn left(&self, db: &Connection) -> Result<Vec<Change>> {
+        let mut statement = db.prepare("SELECT change, kind, key FROM cloud_outbox ORDER BY change")?;
+        let noted = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
+        let noted: Vec<(i64, String, String)> = noted.collect::<rusqlite::Result<_>>()?;
+        let mut left = Vec::new();
+        for (number, kind, key) in noted {
+            let copied = COPIED.iter().find(|copied| copied.table == kind);
+            let row = copied.map(|copied| copied.read(db, &key)).transpose()?.flatten();
+            let record = row.map(|row| Record {
+                kind: kind.clone(),
+                key: key.clone(),
+                row,
+            });
+            left.push(Change {
+                number: Some(number),
+                kind,
+                key,
+                record,
+            });
+        }
+        left.extend(self.changed_files(db)?);
+        Ok(left)
+    }
+
     fn prepare(&self, tx: &Transaction<'_>, key: &DataKey, shrink: bool, now: Timestamp) -> Result<Option<Batch>> {
         let record = load(tx)?;
         let identity = record.identity.context("the cloud copy was never begun")?;
@@ -272,6 +298,25 @@ impl Journal {
         )?;
         stored_batch(tx)
     }
+}
+
+/// What the user would recognize a record by.
+fn label(db: &Connection, change: &Change) -> Result<Option<String>> {
+    if change.kind == FILE {
+        return Ok(serde_json::from_str::<Vec<String>>(&change.key)?.pop());
+    }
+    if change.kind == "messages" {
+        let conversation = serde_json::from_str::<Vec<Value>>(&change.key)?;
+        let conversation = conversation.first().and_then(Value::as_str).unwrap_or_default();
+        let sql = "SELECT title FROM conversations WHERE id = ?1";
+        let title: Option<Option<String>> = db.query_row(sql, [conversation], |row| row.get(0)).optional()?;
+        return Ok(title.flatten());
+    }
+    let named = |record: &Record| {
+        let name = ["title", "name"].iter().find_map(|column| record.row.get(*column));
+        name.and_then(Value::as_str).map(str::to_string)
+    };
+    Ok(change.record.as_ref().and_then(named))
 }
 
 /// How many of each kind the copy will have, and the fingerprint of all of it.
@@ -394,7 +439,7 @@ fn load(db: &Connection) -> Result<CloudRecord> {
 }
 
 /// Everything but the batch on its way: its token and its head belong to `cloud_batch`.
-fn save(db: &Connection, record: &CloudRecord) -> Result<()> {
+pub(super) fn save(db: &Connection, record: &CloudRecord) -> Result<()> {
     let identity = record.identity.as_ref();
     let problem = record.problem.as_ref().map(serde_json::to_string).transpose()?;
     let text = |at: Option<Timestamp>| at.map(|at| at.to_string());
@@ -597,6 +642,46 @@ impl CloudLog for Journal {
             }
         }
         Ok(result)
+    }
+
+    async fn unsent(&self) -> Result<Vec<Unsent>> {
+        let db = self.database.db();
+        let mut found: Vec<Unsent> = Vec::new();
+        for change in self.left(&db)? {
+            let (label, is_deleted) = (label(&db, &change)?, change.record.is_none());
+            let same =
+                |one: &&mut Unsent| one.kind == change.kind && one.label == label && one.is_deleted == is_deleted;
+            match found.iter_mut().find(same) {
+                Some(one) => one.count += 1,
+                None => found.push(Unsent {
+                    kind: change.kind,
+                    label,
+                    is_deleted,
+                    count: 1,
+                }),
+            }
+        }
+        Ok(found)
+    }
+
+    async fn set_aside(&self, now: Timestamp) -> Result<String> {
+        let left = self.left(&self.database.db())?;
+        let changes = left.into_iter().map(|change| match change.record {
+            Some(record) => json!({"kind": change.kind, "key": change.key, "saved": record.row}),
+            None => json!({"kind": change.kind, "key": change.key, "deleted": true}),
+        });
+        let text = json!({
+            "about": "What this computer hadn't sent to Friday's cloud copy when another one took over. Friday \
+                doesn't read or delete this file. It isn't encrypted.",
+            "written_at": now.to_string(),
+            "changes": changes.collect::<Vec<_>>(),
+        });
+        let name = format!("unsent-{}.json", now.instant().format("%Y%m%dT%H%M%S%3fZ"));
+        let path = self.files.data.join(name);
+        write_private(&path, &serde_json::to_vec_pretty(&text)?)
+            .with_context(|| format!("could not write {}", path.display()))?;
+        sync_folder(&self.files.data)?;
+        Ok(path.display().to_string())
     }
 }
 

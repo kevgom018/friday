@@ -73,6 +73,8 @@ each thing is done in the app, to see that it sends these messages.
 | Stop sending to the cloud copy, and delete it there if you want | `friday cloud off`<br>`friday cloud off --delete --yes` | Settings → Cloud copy → Keep a copy in the cloud, Delete the copy | `turn_off_cloud` |
 | Download the cloud copy, and see whether it has exactly what's here | `friday cloud check` | Settings → Cloud copy → Check the copy | `check_cloud` |
 | Compare the cloud copy with what's here, and write a new one with a new key | `friday cloud replace --yes`<br>`friday cloud replace --delete-first --yes` | Settings → Cloud copy → Write a new copy | `find_cloud`, `replace_cloud` |
+| Go on with the cloud copy on this computer, so that the other one only reads | `friday cloud take-over --yes` | Settings → Cloud copy → Take over | `find_cloud`, `take_over_cloud` |
+| See what this computer hadn't sent when another one took over | `friday cloud unsent` | Settings → Cloud copy → What wasn't sent | `list_unsent` |
 | See whether your phone can reach Friday, and which devices may | `friday remote`<br>`friday devices` | Settings → Devices | `list_devices` |
 | Turn remote access on or off | `friday remote on --address https://mac.example --port 7433`<br>`friday remote off` | Settings → Devices → Let my devices reach Friday | `set_remote` |
 | Pair a device with a code, or take the code back | `friday devices add iPhone`<br>`friday devices cancel` | Settings → Devices → Pair a device | `pair_device`, `cancel_pairing` |
@@ -506,6 +508,8 @@ friday cloud on
 friday cloud                   # how it's doing; also in `friday status`
 friday cloud check             # downloads the copy, and compares every record
 friday cloud replace           # compares both, and writes a new copy with a new key
+friday cloud take-over         # goes on with the copy on this computer
+friday cloud unsent            # what this computer hadn't sent when another one took over
 friday cloud off               # stops sending; --delete also deletes it there
 ```
 
@@ -522,7 +526,17 @@ In the app it's under **Settings → Cloud copy**.
 - **After restoring a backup**, nothing is sent until you decide: the copy may be newer than the backup. `friday cloud replace` or **Compare
   both** shows how much is on each side first.
 - **Your backups stay as they are.** The copy has what you have now, mistakes included; backups have earlier days.
-- If you copy Friday's folder to another computer, that one notices that it's a copy, and doesn't write.
+- If you copy Friday's folder to another computer, that one notices that it's a copy, and doesn't write until it takes over.
+
+*FR-64, NFR-8.* **Another computer can take over** ([ADR 0048](decisions/0048-taking-over-on-another-computer.md)). It shows what's in the copy, asks, downloads and checks
+everything, and goes on with the same chats, board, plans, notes and settings; [how to do it](operations.md#take-over-on-another-computer).
+
+- **Only one computer writes at a time.** From then on the one before only reads, and Supabase itself refuses what it sends. Nothing runs there by itself any more: no
+  imports, no nightly review, no backups, and nothing in Google Calendar.
+- **It says what happened**, still shows everything it had, and lists what it hadn't sent. Nothing is merged: that stays there for you to read.
+- **It can take over again.** What it hadn't sent goes to a file first, which Friday never deletes.
+- What was on a computer before it took over is moved aside, not deleted.
+- Keys, sign-ins, the phone, the account in the Mail app, and writing to Google Calendar have to be set up again on the new computer.
 
 ### Devices
 
@@ -568,7 +582,7 @@ Service; `friday auth remove <name>` deletes it.
 
 | Feature | Phase | Requirements |
 | --- | --- | --- |
-| **Taking over** on another computer, from the cloud copy. A local model when the internet is down | 11 | FR-64, FR-66, NFR-15 |
+| A local model when the internet is down | 11 | FR-66 |
 | **Voice**: wake word, local speech-to-text and text-to-speech, female voice | 6 | FR-42, NFR-4 |
 | Morning briefing, reminders, menu-bar icon, Today view | 7 | FR-34, FR-43 |
 | Long-term memory across conversations | 7 | FR-52 |

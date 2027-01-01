@@ -343,6 +343,12 @@ pub const WORDS: &[(&str, &str)] = &[
     (FILE, "notes and settings"),
 ];
 
+/// What the user calls a kind. A newer Friday may have kinds that this one doesn't know.
+pub fn word(kind: &str) -> &'static str {
+    let known = WORDS.iter().find(|(known, _)| *known == kind);
+    known.map_or("other records", |(_, words)| words)
+}
+
 /// Adds up what belongs to the same words, in their order.
 pub fn in_words<'a, T: Default>(
     kinds: impl IntoIterator<Item = (&'a String, T)>,
@@ -350,11 +356,7 @@ pub fn in_words<'a, T: Default>(
 ) -> Vec<(&'static str, T)> {
     let mut found: BTreeMap<usize, T> = BTreeMap::new();
     for (kind, value) in kinds {
-        // A newer Friday may have kinds that this one doesn't know.
-        let words = WORDS
-            .iter()
-            .find(|(known, _)| known == kind)
-            .map_or("other records", |(_, words)| words);
+        let words = word(kind);
         let place = WORDS
             .iter()
             .position(|(_, known)| *known == words)

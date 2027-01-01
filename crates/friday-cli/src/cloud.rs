@@ -1,15 +1,22 @@
 //! `cloud`: the encrypted copy in Supabase. Only the daemon connects to it; the connection string goes
 //! from the keyboard to the keychain with `friday auth set supabase`.
 
-use anyhow::Result;
+use anyhow::{Context, Result, bail};
+use friday_application::ports::SecretStore;
+use friday_domain::backups::Passphrase;
+use friday_infrastructure::backups::Files;
+use friday_infrastructure::cloud::PASSPHRASE_TO_TAKE_OVER;
+use friday_infrastructure::secrets::Keychain;
 use friday_protocol::{
-    ClientMessage, Cloud, CloudCompared, CloudCount, CloudFound, CloudRoom, CloudState, CloudStatus, CloudWhy,
-    DaemonMessage,
+    ClientMessage, Cloud, CloudCompared, CloudCount, CloudFound, CloudRoom, CloudState, CloudStatus, CloudUnsent,
+    CloudWhy, DaemonMessage,
 };
 
 use crate::args::CloudCommand;
+use crate::backups::{PATIENCE, until_restored};
 use crate::link::{Link, Place, unexpected};
 use crate::render::{dim, local_time, secret, visible};
+use crate::settings::reload_credentials;
 
 pub async fn cloud(place: &Place, command: Option<CloudCommand>) -> Result<()> {
     let message = match command {
@@ -28,6 +35,8 @@ pub async fn cloud(place: &Place, command: Option<CloudCommand>) -> Result<()> {
             ClientMessage::TurnOffCloud { delete }
         }
         Some(CloudCommand::Check) => return check(place).await,
+        Some(CloudCommand::TakeOver { yes }) => return take_over(place, yes).await,
+        Some(CloudCommand::Unsent) => return unsent(place).await,
         Some(CloudCommand::Replace { delete_first, yes }) => return replace(place, delete_first, yes).await,
     };
     let mut link = Link::running(place).await?;
@@ -58,10 +67,7 @@ fn script() -> Result<()> {
 
 async fn replace(place: &Place, delete_first: bool, yes: bool) -> Result<()> {
     let mut link = Link::running(place).await?;
-    let found = match link.request(ClientMessage::FindCloud).await? {
-        DaemonMessage::CloudFound { found } => found,
-        other => return unexpected(other),
-    };
+    let found = find(&mut link).await?;
     print_found(&found);
     println!("A new copy of what's here takes its place, with a new key.");
     println!(
@@ -77,6 +83,102 @@ async fn replace(place: &Place, delete_first: bool, yes: bool) -> Result<()> {
     }
     let seen = found.seen;
     show(&mut link, ClientMessage::ReplaceCloud { seen, delete_first }).await
+}
+
+async fn find(link: &mut Link) -> Result<CloudFound> {
+    match link.request(ClientMessage::FindCloud).await? {
+        DaemonMessage::CloudFound { found } => Ok(found),
+        other => unexpected(other),
+    }
+}
+
+async fn take_over(place: &Place, yes: bool) -> Result<()> {
+    let mut link = Link::running(place).await?;
+    let mut found = find(&mut link).await?;
+    let has_counts = |found: &CloudFound| match &found.there {
+        None => bail!("there's no copy in the cloud to take over"),
+        Some(there) => Ok(there.counts.is_some()),
+    };
+    let mut has_typed = false;
+    if !has_counts(&found)? {
+        println!("This computer doesn't have the passphrase that the copy is encrypted with. It's the one of the");
+        println!("backups on the computer that wrote it.");
+        let passphrase = Passphrase::typed(&secret("The copy's passphrase (input hidden): ")?)?;
+        Keychain::open().set(PASSPHRASE_TO_TAKE_OVER, passphrase.reveal())?;
+        has_typed = true;
+        reload_credentials(place, PASSPHRASE_TO_TAKE_OVER).await?;
+        found = find(&mut link).await?;
+        if !has_counts(&found)? {
+            forget_passphrase(place).await?;
+            bail!("that isn't the copy's passphrase");
+        }
+    }
+    print_found(&found);
+    println!("This computer goes on with what's in the cloud. Everything that Friday has here now is moved aside");
+    println!("and not deleted. The computer that wrote the copy until now only reads from then on. If it's still");
+    println!("running, look at `friday cloud` there first, to see whether it has sent everything.");
+    if !yes && visible("Type yes to take over: ")? != "yes" {
+        if has_typed {
+            forget_passphrase(place).await?;
+        }
+        println!("Nothing changed.");
+        return Ok(());
+    }
+    println!("Downloading and checking…");
+    let seen = found.seen;
+    let (aside, unsent) = match link.request(ClientMessage::TakeOverCloud { seen }).await? {
+        DaemonMessage::CloudTakenOver { aside, unsent } => (aside, unsent),
+        other => return unexpected(other),
+    };
+    let files = Files::locate(place.config.as_deref())?;
+    tokio::time::timeout(PATIENCE, until_restored(place, &files))
+        .await
+        .context("fridayd didn't come back; its log says why (docs/operations.md)")?;
+    println!("This computer writes the copy now. What was here before is in {aside}");
+    if let Some(unsent) = unsent {
+        println!("What was never sent from here is in {unsent}");
+    }
+    println!("Now save your keys with `friday auth set`, sign in to your accounts, pair your phone again, and choose");
+    println!("the Mail account. Writing the plan to Google Calendar is off until you turn it on. `friday backup list`");
+    println!("says where backups go from here.");
+    Ok(())
+}
+
+async fn forget_passphrase(place: &Place) -> Result<()> {
+    Keychain::open().delete(PASSPHRASE_TO_TAKE_OVER)?;
+    reload_credentials(place, PASSPHRASE_TO_TAKE_OVER).await
+}
+
+async fn unsent(place: &Place) -> Result<()> {
+    let mut link = Link::open(place).await?;
+    let items = match link.request(ClientMessage::ListUnsent).await? {
+        DaemonMessage::Unsent { items } => items,
+        other => return unexpected(other),
+    };
+    if items.is_empty() {
+        println!("Nothing: no other computer has taken over, or everything had been sent.");
+        return Ok(());
+    }
+    println!("This was never sent from here. It stays on this computer:");
+    for item in &items {
+        println!("  {}", described(item));
+    }
+    println!("If this computer takes over again, it's written to a file first, which Friday never deletes.");
+    Ok(())
+}
+
+fn described(item: &CloudUnsent) -> String {
+    let mut line = item.what.clone();
+    if let Some(label) = &item.label {
+        line += &format!(": {label}");
+    }
+    if item.count > 1 {
+        line += &format!(" ({})", item.count);
+    }
+    if item.is_deleted {
+        line += ", deleted here";
+    }
+    line
 }
 
 async fn check(place: &Place) -> Result<()> {
@@ -156,6 +258,18 @@ fn print(cloud: &Cloud) {
     if let Some(problem) = &cloud.problem {
         println!("It has to wait: {problem}. Nothing is lost: Friday works as always, and tries again.");
     }
+    if cloud.state == CloudState::Taken {
+        if cloud.waiting > 0 {
+            println!(
+                "Not sent:    {}; `friday cloud unsent` lists them",
+                changes(cloud.waiting)
+            );
+        }
+        println!("`friday cloud take-over` goes on here instead, with what's in the cloud.");
+    }
+    if let Some(file) = &cloud.set_aside {
+        println!("Set aside:   {file} has what was never sent from here");
+    }
     if let Some(bytes) = cloud.bytes {
         println!("Space:       {} of {} MB", megabytes(bytes), megabytes(cloud.space));
     }
@@ -192,12 +306,13 @@ fn headline(state: CloudState, waiting: u64, arrived_at: Option<&str>) -> String
 fn because(why: CloudWhy) -> &'static str {
     match why {
         CloudWhy::Found => {
-            "There's a copy already that this computer didn't write. `friday cloud replace` compares both, and \
-             writes this computer's in its place if you say so."
+            "There's a copy already that this computer didn't write. `friday cloud take-over` goes on with it here. \
+             `friday cloud replace` writes this computer's in its place. Both show you the two sides first."
         }
         CloudWhy::Restored => {
-            "You restored a backup, and the copy may be newer. `friday cloud replace` compares both, and writes this \
-             computer's in its place if you say so."
+            "You restored a backup, and the copy may be newer. `friday cloud replace` keeps what you restored and \
+             writes it in the copy's place. `friday cloud take-over` goes back to what the copy has. Both show you \
+             the two sides first."
         }
         CloudWhy::SetBack => {
             "The copy there is older than what this computer sent, as if somebody had set it back. `friday cloud \

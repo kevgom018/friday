@@ -35,6 +35,7 @@ export const host: Host = {
   cancelSignIn: () => call("cancel_sign_in"),
   savePassphrase: (passphrase, again) => call("save_passphrase", { passphrase, again }),
   cloudScript: (password, again) => call("cloud_script", { password, again }),
+  cloudPassphrase: (passphrase) => call("cloud_passphrase", { passphrase }),
   openBackup: (file, passphrase) => call("open_backup", { file, passphrase }),
   restoreBackup: () => call("restore_backup"),
   closeBackup: () => call("close_backup"),

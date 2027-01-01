@@ -17,13 +17,14 @@ use friday_domain::cloud::{
     CloudSettings, CloudState, CopyId, Identity, Problem, ProblemKind, Remote, Room, Seen, Why, WriterId,
 };
 use friday_domain::events::DomainEvent;
-use friday_infrastructure::backups::{Files, PASSPHRASE};
+use friday_infrastructure::backups::{Files, PASSPHRASE, restore};
 use friday_infrastructure::cloud::server::Server;
 use friday_infrastructure::cloud::vault::Keys;
-use friday_infrastructure::cloud::{CONNECTION, script};
+use friday_infrastructure::cloud::{CONNECTION, PASSPHRASE_TO_TAKE_OVER, script};
 use friday_infrastructure::secrets::MemorySecrets;
 use friday_infrastructure::settings::TomlSettings;
 use friday_infrastructure::sqlite::Database;
+use friday_infrastructure::sqlite::arrival::Landing;
 use friday_infrastructure::sqlite::cloud::Journal;
 use friday_testkit::{COPY_PASSWORD, Supabase};
 use tokio::sync::Notify;
@@ -42,12 +43,26 @@ struct Flaky {
     server: Server,
     steps: Arc<AtomicUsize>,
     breaks_at: usize,
+    /// Another computer that sends what it has just before this one takes over.
+    other: Option<Arc<Computer>>,
+}
+
+impl Flaky {
+    fn breaking_at(computer: &Computer, step: usize) -> Self {
+        Self {
+            server: Server::new(computer.secrets.clone()),
+            steps: Arc::default(),
+            breaks_at: step,
+            other: None,
+        }
+    }
 }
 
 struct FlakyLink {
     link: Box<dyn CloudLink>,
     steps: Arc<AtomicUsize>,
     breaks_at: usize,
+    other: Option<Arc<Computer>>,
 }
 
 impl FlakyLink {
@@ -77,6 +92,7 @@ impl CloudServer for Flaky {
             link: self.server.connect(settings).await?,
             steps: self.steps.clone(),
             breaks_at: self.breaks_at,
+            other: self.other.clone(),
         }))
     }
 }
@@ -90,6 +106,9 @@ impl CloudLink for FlakyLink {
         self.link.hold_still().await
     }
     async fn take_over(&self, seen: Seen, writer: WriterId) -> Result<u64> {
+        if let Some(other) = &self.other {
+            other.sync().await;
+        }
         self.around(self.link.take_over(seen, writer)).await
     }
     async fn begin(&self, identity: &Identity, without_old: bool) -> Result<()> {
@@ -159,18 +178,43 @@ impl Computer {
         db.execute_batch(sql).unwrap();
     }
 
-    fn journal(&self) -> Journal {
-        let files = Files {
+    fn files(&self) -> Files {
+        Files {
             data: self.dir.path().into(),
             settings: self.file("friday.toml"),
-        };
-        Journal::new(Arc::new(Database::open(&self.file("friday.db")).unwrap()), files)
+        }
+    }
+
+    fn journal(&self) -> Journal {
+        Journal::new(Arc::new(Database::open(&self.file("friday.db")).unwrap()), self.files())
+    }
+
+    /// One value.
+    fn ask(&self, sql: &str) -> String {
+        let db = rusqlite::Connection::open(self.file("friday.db")).unwrap();
+        db.query_row(&format!("SELECT CAST(({sql}) AS TEXT)"), [], |row| {
+            row.get::<_, Option<String>>(0)
+        })
+        .unwrap()
+        .unwrap_or_default()
+    }
+
+    /// Takes over, and starts again. Returns the folder with what was here, and the file with what wasn't sent.
+    async fn take_over(&self) -> Result<(PathBuf, Option<PathBuf>)> {
+        let service = self.service();
+        let seen = service.find().await?.seen;
+        let taken = service.take_over(seen).await?;
+        drop(service);
+        let aside = restore::finish(&self.files())?.expect("nothing was ready");
+        assert_eq!(aside.display().to_string(), taken.aside);
+        Ok((aside, taken.unsent.map(PathBuf::from)))
     }
 
     fn service_with(&self, server: Arc<dyn CloudServer>) -> CloudService {
         let settings = Arc::new(TomlSettings::locate(Some(&self.file("friday.toml"))).unwrap());
         let parts = CloudParts {
             log: Arc::new(self.journal()),
+            landing: Arc::new(Landing::new(self.files())),
             vault: Arc::new(Keys::new(self.secrets.clone(), settings.clone())),
             server,
             settings,
@@ -356,6 +400,7 @@ async fn stopping_at_any_step_loses_and_repeats_nothing() {
                 server: Server::new(one.secrets.clone()),
                 steps: steps.clone(),
                 breaks_at,
+                other: None,
             }))
         };
         // What the user would do: try again.
@@ -426,6 +471,17 @@ async fn a_cloned_folder_never_sends_as_the_other_computer() {
         3 + 2,
         "nothing of the first is in there"
     );
+
+    // To write the copy, a clone has to take over like any other computer. Its own change goes to a file.
+    let (_, unsent) = clone.take_over().await.unwrap();
+    assert!(
+        std::fs::read_to_string(unsent.unwrap())
+            .unwrap()
+            .contains("Only on the clone")
+    );
+    assert_eq!(clone.sync().await.record.state, CloudState::On);
+    all_same(&clone.service().check().await.unwrap());
+    assert_eq!(twin.sync().await.record.why, Some(Why::Claimed));
 }
 
 /// Another computer, as the server sees it.
@@ -696,6 +752,276 @@ async fn a_full_project_only_gets_deletions_until_there_is_room() {
         (0, Room::Plenty, None)
     );
     all_same(&one.service().check().await.unwrap());
+}
+
+/// Two computers: the second goes on where the first was, and the first can take over again.
+#[tokio::test(flavor = "multi_thread")]
+async fn another_computer_takes_over_and_the_first_takes_over_again() {
+    let Some(supabase) = supabase().await else { return };
+    let one = Computer::new(&supabase);
+    std::fs::write(one.file("notes.md"), "- zebra\n").unwrap();
+    one.sql(&(title(1, "Exam") + &message(1, 1, "hello") + &message(1, 2, "hi")));
+    one.sql(
+        "INSERT INTO goals (id, title, created_at, updated_at) VALUES ('g', 'Pass', '', '');
+         INSERT INTO tasks (id, goal_id, title, due, created_at, updated_at) VALUES ('t', 'g', 'Read', NULL, '', '');
+         INSERT INTO blocks (id, task_id, starts_at, ends_at, created_at, updated_at) VALUES ('b', 't', 'x', 'y', '', '');
+         INSERT INTO integrations (name, connected) VALUES ('moodle', 1), ('mail', 1);
+         UPDATE plan_review SET reviewed_at = '2027-01-01T00:00:00Z';",
+    );
+    let toml = std::fs::read_to_string(one.file("friday.toml")).unwrap();
+    std::fs::write(
+        one.file("friday.toml"),
+        format!("[remote]\nenabled = true\naddress = \"https://x.example\"\n{toml}"),
+    )
+    .unwrap();
+    one.service().turn_on().await.unwrap();
+    one.sync().await;
+    let sent = supabase.sql("select max(number) from friday.records");
+
+    // The other computer has a life of its own, and another passphrase.
+    let two = Computer::new(&supabase);
+    two.sql(&title(7, "Only here"));
+    two.secrets.set(PASSPHRASE, "nine eager lions yawn").unwrap();
+    let err = two.take_over().await.unwrap_err();
+    assert!(format!("{err:#}").contains("passphrase"), "{err:#}");
+    assert!(!two.file("restoring").exists());
+    two.secrets.set(PASSPHRASE_TO_TAKE_OVER, PHRASE).unwrap();
+    let (aside, unsent) = two.take_over().await.unwrap();
+    assert_eq!(unsent, None);
+    assert_eq!(
+        two.secrets.get(PASSPHRASE).unwrap().as_deref(),
+        Some(PHRASE),
+        "the backups have it too"
+    );
+    assert_eq!(two.secrets.get(PASSPHRASE_TO_TAKE_OVER).unwrap(), None);
+    let old = rusqlite::Connection::open(aside.join("friday.db")).unwrap();
+    let kept: String = old
+        .query_row("SELECT title FROM conversations", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(kept, "Only here");
+
+    for sql in [
+        "SELECT group_concat(id || title, ',' ORDER BY id) FROM conversations",
+        "SELECT group_concat(content, ',' ORDER BY seq) FROM messages",
+        "SELECT title || goal_id || (due IS NULL) FROM tasks",
+        "SELECT task_id FROM blocks",
+        "SELECT reviewed_at FROM plan_review",
+    ] {
+        assert_eq!(one.ask(sql), two.ask(sql), "{sql}");
+    }
+    assert_eq!(
+        two.ask("SELECT group_concat(name) FROM integrations"),
+        "moodle",
+        "not this Mac's Mail"
+    );
+    assert_eq!(std::fs::read_to_string(two.file("notes.md")).unwrap(), "- zebra\n");
+    let settings = std::fs::read_to_string(two.file("friday.toml")).unwrap();
+    assert!(
+        settings.contains("enabled = false") && settings.contains("x.example"),
+        "{settings}"
+    );
+    // It goes on with the same copy: only the settings changed.
+    let view = two.sync().await;
+    assert_eq!((view.record.state, view.waiting), (CloudState::On, 0));
+    assert_eq!(
+        supabase.sql(&format!("select count(*) from friday.records where number > {sent}")),
+        "1"
+    );
+    all_same(&two.service().check().await.unwrap());
+    two.sql(&title(2, "From the second"));
+    two.sync().await;
+    assert!(
+        two.service()
+            .take_over(two.service().find().await.unwrap().seen)
+            .await
+            .is_err(),
+        "it writes already"
+    );
+
+    // The first was offline, and did something else meanwhile.
+    one.sql("UPDATE tasks SET title = 'Read more'; DELETE FROM messages WHERE seq = 2;");
+    one.sql(&(message(1, 3, "a") + &message(1, 4, "b")));
+    assert_eq!(one.sync().await.record.why, Some(Why::Claimed));
+    assert!(!one.service().may_write().await.unwrap());
+    let listed = one.service().unsent().await.unwrap();
+    let listed: Vec<_> = listed
+        .iter()
+        .map(|item| (item.kind.as_str(), item.label.as_deref(), item.is_deleted, item.count))
+        .collect();
+    let expected = [
+        ("tasks", Some("Read more"), false, 1),
+        ("messages", Some("Exam"), true, 1),
+        ("messages", Some("Exam"), false, 2),
+    ];
+    assert_eq!(listed, expected);
+
+    let (aside, unsent) = one.take_over().await.unwrap();
+    let unsent = unsent.expect("its changes are in a file");
+    let text = std::fs::read_to_string(&unsent).unwrap();
+    assert!(
+        text.contains("Read more") && text.contains("\"deleted\": true"),
+        "{text}"
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(std::fs::metadata(&unsent).unwrap().permissions().mode() & 0o777, 0o600);
+    }
+    assert!(aside.join("friday.db").exists());
+    assert_eq!(one.ask("SELECT title FROM tasks"), "Read", "the cloud's");
+    assert_eq!(
+        one.ask("SELECT group_concat(title, ',' ORDER BY id) FROM conversations"),
+        "Exam,From the second"
+    );
+    let view = one.sync().await;
+    assert_eq!(view.record.state, CloudState::On);
+    assert_eq!(view.record.set_aside, Some(unsent.display().to_string()));
+    all_same(&one.service().check().await.unwrap());
+    assert_eq!(two.sync().await.record.why, Some(Why::Claimed));
+    // Nothing that belongs to the other one was lost on the way, and a third time works as well.
+    two.take_over().await.unwrap();
+    two.sync().await;
+    all_same(&two.service().check().await.unwrap());
+    assert!(unsent.exists());
+}
+
+/// The computer that writes isn't stopped to take over, so it may send something at the last moment.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_arrives_while_another_computer_takes_over_is_taken_over_too() {
+    let Some(supabase) = supabase().await else { return };
+    let one = Arc::new(Computer::new(&supabase));
+    one.sql(&title(1, "Exam"));
+    one.service().turn_on().await.unwrap();
+    one.sync().await;
+    let two = Computer::new(&supabase);
+    let flaky = Flaky {
+        other: Some(one.clone()),
+        ..Flaky::breaking_at(&two, 0)
+    };
+    let service = two.service_with(Arc::new(flaky));
+    let seen = service.find().await.unwrap().seen;
+    one.sql(&title(2, "At the last moment"));
+    service.take_over(seen).await.unwrap();
+    drop(service);
+    restore::finish(&two.files()).unwrap();
+    assert_eq!(
+        two.ask("SELECT group_concat(title, ',' ORDER BY id) FROM conversations"),
+        "Exam,At the last moment"
+    );
+    two.sync().await;
+    all_same(&two.service().check().await.unwrap());
+
+    // But not if somebody else has taken over since the user looked.
+    let three = Computer::new(&supabase);
+    let seen = three.service().find().await.unwrap().seen;
+    one.take_over().await.unwrap();
+    let err = three.service().take_over(seen).await.unwrap_err();
+    assert!(err.is::<Moved>(), "{err:#}");
+    assert!(!three.file("restoring").exists());
+}
+
+/// Nothing may be half done, and doing it again has to work.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_takeover_that_stops_halfway_changes_nothing_here_and_works_the_next_time() {
+    let Some(supabase) = supabase().await else { return };
+    let one = Computer::new(&supabase);
+    one.sql(&title(1, "Exam"));
+    one.service().turn_on().await.unwrap();
+    one.sync().await;
+    let two = Computer::new(&supabase);
+    two.sql(&title(7, "Only here"));
+    // Before the server hears of it, and after it did while the answer is lost.
+    for step in 1..=2 {
+        let service = two.service_with(Arc::new(Flaky::breaking_at(&two, step)));
+        let seen = service.find().await.unwrap().seen;
+        assert!(service.take_over(seen).await.is_err());
+        drop(service);
+        assert_eq!(restore::finish(&two.files()).unwrap(), None);
+        assert_eq!(two.ask("SELECT title FROM conversations"), "Only here");
+    }
+    two.take_over().await.unwrap();
+    assert_eq!(two.ask("SELECT title FROM conversations"), "Exam");
+    two.sync().await;
+    all_same(&two.service().check().await.unwrap());
+}
+
+/// A new computer has nothing to compare with, so this is all that protects it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_copy_that_isnt_right_is_never_taken_over() {
+    let Some(supabase) = supabase().await else { return };
+    let one = Computer::new(&supabase);
+    one.sql(&(title(1, "Exam") + &title(2, "Trip")));
+    one.service().turn_on().await.unwrap();
+    one.sync().await;
+    supabase.sql("create table public.old as select * from friday.records");
+    one.sql("UPDATE conversations SET title = 'x'");
+    one.sync().await;
+    supabase.sql("create table public.good as select * from friday.records");
+    let epoch = supabase.sql("select epoch from friday.owner");
+
+    let two = Computer::new(&supabase);
+    two.sql(&title(7, "Only here"));
+    let untouched = async |what: &str, says: &str| {
+        let err = format!("{:#}", two.take_over().await.unwrap_err());
+        assert!(err.contains(says), "{what}: {err}");
+        assert_eq!(two.ask("SELECT title FROM conversations"), "Only here", "{what}");
+        assert!(!two.file("restoring").exists(), "{what}");
+        assert_eq!(
+            supabase.sql("select epoch from friday.owner"),
+            epoch,
+            "{what}: the other one still writes"
+        );
+    };
+    two.secrets.set(PASSPHRASE, "nine eager lions yawn").unwrap();
+    untouched("a wrong passphrase", "passphrase").await;
+    two.secrets.set(PASSPHRASE, PHRASE).unwrap();
+    for (what, change, says) in [
+        (
+            "a changed record",
+            "update friday.records set sealed = set_byte(sealed, 40, get_byte(sealed, 40) # 1)",
+            "was changed",
+        ),
+        (
+            "a missing record",
+            "delete from friday.records where name = (select name from friday.records order by name limit 1)",
+            "records are missing",
+        ),
+        (
+            "an older record",
+            "update friday.records r set sealed = o.sealed, number = o.number from public.old o where o.name = r.name",
+            "replaced by older ones",
+        ),
+        (
+            "an older description",
+            "update friday.copies set number = number - 1",
+            "belongs to another moment",
+        ),
+    ] {
+        supabase.sql(change);
+        untouched(what, says).await;
+        supabase.sql(
+            "truncate friday.records; insert into friday.records select * from public.good;
+             update friday.copies set number = (select max(number) from public.good)",
+        );
+    }
+
+    // One that a newer Friday wrote.
+    one.sql(&("UPDATE cloud_copy SET schema = schema + 1;".to_string() + &title(3, "From the future")));
+    let record = one.journal().load().await.unwrap();
+    let identity = record.identity.unwrap();
+    let settings = Arc::new(TomlSettings::locate(Some(&one.file("friday.toml"))).unwrap());
+    let keys = Keys::new(one.secrets.clone(), settings.clone());
+    let key = friday_application::cloud::CloudVault::key(&keys, &identity)
+        .await
+        .unwrap();
+    let now = friday_application::ports::Clock::now(&SystemClock);
+    let batch = one.journal().next_batch(&key, false, now).await.unwrap().unwrap();
+    let settings = friday_domain::settings::SettingsRepository::load(settings.as_ref())
+        .await
+        .unwrap();
+    let link = Server::new(one.secrets.clone()).connect(&settings.cloud).await.unwrap();
+    link.send(&identity, &batch).await.unwrap();
+    untouched("a newer Friday's", "update Friday").await;
 }
 
 /// The user restores a backup, and looks at both sides before anything is sent.

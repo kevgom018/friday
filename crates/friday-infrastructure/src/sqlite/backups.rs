@@ -27,7 +27,7 @@ const CLOUD_ASKS: &str = "DELETE FROM cloud_outbox; DELETE FROM cloud_batch; DEL
         SELECT 1, iif(state = 'off', 'off', 'asks'), iif(state = 'off', NULL, 'restored') FROM cloud_copy;";
 
 /// The schema that the cloud copy came with.
-const CLOUD: i64 = 20;
+pub(super) const CLOUD: i64 = 20;
 
 /// Copies from before an upgrade that are kept.
 const KEPT_COPIES: usize = 2;

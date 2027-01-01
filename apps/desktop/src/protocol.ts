@@ -133,7 +133,11 @@ problem?: string,
 /**
  * What the database there takes up, and may take up.
  */
-bytes?: number, space: number, room: CloudRoom, has_connection: boolean, has_passphrase: boolean, };
+bytes?: number, space: number, room: CloudRoom, has_connection: boolean, has_passphrase: boolean, 
+/**
+ * The file with what this computer had never sent when it took over again.
+ */
+set_aside?: string, };
 
 export type CloudCompared = { 
 /**
@@ -169,6 +173,16 @@ export type CloudSummary = { changed_at?: string,
  * Missing if the passphrase of this computer doesn't open it.
  */
 counts?: Array<CloudCount>, bytes: number, };
+
+export type CloudUnsent = { 
+/**
+ * In the user's words, as in `CloudCount`.
+ */
+what: string, 
+/**
+ * What the user calls it. For messages, their chat.
+ */
+label?: string, is_deleted: boolean, count: number, };
 
 export type CloudWhy = "restored" | "found" | "set_back" | "claimed" | "cloned";
 
@@ -610,7 +624,7 @@ account: string,
 /**
  * It's what the user calls their Outlook mail.
  */
-is_outlook: boolean, } | { "type": "preview_disconnect", name: string, } | { "type": "disconnect_integration", name: string, } | { "type": "refresh_integration", name: string, } | { "type": "get_backups" } | { "type": "set_backups" } & BackupChanges | { "type": "make_backup" } | { "type": "apply_restore" } | { "type": "get_cloud" } | { "type": "turn_on_cloud" } | { "type": "turn_off_cloud", delete: boolean, } | { "type": "find_cloud" } | { "type": "check_cloud" } | { "type": "replace_cloud", seen: string, delete_first: boolean, } | { "type": "list_devices" } | { "type": "pair_device", name: string, } | { "type": "cancel_pairing" } | { "type": "revoke_device", device: string, } | { "type": "set_remote" } & RemoteChanges | { "type": "subscribe" } | { "type": "status" };
+is_outlook: boolean, } | { "type": "preview_disconnect", name: string, } | { "type": "disconnect_integration", name: string, } | { "type": "refresh_integration", name: string, } | { "type": "get_backups" } | { "type": "set_backups" } & BackupChanges | { "type": "make_backup" } | { "type": "apply_restore" } | { "type": "get_cloud" } | { "type": "turn_on_cloud" } | { "type": "turn_off_cloud", delete: boolean, } | { "type": "find_cloud" } | { "type": "check_cloud" } | { "type": "take_over_cloud", seen: string, } | { "type": "list_unsent" } | { "type": "replace_cloud", seen: string, delete_first: boolean, } | { "type": "list_devices" } | { "type": "pair_device", name: string, } | { "type": "cancel_pairing" } | { "type": "revoke_device", device: string, } | { "type": "set_remote" } & RemoteChanges | { "type": "subscribe" } | { "type": "status" };
 
 export type Event = { "kind": "turn_started", conversation: string, text: string, source: string, } | { "kind": "text_delta", conversation: string, text: string, } | { "kind": "text", conversation: string, text: string, } | { "kind": "tool_started", conversation: string, name: string, input: JsonValue, } | { "kind": "tool_finished", conversation: string, name: string, ok: boolean, } | { "kind": "confirm_requested", approval: Approval, } | { "kind": "approval_resolved", approval: string, conversation: string, approved?: boolean, by?: string, } | { "kind": "turn_finished", conversation: string, ok: boolean, 
 /**
@@ -671,7 +685,15 @@ because?: LeftoverReason, } | { "type": "audit", items: Array<AuditEntry>, } | {
 /**
  * After refreshing Google: how the plan's calendar there went, if the plan is copied to it.
  */
-plan_calendar?: PlanCalendar, } | { "type": "mail_accounts", items: Array<MailAccount>, } | { "type": "backups", backups: Backups, } | { "type": "cloud", cloud: Cloud, } | { "type": "cloud_found", found: CloudFound, } | { "type": "cloud_checked", items: Array<CloudCompared>, } | { "type": "devices", remote: Remote, } | { "type": "pairing", pairing: Pairing, } | { "type": "disconnect_preview", 
+plan_calendar?: PlanCalendar, } | { "type": "mail_accounts", items: Array<MailAccount>, } | { "type": "backups", backups: Backups, } | { "type": "cloud", cloud: Cloud, } | { "type": "cloud_found", found: CloudFound, } | { "type": "cloud_taken_over", 
+/**
+ * The folder with what was here before.
+ */
+aside: string, 
+/**
+ * The file with what was never sent from here. Friday doesn't delete it.
+ */
+unsent?: string, } | { "type": "unsent", items: Array<CloudUnsent>, } | { "type": "cloud_checked", items: Array<CloudCompared>, } | { "type": "devices", remote: Remote, } | { "type": "pairing", pairing: Pairing, } | { "type": "disconnect_preview", 
 /**
  * Events copied from it, which are deleted.
  */
@@ -750,6 +772,8 @@ export const CAPABILITIES = {
   TurnOffCloud: ["turn_off_cloud"],
   CheckCloud: ["check_cloud"],
   ReplaceCloud: ["find_cloud", "replace_cloud"],
+  TakeOverCloud: ["find_cloud", "take_over_cloud"],
+  ViewUnsent: ["list_unsent"],
   ViewDevices: ["list_devices"],
   SetRemote: ["set_remote"],
   PairDevice: ["pair_device", "cancel_pairing"],

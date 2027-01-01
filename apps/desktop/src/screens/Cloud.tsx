@@ -6,6 +6,7 @@ import type {
   CloudFound,
   Cloud as CloudRecord,
   CloudRoom,
+  CloudUnsent,
   CloudWhy,
 } from "../protocol";
 import { useChange, useFriday, useRead } from "../state/friday";
@@ -37,8 +38,10 @@ export function Cloud({ host }: { host: Host }) {
 }
 
 const WHY: Record<CloudWhy, string> = {
-  found: "There’s a copy already that this computer didn’t write. Compare both, and decide.",
-  restored: "You restored a backup, and the copy may be newer. Compare both, and decide.",
+  found:
+    "There’s a copy already that this computer didn’t write. Take over to go on with it here, or compare both and write this computer’s in its place.",
+  restored:
+    "You restored a backup, and the copy may be newer. Take over to go back to what the copy has, or compare both and keep what you restored.",
   set_back:
     "The copy there is older than what this computer sent, as if somebody had set it back. You can write a new one.",
   claimed: "What was still to be sent from here is kept.",
@@ -68,9 +71,9 @@ function Progress({ cloud }: { cloud: CloudRecord }): ReactNode {
 
 function Kept({ host, cloud }: { host: Host; cloud: CloudRecord }) {
   const { busy, error, send } = useChange();
-  const [open, setOpen] = useState<"set up" | "check" | "replace" | "delete">();
+  const [open, setOpen] = useState<"set up" | "check" | "replace" | "delete" | "take over" | "unsent">();
   const close = () => setOpen(undefined);
-  const { state, has_connection, has_passphrase, problem, bytes } = cloud;
+  const { state, waiting, has_connection, has_passphrase, problem, bytes } = cloud;
   const warning = WARNINGS[cloud.room];
   return (
     <>
@@ -95,11 +98,26 @@ function Kept({ host, cloud }: { host: Host; cloud: CloudRecord }) {
       {cloud.why && <p>{WHY[cloud.why]}</p>}
       {warning && <p>{warning}</p>}
       {problem && <p>It has to wait: {problem}. Nothing is lost: Friday works as always, and tries again.</p>}
+      {cloud.set_aside && (
+        <p className="hint">
+          What was never sent from here is in <span className="mono">{cloud.set_aside}</span>
+        </p>
+      )}
       <Problem>{error}</Problem>
       <footer className="backup-actions">
         <Action isDisabled={busy} onPress={() => setOpen("set up")}>
           {has_connection ? "Change the connection" : "Set up"}
         </Action>
+        {state === "taken" && waiting > 0 && (
+          <Action isDisabled={busy} onPress={() => setOpen("unsent")}>
+            What wasn’t sent
+          </Action>
+        )}
+        {state !== "on" && (
+          <Action isDisabled={busy} onPress={() => setOpen("take over")}>
+            {state === "off" ? "Take over from another computer" : "Take over"}
+          </Action>
+        )}
         {state === "on" && cloud.is_whole && (
           <Action isDisabled={busy} onPress={() => setOpen("check")}>
             Check the copy
@@ -119,6 +137,8 @@ function Kept({ host, cloud }: { host: Host; cloud: CloudRecord }) {
       {open === "set up" && <SetUp host={host} isOn={state !== "off"} onClose={close} />}
       {open === "check" && <Check bytes={bytes} onClose={close} />}
       {open === "replace" && <Replace onClose={close} />}
+      {open === "take over" && <TakeOver host={host} cloud={cloud} onClose={close} />}
+      {open === "unsent" && <NotSent onClose={close} />}
       {open === "delete" && <Delete onClose={close} />}
     </>
   );
@@ -358,6 +378,147 @@ function Replace({ onClose }: { onClose: () => void }) {
           }}
         >
           {busy ? "Working…" : "Write the new copy"}
+        </Action>
+      </footer>
+    </Sheet>
+  );
+}
+
+/** On a new computer it starts with nothing: the connection and the passphrase are typed here. */
+function TakeOver({ host, cloud, onClose }: { host: Host; cloud: CloudRecord; onClose: () => void }) {
+  const { transport, setRestored } = useFriday();
+  const [connection, setConnection] = useState("");
+  const [passphrase, setPassphrase] = useState("");
+  const [needsConnection, setNeedsConnection] = useState(!cloud.has_connection);
+  const [needsPassphrase, setNeedsPassphrase] = useState(!cloud.has_passphrase);
+  const [hasTyped, setHasTyped] = useState(false);
+  const [found, setFound] = useState<CloudFound>();
+  const { busy, error, run } = useChange();
+  const close = () => {
+    if (hasTyped) void host.cloudPassphrase();
+    onClose();
+  };
+  const look = async () => {
+    if (needsConnection) {
+      await host.saveKey(CONNECTION, connection);
+      setNeedsConnection(false);
+      setConnection("");
+    }
+    if (needsPassphrase) {
+      await host.cloudPassphrase(passphrase);
+      setHasTyped(true);
+    }
+    const reply = await transport.request({ type: "find_cloud" });
+    if (reply.type !== "cloud_found") return;
+    if (!reply.found.there) throw new Error("There’s no copy in the cloud yet.");
+    if (!reply.found.there.counts) {
+      setNeedsPassphrase(true);
+      throw new Error("This computer’s passphrase doesn’t open the copy. Type the one it’s encrypted with.");
+    }
+    setPassphrase("");
+    setFound(reply.found);
+  };
+  if (!found) {
+    return (
+      <Sheet title="Take over from the cloud copy" onClose={close}>
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            void run(look);
+          }}
+        >
+          <p>
+            Friday goes on here with the chats, work and plans of the computer that writes the copy. First
+            look at what’s in it: nothing changes yet.
+          </p>
+          {needsConnection && (
+            <Field
+              label="Connection"
+              type="password"
+              mono
+              value={connection}
+              onChange={setConnection}
+              hint="The same as on the other computer. It goes straight to this computer’s keychain."
+              autoFocus
+            />
+          )}
+          {needsPassphrase && (
+            <Field
+              label="The copy’s passphrase"
+              type="password"
+              value={passphrase}
+              onChange={setPassphrase}
+              hint="The one of the backups on the other computer. This computer’s backups have it too from then on."
+              autoFocus={!needsConnection}
+            />
+          )}
+          <Problem>{error}</Problem>
+          <footer>
+            <Action onPress={close}>Cancel</Action>
+            <Action
+              tone="primary"
+              type="submit"
+              isDisabled={busy || (needsConnection && !connection.trim()) || (needsPassphrase && !passphrase)}
+            >
+              {busy ? "Looking…" : "Look at the copy"}
+            </Action>
+          </footer>
+        </form>
+      </Sheet>
+    );
+  }
+  return (
+    <Sheet title="Take over from the cloud copy" onClose={close}>
+      <Both found={found} />
+      <p>
+        This computer goes on with what’s in the cloud. What’s here now is moved aside and not deleted. The
+        computer that wrote the copy until now only reads from then on. If it’s still running, look there
+        first whether it has sent everything.
+      </p>
+      <Problem>{error}</Problem>
+      <footer>
+        <Action onPress={close} autoFocus>
+          Cancel
+        </Action>
+        <Action
+          tone="danger"
+          isDisabled={busy}
+          onPress={() =>
+            run(async () => {
+              const reply = await transport.request({ type: "take_over_cloud", seen: found.seen });
+              if (reply.type !== "cloud_taken_over") return;
+              setRestored({ from: "cloud", folder: reply.aside, unsent: reply.unsent });
+              onClose();
+            })
+          }
+        >
+          {busy ? "Downloading and checking…" : "Take over"}
+        </Action>
+      </footer>
+    </Sheet>
+  );
+}
+
+const described = ({ what, label, count, is_deleted }: CloudUnsent) =>
+  `${what}${label ? `: ${label}` : ""}${count > 1 ? ` (${count})` : ""}${is_deleted ? ", deleted here" : ""}`;
+
+function NotSent({ onClose }: { onClose: () => void }) {
+  const { data, error } = useRead({ type: "list_unsent" }, "unsent");
+  return (
+    <Sheet title="What wasn’t sent" onClose={onClose}>
+      <p>
+        Another computer took over before this arrived in the copy. It stays here. If this computer takes over
+        again, it’s written to a file first, which Friday never deletes.
+      </p>
+      <Problem>{error?.message}</Problem>
+      <ul aria-label="What wasn’t sent">
+        {data?.items.map((item) => (
+          <li key={described(item)}>{described(item)}</li>
+        ))}
+      </ul>
+      <footer>
+        <Action tone="primary" onPress={onClose}>
+          Close
         </Action>
       </footer>
     </Sheet>

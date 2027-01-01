@@ -13,6 +13,10 @@ const SCRIPT: &str = include_str!("setup.sql");
 /// What the connection string is saved as in the keychain.
 pub const CONNECTION: &str = "supabase";
 
+/// What the passphrase of a copy is saved as while the user takes it over, when this computer has none or
+/// another one. It becomes the backups' passphrase after that.
+pub const PASSPHRASE_TO_TAKE_OVER: &str = "cloud-passphrase";
+
 /// The script with the password that the user chose for the role, typed twice.
 pub fn script_for(password: &str, again: &str) -> anyhow::Result<String> {
     if password.trim() != again.trim() {

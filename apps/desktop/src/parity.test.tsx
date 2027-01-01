@@ -924,6 +924,46 @@ const WAYS: Record<keyof typeof CAPABILITIES, Way> = {
       );
     },
   },
+  TakeOverCloud: {
+    at: "/settings",
+    given: (friday) => {
+      friday.cloud = { ...friday.cloud, state: "off", has_connection: false, has_passphrase: false };
+      friday.opensCopy = false;
+    },
+    do: async ({ user, friday }) => {
+      await user.click(await button("Take over from another computer"));
+      const sheet = within(await screen.findByRole("dialog", { name: "Take over from the cloud copy" }));
+      await user.type(sheet.getByLabelText("Connection"), "postgresql://x");
+      await user.type(sheet.getByLabelText("The copy’s passphrase"), "lions{Enter}");
+      await sheet.findByText(/doesn’t open the copy/);
+      await user.clear(sheet.getByLabelText("The copy’s passphrase"));
+      await user.type(sheet.getByLabelText("The copy’s passphrase"), "otters{Enter}");
+      await sheet.findByText(/12 chats, last changed/);
+      expect(friday.all("take_over_cloud")).toEqual([]);
+      await user.click(sheet.getByRole("button", { name: "Take over" }));
+      await waitFor(() =>
+        expect(friday.all("take_over_cloud")).toEqual([{ type: "take_over_cloud", seen: "1:abc" }]),
+      );
+      await friday.lose();
+      await screen.findByRole("dialog", { name: "This computer has taken over" }, { timeout: 4000 });
+      screen.getByText("/scratch/before-takeover-20270106T000000Z");
+      screen.getByText("/scratch/unsent-20270106T000000Z.json");
+    },
+  },
+  ViewUnsent: {
+    at: "/settings",
+    given: (friday) => {
+      friday.cloud = { ...friday.cloud, state: "taken", why: "claimed", waiting: 4 };
+    },
+    do: async ({ user }) => {
+      await screen.findByText(/Another computer has taken over, so Friday only reads here/);
+      await user.click(await button("What wasn’t sent"));
+      const list = await screen.findByRole("list", { name: "What wasn’t sent" });
+      expect(list.textContent).toMatch(
+        /tasks: Read chapter 3.*messages: Exam prep \(2\).*chats, deleted here/,
+      );
+    },
+  },
   ViewDevices: {
     at: "/settings",
     given: (friday) => {

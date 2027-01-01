@@ -64,6 +64,8 @@ Programs on this computer use a socket. A [paired device](#from-a-paired-device)
 | `refresh_integration` | `integration` |
 | `get_backups`, `set_backups`, `make_backup` | `backups` |
 | `apply_restore` | `ok`, and then every connection closes |
+| `take_over_cloud` | `cloud_taken_over` |
+| `list_unsent` | `unsent` |
 | `get_cloud`, `turn_on_cloud`, `turn_off_cloud`, `replace_cloud` | `cloud` |
 | `find_cloud` | `cloud_found` |
 | `check_cloud` | `cloud_checked` |
@@ -550,7 +552,7 @@ Restoring is mostly the client's work, because it replaces what the daemon runs 
 data folder, and sends `apply_restore`. The daemon replies `ok`, starts again with them, and answers on the same socket
 a moment later. With nothing ready it replies `error`.
 
-### get_cloud, turn_on_cloud, turn_off_cloud, check_cloud, find_cloud, replace_cloud
+### get_cloud, turn_on_cloud, turn_off_cloud, check_cloud, find_cloud, replace_cloud, take_over_cloud, list_unsent
 
 ```json
 {"type": "get_cloud"}
@@ -564,6 +566,10 @@ a moment later. With nothing ready it replies `error`.
 {"type": "cloud_found", "found": {"here": [{"what": "chats", "count": 41}], "seen": "...",
  "there": {"changed_at": "2027-01-12T15:00:00Z", "counts": [{"what": "chats", "count": 40}], "bytes": 61000000}}}
 {"type": "replace_cloud", "seen": "...", "delete_first": false}
+{"type": "take_over_cloud", "seen": "..."}
+{"type": "cloud_taken_over", "aside": "/.../before-takeover-20270112T150000Z"}
+{"type": "list_unsent"}
+{"type": "unsent", "items": [{"what": "tasks", "label": "Read chapter 4", "is_deleted": false, "count": 1}]}
 ```
 
 The encrypted copy ([ADR 0047](decisions/0047-an-encrypted-copy-in-supabase.md)). `state` is `off`, `on`, `asks` (nothing is sent until the user
@@ -575,6 +581,13 @@ sends `reload_credentials`. It replies at once, and the first copy follows in th
 computer's, the state becomes `asks`. `check_cloud` downloads the whole copy, so it takes a while, and replies `error` if anything in it was
 changed or is missing. What's `waiting` is no difference. `find_cloud` compares the two in counts; without `counts`, the passphrase doesn't open the one
 there. `replace_cloud` writes a new copy with a new key, and is refused if what's there isn't what the user `seen` any more.
+
+`take_over_cloud` downloads and checks the copy, and makes this computer the one that writes ([ADR 0048](decisions/0048-taking-over-on-another-computer.md)). It's refused if another computer took over since
+`seen`. If the passphrase here doesn't open the copy, the client first saves the right one in the keychain as `cloud-passphrase`, and sends `reload_credentials`. `aside` is the folder with what was here
+before, and `unsent` the file with what was never sent from here, if there was anything. Then the daemon starts again, as after `apply_restore`, so the connection closes.
+`list_unsent` is empty except while the state is `taken`. In `get_cloud`, `set_aside` is the file from the last time.
+
+While the state is `taken`, everything that changes something is answered with `error`, or with `rejected` during a turn.
 
 ### list_devices, set_remote, pair_device, cancel_pairing, revoke_device
 

@@ -5,10 +5,10 @@ use serde_json::Value;
 
 use crate::records::{
     ActiveTurn, Approval, AssistantState, AuditEntry, AuditOutcome, BackupChanges, BackupStatus, Backups, BlockStatus,
-    CalendarEvent, Cloud, CloudCompared, CloudFound, CloudStatus, ConversationSummary, Goal, GoalChanges, Integration,
-    KeySource, Leftover, LeftoverReason, MailAccount, Milestone, Pairing, Plan, PlanCalendar, PlanLimits, PlanReview,
-    Question, Remote, RemoteChanges, Routine, Settings, SettingsChanges, Task, TaskChanges, TaskStatus, TimeRange,
-    TranscriptItem, UsedUpModel, WorkItem,
+    CalendarEvent, Cloud, CloudCompared, CloudFound, CloudStatus, CloudUnsent, ConversationSummary, Goal, GoalChanges,
+    Integration, KeySource, Leftover, LeftoverReason, MailAccount, Milestone, Pairing, Plan, PlanCalendar, PlanLimits,
+    PlanReview, Question, Remote, RemoteChanges, Routine, Settings, SettingsChanges, Task, TaskChanges, TaskStatus,
+    TimeRange, TranscriptItem, UsedUpModel, WorkItem,
 };
 
 /// Bumped when a message changes incompatibly. Clients check it when they connect.
@@ -322,6 +322,14 @@ pub enum ClientMessage {
     /// Download the whole copy and compare it with what's here. Replies `cloud_checked`, or an error if
     /// anything in it was changed. It takes as long as the download.
     CheckCloud,
+    /// Download the copy that the user `seen`, and go on with it here. What's here is moved aside. Replies
+    /// `cloud_taken_over` and closes every connection, as `apply_restore` does. No other computer can write
+    /// to the copy after that.
+    TakeOverCloud {
+        seen: String,
+    },
+    /// What this computer hadn't sent when another one took over. Replies `unsent`.
+    ListUnsent,
     /// Write a new copy of what's here, with a new key, in the place of the one that the user `seen`.
     /// Replies `cloud`. The old one stays until the new one is whole, unless it's to go first.
     ReplaceCloud {
@@ -548,6 +556,18 @@ pub enum DaemonMessage {
     },
     CloudFound {
         found: CloudFound,
+    },
+    /// Friday starts again now, with the records of the copy.
+    CloudTakenOver {
+        /// The folder with what was here before.
+        aside: String,
+        /// The file with what was never sent from here. Friday doesn't delete it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        unsent: Option<String>,
+    },
+    Unsent {
+        items: Vec<CloudUnsent>,
     },
     CloudChecked {
         items: Vec<CloudCompared>,

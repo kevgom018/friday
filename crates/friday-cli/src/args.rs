@@ -614,6 +614,14 @@ pub enum CloudCommand {
     },
     /// Download the copy, and see whether it has exactly what's here.
     Check,
+    /// Go on with the copy on this computer. The one that wrote it until now only reads after that.
+    TakeOver {
+        /// Don't ask first.
+        #[arg(long, short)]
+        yes: bool,
+    },
+    /// What this computer hadn't sent when another one took over.
+    Unsent,
     /// Write a new copy, with a new key, in the place of the one that's there.
     Replace {
         /// Delete the old one first, if there's no room for both.

@@ -22,6 +22,23 @@ use crate::{files, paths};
 
 const READY: &str = "ready.json";
 
+/// What put the files ready, which names the folder for what was there before.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Cause {
+    Restore,
+    /// This computer takes over from the cloud copy (`sqlite/arrival.rs`).
+    TakeOver,
+}
+
+impl Cause {
+    fn prefix(self) -> &'static str {
+        match self {
+            Self::Restore => "before-restore-",
+            Self::TakeOver => "before-takeover-",
+        }
+    }
+}
+
 /// The last file to be written, and the last to go.
 #[derive(Serialize, Deserialize)]
 struct Ready {
@@ -84,33 +101,45 @@ impl Opened {
 
     /// Puts it ready for [`finish`]. Returns the folder that what's there now will be moved to.
     pub fn stage(&self, files: &Files, now: Timestamp) -> Result<PathBuf> {
-        let stage = stage(files);
-        cancel(files)?;
-        std::fs::create_dir_all(&files.data)?;
-        std::fs::create_dir(&stage).with_context(|| format!("could not create {}", stage.display()))?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&stage, std::fs::Permissions::from_mode(0o700))?;
-        }
-        let aside = format!("before-restore-{}", now.instant().format("%Y%m%dT%H%M%SZ"));
-        let ready = serde_json::to_vec(&Ready { aside: aside.clone() })?;
-        let write = || -> Result<()> {
+        let stage = begin(files)?;
+        let write = || -> Result<PathBuf> {
             files::write_private(&stage.join(DATABASE), &self.contents.database)?;
             for (name, bytes) in [(NOTES, &self.contents.notes), (SETTINGS, &self.contents.settings)] {
                 if let Some(bytes) = bytes {
                     files::write_private(&stage.join(name), bytes)?;
                 }
             }
-            files::write_private(&stage.join(READY), &ready)?;
-            Ok(files::sync_folder(&stage)?)
+            make_ready(files, Cause::Restore, now)
         };
-        if let Err(err) = write() {
+        write().or_else(|err| {
             cancel(files)?;
-            return Err(err.context("could not get the backup ready"));
-        }
-        Ok(files.data.join(aside))
+            Err(err.context("could not get the backup ready"))
+        })
     }
+}
+
+/// An empty folder for what [`finish`] is to move in. Whatever was in it goes.
+pub(crate) fn begin(files: &Files) -> Result<PathBuf> {
+    let stage = stage(files);
+    cancel(files)?;
+    std::fs::create_dir_all(&files.data)?;
+    std::fs::create_dir(&stage).with_context(|| format!("could not create {}", stage.display()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&stage, std::fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(stage)
+}
+
+/// The last step: from now on, [`finish`] moves it in. Returns the folder that what's there now goes to.
+pub(crate) fn make_ready(files: &Files, cause: Cause, now: Timestamp) -> Result<PathBuf> {
+    let aside = format!("{}{}", cause.prefix(), now.instant().format("%Y%m%dT%H%M%SZ"));
+    let ready = serde_json::to_vec(&Ready { aside: aside.clone() })?;
+    let stage = stage(files);
+    files::write_private(&stage.join(READY), &ready)?;
+    files::sync_folder(&stage)?;
+    Ok(files.data.join(aside))
 }
 
 fn stage(files: &Files) -> PathBuf {
@@ -142,7 +171,10 @@ pub fn finish(files: &Files) -> Result<Option<PathBuf>> {
         return Ok(None);
     }
     let ready: Ready = serde_json::from_slice(&std::fs::read(stage.join(READY))?).context("the restore isn't whole")?;
-    if ready.aside.contains(['/', '\\']) || !ready.aside.starts_with("before-restore-") {
+    let is_ours = [Cause::Restore, Cause::TakeOver]
+        .iter()
+        .any(|cause| ready.aside.starts_with(cause.prefix()));
+    if ready.aside.contains(['/', '\\']) || !is_ours {
         bail!("the restore in {} isn't one of Friday's", stage.display());
     }
     let aside = files.data.join(&ready.aside);
@@ -182,7 +214,10 @@ pub fn finish(files: &Files) -> Result<Option<PathBuf>> {
     }
     files::sync_folder(&files.data)?;
     cancel(files)?;
-    tracing::info!("restored a backup; what was there before is in {}", aside.display());
+    tracing::info!(
+        "new records are in place; what was there before is in {}",
+        aside.display()
+    );
     Ok(Some(aside))
 }
 

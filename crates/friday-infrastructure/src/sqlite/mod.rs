@@ -11,6 +11,7 @@
 //! The repository traits are `async`, as all of Friday's ports are. These methods don't wait for
 //! anything: each call is short and never holds the lock across an `.await`.
 
+pub mod arrival;
 mod audit;
 pub mod backups;
 pub mod cloud;
@@ -136,18 +137,32 @@ impl Database {
 }
 
 fn migrate(conn: &mut Connection) -> Result<()> {
+    migrate_to(conn, MIGRATIONS)
+}
+
+fn migrate_to(conn: &mut Connection, migrations: &[&str]) -> Result<()> {
     let applied: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
     let applied = applied as usize;
-    if applied > MIGRATIONS.len() {
+    if applied > migrations.len() {
         bail!(
             "the database is from a newer Friday (schema {applied}, this build knows {}); update Friday",
-            MIGRATIONS.len()
+            migrations.len()
         );
     }
-    for (index, sql) in MIGRATIONS.iter().enumerate().skip(applied) {
+    for (index, sql) in migrations.iter().enumerate().skip(applied) {
         let tx = conn.transaction()?;
+        // After another computer took over, nothing copied may change here. An update of the database has
+        // to, and it's no change of the user's, so it isn't noted either.
+        let is_read_only = index >= backups::CLOUD as usize
+            && tx.query_row("SELECT state = 'taken' FROM cloud_copy", [], |row| row.get(0))?;
+        if is_read_only {
+            tx.execute("UPDATE cloud_copy SET state = 'off'", [])?;
+        }
         tx.execute_batch(sql)
             .with_context(|| format!("migration {} failed", index + 1))?;
+        if is_read_only {
+            tx.execute("UPDATE cloud_copy SET state = 'taken'", [])?;
+        }
         tx.pragma_update(None, "user_version", (index + 1) as i64)?;
         tx.commit()?;
         tracing::info!("database schema upgraded to version {}", index + 1);
@@ -187,6 +202,29 @@ mod tests {
         // Running them again is a no-op.
         migrate(&mut database.db()).unwrap();
         assert_eq!(database.schema_version().unwrap(), MIGRATIONS.len());
+    }
+
+    #[test]
+    fn a_read_only_database_can_still_be_upgraded() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        migrate(&mut conn).unwrap();
+        conn.execute_batch(
+            "INSERT INTO goals (id, title, created_at, updated_at) VALUES ('g', 'Pass', '', '');
+             UPDATE cloud_copy SET state = 'taken';",
+        )
+        .unwrap();
+        let change = "UPDATE goals SET title = 'Pass!'";
+        assert!(conn.execute(change, []).is_err());
+        let next: Vec<_> = MIGRATIONS.iter().copied().chain([change]).collect();
+        migrate_to(&mut conn, &next).unwrap();
+        let (title, state, noted): (String, String, i64) = conn
+            .query_row(
+                "SELECT title, (SELECT state FROM cloud_copy), (SELECT count(*) FROM cloud_outbox) FROM goals",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!((title.as_str(), state.as_str(), noted), ("Pass!", "taken", 0));
     }
 
     #[test]

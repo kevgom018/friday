@@ -272,6 +272,8 @@ export class FakeFriday implements Transport, Host, Phone {
     is_listening: true,
     devices: [IPAD],
   };
+  /** Whether this computer's passphrase is the one of the cloud copy. */
+  opensCopy = true;
   leftovers: Leftover[] = [];
   /** Google asks it about everything that's deleted. */
   question: Question | undefined;
@@ -402,6 +404,21 @@ export class FakeFriday implements Transport, Host, Phone {
       case "turn_off_cloud":
         this.cloud = { ...this.cloud, state: "off" };
         return { type: "cloud", cloud: this.cloud };
+      case "take_over_cloud":
+        return {
+          type: "cloud_taken_over",
+          aside: "/scratch/before-takeover-20270106T000000Z",
+          unsent: "/scratch/unsent-20270106T000000Z.json",
+        };
+      case "list_unsent":
+        return {
+          type: "unsent",
+          items: [
+            { what: "tasks", label: "Read chapter 3", is_deleted: false, count: 1 },
+            { what: "messages", label: "Exam prep", is_deleted: false, count: 2 },
+            { what: "chats", is_deleted: true, count: 1 },
+          ],
+        };
       case "check_cloud":
         return {
           type: "cloud_checked",
@@ -414,7 +431,11 @@ export class FakeFriday implements Transport, Host, Phone {
         return {
           type: "cloud_found",
           found: {
-            there: { changed_at: AT, counts: [{ what: "chats", count: 12 }], bytes: 62_000_000 },
+            there: {
+              changed_at: AT,
+              ...(this.opensCopy && { counts: [{ what: "chats", count: 12 }] }),
+              bytes: 62_000_000,
+            },
             here: [{ what: "chats", count: 3 }],
             seen: "1:abc",
           },
@@ -600,6 +621,11 @@ export class FakeFriday implements Transport, Host, Phone {
     if (password !== again) throw new Failure("failed", "the two aren't the same; type it again");
     this.hosted.push(`make a script (${password.length} characters)`);
     return "-- the script";
+  }
+
+  async cloudPassphrase(passphrase?: string) {
+    this.hosted.push(passphrase ? `copy's passphrase (${passphrase.length} characters)` : "forget it");
+    this.opensCopy = passphrase === "otters";
   }
 
   async openBackup(file: string, passphrase: string) {
