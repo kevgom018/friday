@@ -348,9 +348,10 @@ One SQLite file, `friday.db`, in the data folder; schema and conventions in
 [data-model.md](data-model.md) ([ADR 0008](decisions/0008-sqlite-local-storage.md)).
 `Database` implements the domain's repositories. It holds one connection behind a mutex;
 calls are short. WAL mode
-and a busy timeout let the daemon and an in-process CLI share the file. Phase 11 moves
-the main store to Supabase Postgres behind the same repositories
-([ADR 0015](decisions/0015-supabase-postgres-storage.md)).
+and a busy timeout let the daemon and an in-process CLI share the file. It's the only place
+that Friday reads from and writes to. Phase 11 adds an encrypted copy in Supabase, sent in the
+background ([ADR 0047](decisions/0047-an-encrypted-copy-in-supabase.md)). Triggers already note what
+would have to be sent, while it's on (`sqlite/cloud.rs`).
 
 ### Backups and restoring
 
@@ -391,8 +392,8 @@ Windows support is Phase 9.
 
 ## Planned changes to this architecture
 
-- **Phase 11**: PostgreSQL implementations of the repositories beside the SQLite ones;
-  Supabase Postgres becomes the main store
-  ([ADR 0015](decisions/0015-supabase-postgres-storage.md)).
+- **Phase 11**: an encrypted copy of the records in Supabase, which another computer can take over
+  from. SQLite stays the main copy
+  ([ADR 0047](decisions/0047-an-encrypted-copy-in-supabase.md)).
 - **Phase 6**: a voice front end process (wake word, speech-to-text, text-to-speech).
 - **Phase 9**: daemons on several machines with one "brain" node.

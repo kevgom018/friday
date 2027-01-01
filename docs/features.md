@@ -531,7 +531,7 @@ Service; `friday auth remove <name>` deletes it.
 
 | Feature | Phase | Requirements |
 | --- | --- | --- |
-| **Cloud storage** on Supabase Postgres, with a one-command migration; move the daemon to another machine without losing anything | 11 | FR-63, FR-64, NFR-15 |
+| **Cloud copy**: an encrypted copy in Supabase, always up to date; another computer takes over from it. A local model when the internet is down | 11 | FR-63, FR-64, FR-66, NFR-15 |
 | **Voice**: wake word, local speech-to-text and text-to-speech, female voice | 6 | FR-42, NFR-4 |
 | Morning briefing, reminders, menu-bar icon, Today view | 7 | FR-34, FR-43 |
 | Long-term memory across conversations | 7 | FR-52 |

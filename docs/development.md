@@ -196,8 +196,10 @@ Most servers speak the OpenAI chat-completions API: add a `[providers.NAME]` ent
 
 1. Add `NNNN_description.sql` to `crates/friday-infrastructure/src/sqlite/migrations/` and
    append it to `MIGRATIONS` in `sqlite/mod.rs`. Never edit a shipped migration.
-2. Update the repositories and their tests; `migrations_apply_once` covers the mechanics.
-3. Update [data-model.md](data-model.md), including its version table.
+2. A new table goes in `COPIED` or `KEPT` in `sqlite/cloud.rs`: does the encrypted copy have it? A copied
+   one needs three triggers, which a test spells out. Never `INSERT OR REPLACE` into one.
+3. Update the repositories and their tests; `migrations_apply_once` covers the mechanics.
+4. Update [data-model.md](data-model.md), including its version table.
 
 ### Change the daemon protocol
 

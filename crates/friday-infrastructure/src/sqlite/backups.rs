@@ -16,9 +16,13 @@ use super::{Database, MIGRATIONS, read_optional};
 
 /// What a backup leaves out. The plan's copy in Google Calendar has to be turned on again after
 /// restoring, or an old plan would overwrite what's there now. Devices have to be paired again, or one
-/// that was revoked since would be let in.
+/// that was revoked since would be let in. The copy in the cloud may be newer than the backup, so the
+/// user is asked before anything is sent.
 const LEFT_OUT: &str = "DELETE FROM plan_calendar; DELETE FROM push_subscriptions; DELETE FROM devices;
-    UPDATE backup_state SET night = NULL, made_at = NULL, problem = NULL;";
+    UPDATE backup_state SET night = NULL, made_at = NULL, problem = NULL;
+    DELETE FROM cloud_outbox; DELETE FROM cloud_batch; DELETE FROM cloud_sent;
+    INSERT OR REPLACE INTO cloud_copy (only, state, why)
+        SELECT 1, iif(state = 'off', 'off', 'asks'), iif(state = 'off', NULL, 'restored') FROM cloud_copy;";
 
 /// Copies from before an upgrade that are kept.
 const KEPT_COPIES: usize = 2;
@@ -191,6 +195,37 @@ mod tests {
         let restored = Database::open(&restored).unwrap();
         assert_eq!(restored.load().await.unwrap(), BackupRecord::default());
         assert_eq!(database.load().await.unwrap(), record);
+    }
+
+    #[test]
+    fn a_snapshot_asks_before_it_touches_the_copy_in_the_cloud() {
+        let database = Database::open_in_memory().unwrap();
+        let restored = |database: &Database| -> (String, Option<String>, i64, i64) {
+            let bytes = database.snapshot().unwrap();
+            let mut conn = Connection::open_in_memory().unwrap();
+            conn.deserialize_read_exact("main", bytes.as_slice(), bytes.len(), true)
+                .unwrap();
+            let sql = "SELECT state, why, writer IS NULL AND token IS NULL AND wrapped_key IS NULL,
+                 (SELECT count(*) FROM cloud_outbox) + (SELECT count(*) FROM cloud_sent)
+                     + (SELECT count(*) FROM cloud_batch) FROM cloud_copy";
+            conn.query_row(sql, [], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)))
+                .unwrap()
+        };
+        assert_eq!(restored(&database), ("off".into(), None, 1, 0));
+        let fill = "UPDATE cloud_copy SET writer = 'w', token = 't', wrapped_key = x'00', state = 'on';
+             INSERT INTO plan_known VALUES ('task a');
+             INSERT INTO cloud_batch (name, kind, key) VALUES (x'00', 'tasks', '[]');
+             INSERT INTO cloud_sent VALUES (x'00', 'tasks', '[]', 1, x'00', x'00', 1);";
+        database.db().execute_batch(fill).unwrap();
+        for state in ["on", "asks", "taken"] {
+            let sql = "UPDATE cloud_copy SET state = ?1";
+            database.db().execute(sql, [state]).unwrap();
+            assert_eq!(
+                restored(&database),
+                ("asks".into(), Some("restored".into()), 1, 0),
+                "{state}"
+            );
+        }
     }
 
     #[test]

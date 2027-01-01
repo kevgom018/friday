@@ -1,6 +1,6 @@
 # 0008. One local SQLite database
 
-- **Status**: Accepted; superseded by [0015](0015-supabase-postgres-storage.md) from Phase 11
+- **Status**: Accepted. [0047](0047-an-encrypted-copy-in-supabase.md) adds an encrypted copy elsewhere
 - **Date**: 2026-12-28
 - **Requirements**: FR-3, FR-11, FR-20, FR-22, NFR-4, NFR-8
 

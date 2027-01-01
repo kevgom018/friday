@@ -4,11 +4,18 @@
 //! `user_version`. One connection behind a mutex is plenty for one user. The daemon and an
 //! in-process CLI can share the file safely (WAL mode, busy timeout). See docs/data-model.md.
 //!
-//! The repository methods are `async` because Phase 11's Postgres versions will wait on the
-//! network. These don't: each call is short and never holds the lock across an `.await`.
+//! This is the only main copy. With the cloud copy on, triggers note what changed here, and
+//! Friday sends it encrypted to Supabase in the background; she never reads or writes there to answer
+//! (docs/decisions/0047-an-encrypted-copy-in-supabase.md). See `cloud.rs`.
+//!
+//! The repository traits are `async`, as all of Friday's ports are. These methods don't wait for
+//! anything: each call is short and never holds the lock across an `.await`.
 
 mod audit;
 pub mod backups;
+// Only its tests use it until something is sent.
+#[cfg(test)]
+mod cloud;
 mod conversations;
 mod devices;
 mod integrations;
@@ -46,6 +53,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0017_devices.sql"),
     include_str!("migrations/0018_push_subscriptions.sql"),
     include_str!("migrations/0019_mail_account.sql"),
+    include_str!("migrations/0020_cloud_copy.sql"),
 ];
 
 pub struct Database {

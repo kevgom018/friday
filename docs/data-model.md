@@ -5,7 +5,8 @@ Friday keeps its state in one SQLite database, `friday.db`, in the data folder
 or `$FRIDAY_DATA_DIR`). Code: `crates/friday-infrastructure/src/sqlite/`. Schema source
 of truth: its `migrations/` folder. The rules about these records are in `friday-domain`.
 
-Why SQLite: [ADR 0008](decisions/0008-sqlite-local-storage.md).
+Why SQLite: [ADR 0008](decisions/0008-sqlite-local-storage.md). It's the main copy; what the cloud copy has of it is in
+[ADR 0047](decisions/0047-an-encrypted-copy-in-supabase.md).
 
 ## Entities
 
@@ -159,7 +160,7 @@ erDiagram
     }
 ```
 
-Every table except `messages`, `proposals` (only `created_at`), `plan_calendar`, `plan_review`, `plan_known`, `block_copies`, `mail_account` and `audit_log` also has `created_at` and `updated_at`.
+Every table except `messages`, `proposals` (only `created_at`), `plan_calendar`, `plan_review`, `plan_known`, `block_copies`, `mail_account`, `audit_log` and those of the cloud copy also has `created_at` and `updated_at`.
 
 ### conversations and messages
 
@@ -331,6 +332,20 @@ Where the notifications of a device go ([ADR 0044](decisions/0044-notifications.
 Apple's push service. `key` and `secret` are for encrypting, so that only the phone can read what's sent; they
 can't open anything that Friday has. The row goes with its device, and when the push service says that the phone is gone.
 
+### cloud_copy, cloud_outbox, cloud_batch and cloud_sent
+
+The encrypted copy in the cloud ([ADR 0047](decisions/0047-an-encrypted-copy-in-supabase.md)). Nothing is sent yet: the tables and
+triggers are there, and the copy is `off`.
+
+- `cloud_copy` has one row: whether the copy is `off`, `on`, `asks` (waits for the user to decide) or `taken` (another computer has taken over), and how far it
+  got.
+- `cloud_outbox` lists the records that have to be sent, by table (`kind`) and primary key (`key`, a JSON array). Triggers fill it. A record that changes again
+  gets a new `change` number, so nothing that happens during a send is forgotten.
+- `cloud_batch` is the batch on its way, already encrypted.
+- `cloud_sent` is what the copy has: each record's name there, and hashes of its contents and of its encrypted form.
+
+Which tables are copied is in `COPIED` and `KEPT` in `sqlite/cloud.rs`. While the state is `taken`, the trigger `cloud_read_only` refuses every change to a copied table.
+
 ## Conventions
 
 | Topic | Rule |
@@ -361,6 +376,8 @@ in-process CLI can use the database at the same time.
   (without `friday.db-wal` and `friday.db-shm`). It has the devices of that day: revoke any that you had revoked since.
 - A database newer than the code (a higher `user_version`) is refused with an error
   rather than opened, so an older Friday can't damage it.
+- **A new table** has to be in `COPIED` or `KEPT` (`sqlite/cloud.rs`). A copied one needs its three triggers, in the same migration.
+- **Making a table again** (a new one, `INSERT … SELECT`, `DROP`, `RENAME`) drops its triggers: create them again. The tests check both.
 - Update this document in the same change.
 
 | Version | File | Change |
@@ -384,10 +401,9 @@ in-process CLI can use the database at the same time.
 | 17 | `0017_devices.sql` | `devices`, and `audit_log.source` and `answered_by`. |
 | 18 | `0018_push_subscriptions.sql` | `push_subscriptions`. |
 | 19 | `0019_mail_account.sql` | `mail_account`. |
+| 20 | `0020_cloud_copy.sql` | `cloud_copy`, `cloud_outbox`, `cloud_batch`, `cloud_sent`, and the triggers on every copied table. |
 
 ## Planned
 
 - **Phase 7**: long-term memory (facts and embeddings with sqlite-vec); full-text search
   (FTS5) for conversations if `LIKE` search gets slow.
-- **Phase 11**: a PostgreSQL migration set beside the SQLite one, with the same numbers
-  and an equivalent schema ([ADR 0015](decisions/0015-supabase-postgres-storage.md)).

@@ -99,4 +99,4 @@ In `apps/desktop/package.json`, exact versions in `package-lock.json`
 | 7 | **sqlite-vec** | Long-term memory (vector search inside SQLite). |
 | 9 | QUIC or gRPC | Daemons on several machines. |
 | 10 | **Tailscale** | Private network that publishes the daemon's localhost listener to the owner's devices over HTTPS ([ADR 0014](decisions/0014-remote-access-over-private-network.md)). |
-| 11 | **Supabase** (hosted PostgreSQL) | Main store, so data survives losing a machine; Postgres client crate chosen in Phase 11 ([ADR 0015](decisions/0015-supabase-postgres-storage.md)). |
+| 11 | **Supabase** (hosted PostgreSQL) | An encrypted copy, so data survives losing a computer ([ADR 0047](decisions/0047-an-encrypted-copy-in-supabase.md)). |

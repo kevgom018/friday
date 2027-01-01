@@ -33,7 +33,7 @@ work board, a schedule, approvals and an audit log; web access; Moodle, Google, 
 the Mail app, read-only; and the planner, which can copy the plan to a Google calendar of its own. That copy is
 off by default. Your iPhone can use Friday too, over your own private network, and backups are made every night, encrypted;
 both are off until you turn them on. Not tried for real yet: Google's servers for AI agents, deleting events there, and
-notifications on an iPhone. Next is Phase 11, storage in the cloud. See [docs/plan.md](docs/plan.md).
+notifications on an iPhone. Next is Phase 11, an encrypted copy in the cloud. See [docs/plan.md](docs/plan.md).
 
 ## Quick start
 

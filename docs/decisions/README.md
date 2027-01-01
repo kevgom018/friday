@@ -27,14 +27,14 @@ accident.
 | [0005](0005-secrets-in-os-keychain.md) | Secrets only in the OS keychain | Accepted |
 | [0006](0006-confirm-external-side-effects.md) | Confirm external side effects; internal changes are reversible and audited | Accepted; how a tool asks is in 0021 |
 | [0007](0007-restart-context-instead-of-trimming.md) | Restart the model context instead of trimming history | Accepted |
-| [0008](0008-sqlite-local-storage.md) | One local SQLite database | Accepted; superseded by 0015 from Phase 11 |
+| [0008](0008-sqlite-local-storage.md) | One local SQLite database | Accepted; 0047 adds a copy elsewhere |
 | [0009](0009-integrations-as-mcp-servers.md) | Integrations as MCP servers | Accepted (Phase 4) |
 | [0010](0010-planner-llm-estimates-code-schedules.md) | Planner: the model estimates, code schedules | Accepted (Phase 5) |
 | [0011](0011-desktop-app-tauri-typescript.md) | Desktop app in Tauri with TypeScript | Accepted (Phase 3) |
 | [0012](0012-local-speech.md) | Local speech only | Accepted (Phase 6) |
 | [0013](0013-moodle-via-mobile-web-service-token.md) | Moodle through its mobile web-service token | Accepted (Phase 4); sign-in replaced by 0025 |
 | [0014](0014-remote-access-over-private-network.md) | Remote access: one always-on daemon, reached over a private network | Accepted (Phase 10) |
-| [0015](0015-supabase-postgres-storage.md) | Move storage to Supabase Postgres | Accepted (Phase 11) |
+| [0015](0015-supabase-postgres-storage.md) | Move storage to Supabase Postgres | Superseded by 0047 |
 | [0016](0016-domain-driven-design.md) | Domain-Driven Design, in layers | Accepted (Phase 3) |
 | [0017](0017-cli-and-app-parity.md) | The CLI and the app can always do the same things | Accepted (Phase 3) |
 | [0018](0018-turns-outlive-clients.md) | A turn belongs to its conversation, not to the client that started it | Accepted (Phase 3) |
@@ -66,6 +66,7 @@ accident.
 | [0044](0044-notifications.md) | A notification says only that Friday needs the user | Accepted |
 | [0045](0045-signed-programs-on-macos.md) | On macOS the installer signs Friday with the user's own certificate | Accepted |
 | [0046](0046-mail-through-the-mac.md) | Mail that Friday can't reach herself comes through Apple's Mail app | Accepted |
+| [0047](0047-an-encrypted-copy-in-supabase.md) | SQLite stays the main copy, and Supabase gets an encrypted one | Accepted (Phase 11) |
 
 ## Template
 
