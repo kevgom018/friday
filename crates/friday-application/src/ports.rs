@@ -366,6 +366,12 @@ pub trait SecretStore: Send + Sync {
     /// Returns whether there was one.
     fn delete(&self, account: &str) -> Result<bool>;
 
+    /// Another program changed this one, or any of them if it doesn't say. A store that keeps what it has read
+    /// reads it again.
+    fn changed(&self, account: Option<&str>) {
+        let _ = account;
+    }
+
     /// Like [`get`](Self::get), but a store that can't be reached (common on headless Linux)
     /// counts as "no secret" instead of an error.
     fn get_or_none(&self, account: &str) -> Option<String> {

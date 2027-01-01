@@ -8,16 +8,25 @@
 #   scripts/install.sh --no-app      leave out the desktop app (it needs Node.js to build)
 #   scripts/install.sh --uninstall   stop the service and remove the programs
 #                                    (keeps your config, data and keychain entries)
+#
+# On macOS it signs the programs if there's a certificate for it (scripts/signing.sh).
 set -euo pipefail
 
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 bin_dir="$HOME/.cargo/bin"
 fridayd="$bin_dir/fridayd"
+# New programs are finished here first. fridayd may start again at any moment, and must
+# not do so from one that isn't signed yet.
+stage="$repo/target/install"
 label="dev.friday.fridayd"
 mac_app="$HOME/Applications/Friday.app"
 linux_app="$bin_dir/friday-desktop"
 linux_entry="$HOME/.local/share/applications/dev.friday.desktop"
 linux_icon="$HOME/.local/share/icons/hicolor/128x128/apps/dev.friday.desktop.png"
+
+# shellcheck source=scripts/signing.sh
+. "$repo/scripts/signing.sh"
+sign_hash="" signing_note=""
 
 say() { printf '\033[1m==> %s\033[0m\n' "$*"; }
 
@@ -88,6 +97,13 @@ mac_restart_app() {
     open "$mac_app"
 }
 
+# put_in_place PROGRAM: in one step, so that there's always a whole one to run.
+put_in_place() {
+    mkdir -p "$bin_dir"
+    cp "$stage/bin/$1" "$bin_dir/.$1.new"
+    mv -f "$bin_dir/.$1.new" "$bin_dir/$1"
+}
+
 # The page that a paired phone opens. fridayd has it inside, so it's built first.
 build_phone_app() {
     say "Building the app for phones"
@@ -100,6 +116,7 @@ install_app() {
     case "$os" in
     Darwin)
         (cd "$repo/apps/desktop" && npx tauri build --bundles app)
+        sign_program dev.friday.desktop "$repo/target/release/bundle/macos/Friday.app"
         mkdir -p "$(dirname "$mac_app")"
         rm -rf "$mac_app"
         ditto "$repo/target/release/bundle/macos/Friday.app" "$mac_app"
@@ -155,6 +172,9 @@ if ! command -v cargo >/dev/null 2>&1; then
 fi
 command -v cargo >/dev/null 2>&1 || { echo "cargo not found: install Rust from https://rustup.rs" >&2; exit 1; }
 
+# First, because it may ask something and the rest takes minutes.
+[ "$os" != Darwin ] || choose_certificate "$fridayd"
+
 # A problem with it must not keep the daemon from being updated.
 phone_note=""
 if ! command -v npm >/dev/null 2>&1; then
@@ -170,8 +190,17 @@ fi
 [ -z "$phone_note" ] || rm -rf "$repo/crates/fridayd/web/app"
 
 say "Building and installing friday and fridayd (release build; the first one takes a few minutes)"
-cargo install --quiet --locked --path "$repo/crates/friday-cli" --root "$HOME/.cargo"
-cargo install --quiet --locked --path "$repo/crates/fridayd" --root "$HOME/.cargo"
+cargo install --quiet --locked --force --path "$repo/crates/friday-cli" --root "$stage"
+cargo install --quiet --locked --force --path "$repo/crates/fridayd" --root "$stage"
+if [ -n "$sign_hash" ]; then
+    say "Signing them (the first time, macOS asks whether codesign may use your key: choose Always Allow)"
+    sign_program dev.friday.cli "$stage/bin/friday"
+    sign_program dev.friday.fridayd "$stage/bin/fridayd"
+fi
+put_in_place friday
+put_in_place fridayd
+check_signed dev.friday.cli "$bin_dir/friday"
+check_signed dev.friday.fridayd "$fridayd"
 
 if [ ! -f "$("$bin_dir/friday" config path)" ]; then
     say "Writing a starter config"
@@ -194,6 +223,7 @@ if [ "$app" = yes ]; then
         if [ "$app_status" -ne 0 ]; then
             app_note="The desktop app could not be built (see above); everything else is installed."
         elif [ "$os" = Darwin ]; then
+            check_signed dev.friday.desktop "$mac_app"
             mac_restart_app
             app_note="The app is in ~/Applications: open -a Friday"
         else
@@ -206,6 +236,7 @@ if [ "$service" = no ]; then
     say "Installed. Start the daemon yourself with: fridayd"
     [ -z "$phone_note" ] || echo "$phone_note"
     [ -z "$app_note" ] || echo "$app_note"
+    [ -z "$signing_note" ] || echo "$signing_note"
     exit 0
 fi
 
@@ -225,3 +256,4 @@ done
 echo "Logs: $log_hint"
 [ -z "$phone_note" ] || echo "$phone_note"
 [ -z "$app_note" ] || echo "$app_note"
+[ -z "$signing_note" ] || echo "$signing_note"

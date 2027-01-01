@@ -23,8 +23,9 @@ alternative, mainly for development and CI.
 
 - The config file is safe to share and back up.
 - macOS asks the user to allow `fridayd` to read a key the first time, and again after
-  updates (a rebuilt binary counts as a new program). Signing the binary with a stable
-  identity would fix that later.
+  updates (a rebuilt binary counts as a new program). Since
+  [ADR 0045](0045-signed-programs-on-macos.md) the installer signs the programs if it can,
+  so that an approval outlives an update.
 - Headless Linux servers without a Secret Service need the environment-variable route.
 - Keys aren't part of Friday's backups; the user re-enters them on a new machine.
 

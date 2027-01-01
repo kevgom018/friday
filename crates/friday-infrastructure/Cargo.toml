@@ -40,6 +40,9 @@ url.workspace = true
 uuid.workspace = true
 web-push-native.workspace = true
 
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework.workspace = true
+
 [dev-dependencies]
 friday-testkit.workspace = true
 tempfile.workspace = true

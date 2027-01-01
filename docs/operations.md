@@ -28,6 +28,7 @@ friday                        # chat
 `scripts/install.sh`:
 
 1. Builds the page for phones, then release binaries, and installs `friday` and `fridayd` into `~/.cargo/bin`.
+   On macOS it [signs them](#signing-on-macos), and the app too, if it can.
 2. Writes a starter config if there isn't one (`friday config init`).
 3. Builds and installs the desktop app: `~/Applications/Friday.app` on macOS; on Linux
    `~/.cargo/bin/friday-desktop` with an entry in the applications menu. If this fails, the
@@ -42,6 +43,23 @@ friday                        # chat
 Options: `--no-service` leaves the service alone; `--no-app` leaves the app out;
 `--uninstall` stops the service and removes the programs and the app, keeping your config,
 database and keychain entries.
+
+### Signing on macOS
+
+macOS asks for your password when a program reads a key for the first time. Only if Friday is signed does it recognize her after
+an update; otherwise it asks again for every key, each time ([ADR 0045](decisions/0045-signed-programs-on-macos.md)). The
+installer signs her by itself if this Mac has a certificate. To get one, free:
+
+1. In Xcode, open **Xcode → Settings → Apple Accounts** (**Accounts** in older versions) and add your Apple Account.
+2. Choose your team, then **Manage Certificates… → + → Apple Development**.
+3. Run `scripts/install.sh`. The first time, macOS asks whether `codesign` may use the key, and then once more for each of Friday's
+   keys. Type your Mac password and choose **Always Allow** each time.
+
+- **It's valid for a year.** The installer warns you in the last 30 days. Make a new one the same way, with the same Apple Account, and install
+  again. If you forget, Friday keeps working and can still be updated, but macOS asks for the keys again after each update until there's a new one.
+- **With certificates of several teams**, the installer keeps to the team that signed the installed `fridayd`, or asks. To choose, give the first
+  characters of one in `security find-identity -v -p codesigning`: `FRIDAY_SIGN_WITH=1A2B3C4D scripts/install.sh`. With `none`, nothing is signed.
+- **Don't give the installed programs to anybody**: your certificate is inside, with your name and email.
 
 ## Update
 
@@ -292,7 +310,8 @@ The app uses the same variables, and may run next to your usual one:
 
 | Symptom | Cause and fix |
 | --- | --- |
-| `friday status` keeps saying "Loading the model provider…" | macOS is asking whether `fridayd` may read its key from the keychain. Look for the dialog; choose **Always Allow**. It can ask again after each update, because macOS treats a rebuilt binary as a new program. |
+| `friday status` keeps saying "Loading the model provider…" | macOS is asking whether `fridayd` may read its key from the keychain. Look for the dialog; type your Mac password and choose **Always Allow** (**Allow** is only for that once). If you chose **Deny**, restart `fridayd` to be asked again. |
+| macOS asks for your password several times after every update | Friday isn't signed, so each build is a new program to macOS. The installer's last lines say why. See [Signing on macOS](#signing-on-macos). |
 | `friday: command not found` | `~/.cargo/bin` isn't on your `PATH`. Open a new terminal (rustup adds it to your shell profile), or run `source ~/.cargo/env`. |
 | "no key is saved for `gemini`" | Run `friday auth set gemini`. |
 | "fridayd is older than this program" | The daemon and the client were built from different versions. Run `scripts/install.sh`. |

@@ -116,7 +116,7 @@ fn print(settings: &Settings) {
 }
 
 pub async fn auth(place: &Place, command: AuthCommand) -> Result<()> {
-    match command {
+    let name = match command {
         AuthCommand::Set { name } => {
             let key = secret(&format!("Key for `{name}` (input hidden): "))?;
             let key = key.trim();
@@ -125,6 +125,7 @@ pub async fn auth(place: &Place, command: AuthCommand) -> Result<()> {
             }
             Keychain::open().set(&name, key)?;
             println!("Saved in the OS keychain.");
+            name
         }
         AuthCommand::Remove { name } => {
             if !Keychain::open().delete(&name)? {
@@ -132,16 +133,20 @@ pub async fn auth(place: &Place, command: AuthCommand) -> Result<()> {
                 return Ok(());
             }
             println!("Removed.");
+            name
         }
-    }
-    reload_credentials(place).await
+    };
+    reload_credentials(place, &name).await
 }
 
-/// Tells a running daemon that the keychain changed.
-pub async fn reload_credentials(place: &Place) -> Result<()> {
+/// Tells a running daemon which key changed in the keychain.
+pub async fn reload_credentials(place: &Place, name: &str) -> Result<()> {
+    let changed = ClientMessage::ReloadCredentials {
+        name: Some(name.into()),
+    };
     // It has changed either way, so a daemon that can't be reached isn't an error.
     match Link::daemon(&place.socket).await {
-        Ok(Some(mut daemon)) => expect_ok(&mut daemon, ClientMessage::ReloadCredentials).await?,
+        Ok(Some(mut daemon)) => expect_ok(&mut daemon, changed).await?,
         Ok(None) => {}
         Err(err) => println!("Restart fridayd to use it: {err:#}"),
     }

@@ -113,7 +113,7 @@ fn device_may_send(message: &ClientMessage) -> bool {
         // Settings and keys.
         ClientMessage::UpdateSettings(_)
         | ClientMessage::InitConfig
-        | ClientMessage::ReloadCredentials
+        | ClientMessage::ReloadCredentials { .. }
         // Accounts, and what's read from them or written there.
         | ClientMessage::ConnectIntegration { .. }
         | ClientMessage::PreviewDisconnect { .. }

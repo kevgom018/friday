@@ -24,7 +24,7 @@ Programs on this computer use a socket. A [paired device](#from-a-paired-device)
 - **On connecting, send `status` and check `protocol`.** If it isn't the version the client
   was built for, tell the user to update instead of guessing.
 - Keys never travel over the socket. A client that saves one writes it to the keychain and
-  sends `reload_credentials`.
+  sends `reload_credentials` with its name.
 
 ## Requests and replies
 
@@ -453,7 +453,10 @@ Unknown fields are refused: in particular a provider's address can only be chang
 file, because pointing a provider at another server would send it the user's key.
 
 `init_config` writes the annotated example if there's no file. `reload_credentials` reads
-keys from the keychain again, after a client changed one.
+a key from the keychain again, after a client changed it: the one in the optional `name`, such as `gemini`, or any
+of them. `fridayd` keeps the others that it has read, so that macOS doesn't ask about them again
+([ADR 0045](decisions/0045-signed-programs-on-macos.md)). `connect_integration` and `set_plan_calendar` do this for
+their own sign-in.
 
 ### list_integrations, connect_integration, preview_disconnect, disconnect_integration, choose_calendars, refresh_integration
 

@@ -57,7 +57,7 @@ apps/desktop/
   src-tauri/              its Rust side
 docs/                     this documentation
 packaging/                launchd and systemd service templates
-scripts/install.sh        build, install, (re)start
+scripts/install.sh        build, install, (re)start; signing.sh signs on macOS
 friday.example.toml       annotated config template (embedded by `friday config init`)
 ```
 

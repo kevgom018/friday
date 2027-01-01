@@ -446,7 +446,7 @@ pub fn of(message: &ClientMessage) -> &'static [Capability] {
         ClientMessage::GetSettings => &[ViewSettings],
         ClientMessage::UpdateSettings(_) => &[EditSettings],
         ClientMessage::InitConfig => &[InitConfig],
-        ClientMessage::ReloadCredentials => &[SaveKey, RemoveKey, SetPassphrase],
+        ClientMessage::ReloadCredentials { .. } => &[SaveKey, RemoveKey, SetPassphrase],
         ClientMessage::GetBackups => &[ViewBackups],
         ClientMessage::MakeBackup => &[MakeBackup],
         ClientMessage::SetBackups(_) => &[SetBackups],

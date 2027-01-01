@@ -136,9 +136,12 @@ impl Daemon {
         Ok(in_time.map_err(|_| anyhow::anyhow!("fridayd didn't put the backup in place; its log says why"))?)
     }
 
-    /// Tells the daemon a key changed. Without a daemon there's nobody to tell.
-    pub async fn reload_credentials(&self) -> Result<(), Failure> {
-        match self.request(ClientMessage::ReloadCredentials).await {
+    /// Tells the daemon which key changed. Without a daemon there's nobody to tell.
+    pub async fn reload_credentials(&self, name: &str) -> Result<(), Failure> {
+        let changed = ClientMessage::ReloadCredentials {
+            name: Some(name.into()),
+        };
+        match self.request(changed).await {
             Err(failure) if failure.kind == FailureKind::NotRunning => Ok(()),
             result => result.map(drop),
         }
@@ -173,7 +176,7 @@ mod tests {
             serde_json::to_value(&failure).unwrap(),
             json!({"kind": "not_running", "message": "fridayd isn't running"})
         );
-        daemon.reload_credentials().await.unwrap();
+        daemon.reload_credentials("gemini").await.unwrap();
         assert!(daemon.subscribe(|_| ()).await.is_err());
     }
 

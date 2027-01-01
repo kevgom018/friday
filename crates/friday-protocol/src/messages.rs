@@ -254,8 +254,12 @@ pub enum ClientMessage {
     UpdateSettings(SettingsChanges),
     /// Writes the annotated example `friday.toml`, unless there is one.
     InitConfig,
-    /// A key in the keychain changed: read it again. The key itself never travels here.
-    ReloadCredentials,
+    /// A key in the keychain changed: read it again. The key itself never travels here, only its `name`. Without
+    /// one, it may have been any of them.
+    ReloadCredentials {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+    },
     /// Those in `friday.toml`, connected or not.
     ListIntegrations,
     /// Start one and let Friday use its tools. Replies when it has answered, or failed.

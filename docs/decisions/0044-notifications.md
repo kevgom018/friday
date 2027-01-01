@@ -48,7 +48,8 @@ show which devices get notifications.
 - If the computer has no network, Friday tries three times within a minute, while the approval still waits.
 - If the key is lost from the keychain, notifications have to be turned on again on each phone. The phone's settings show
   them as off.
-- After an update, macOS may ask again whether Friday may read the key. She reads it when she starts, so that it asks
+- After an update, macOS may ask again whether Friday may read the key, if she isn't signed
+  ([ADR 0045](0045-signed-programs-on-macos.md)). She reads it when she starts, so that it asks
   while the user is there.
 - An Android phone, or another browser, needs its push service added to the list, and a service worker that shows the
   notification.

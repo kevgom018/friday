@@ -101,7 +101,7 @@ async fn choose_passphrase(place: &Place) -> Result<()> {
     let passphrase = Passphrase::chosen(&first, &second)?;
     Keychain::open().set(PASSPHRASE, passphrase.reveal())?;
     println!("Saved in the OS keychain.");
-    reload_credentials(place).await
+    reload_credentials(place, PASSPHRASE).await
 }
 
 pub async fn restore(place: &Place, given: &str) -> Result<()> {

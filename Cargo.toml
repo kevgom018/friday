@@ -43,6 +43,8 @@ p256 = { version = "0.14", features = ["ecdsa"] }
 proptest = { version = "1", default-features = false, features = ["std"] }
 qrcode = { version = "0.15", default-features = false }
 oauth2 = { version = "5.1", default-features = false }
+# The version that keyring uses, to tell what went wrong.
+security-framework = "3"
 keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 rmcp = { version = "3.17", default-features = false, features = ["client", "server", "transport-child-process"] }

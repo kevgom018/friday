@@ -52,15 +52,17 @@ pub async fn save_key(daemon: State<'_, Daemon>, provider: String, key: String) 
         return Err(anyhow::anyhow!("no key entered").into());
     }
     // The keychain may ask the user something, so it must not hold up other commands.
+    let name = provider.clone();
     blocking(move || Keychain::open().set(&provider, &key)).await?;
-    daemon.reload_credentials().await
+    daemon.reload_credentials(&name).await
 }
 
 /// Returns whether there was a key.
 #[tauri::command]
 pub async fn remove_key(daemon: State<'_, Daemon>, provider: String) -> Result<bool, Failure> {
+    let name = provider.clone();
     let removed = blocking(move || Keychain::open().delete(&provider)).await?;
-    daemon.reload_credentials().await?;
+    daemon.reload_credentials(&name).await?;
     Ok(removed)
 }
 
@@ -167,7 +169,7 @@ fn open(app: &AppHandle, address: &str) -> anyhow::Result<()> {
 pub async fn save_passphrase(daemon: State<'_, Daemon>, passphrase: String, again: String) -> Result<(), Failure> {
     let passphrase = Passphrase::chosen(&passphrase, &again)?;
     blocking(move || Keychain::open().set(PASSPHRASE, passphrase.reveal())).await?;
-    daemon.reload_credentials().await
+    daemon.reload_credentials(PASSPHRASE).await
 }
 
 /// The backup that the user is looking at. It stays on this side, and only its summary is shown.

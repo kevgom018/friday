@@ -44,7 +44,7 @@ use friday_infrastructure::backups::{Files, FolderVault, restore};
 use friday_infrastructure::devices::OsCredentials;
 use friday_infrastructure::mcp::{Limits, McpHost};
 use friday_infrastructure::push::WebPush;
-use friday_infrastructure::secrets::Keychain;
+use friday_infrastructure::secrets::{KeptSecrets, Keychain};
 use friday_infrastructure::settings::TomlSettings;
 use friday_infrastructure::sqlite::Database;
 use friday_infrastructure::web::{HttpPageReader, Tavily};
@@ -100,7 +100,7 @@ impl Friday {
         Self::new(
             database,
             TomlSettings::locate(config)?,
-            Arc::new(Keychain::open()),
+            Arc::new(KeptSecrets::new(Keychain::open())),
             Files::locate(config)?,
         )
     }

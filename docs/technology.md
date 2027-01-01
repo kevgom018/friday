@@ -40,6 +40,7 @@ of truth.
 | `tokio-tungstenite` (tests) | 0.29 | Being a device in tests | What `axum` uses. |
 | `tar` | 0.4 | Putting a backup's files in one | The format everybody can open. |
 | `keyring` | 3.6 | OS keychain (macOS Keychain, Linux Secret Service, Windows Credential Manager) | One API for all three platforms ([ADR 0005](decisions/0005-secrets-in-os-keychain.md)). On Linux it needs `libdbus-1-dev` to build. |
+| `security-framework` (macOS) | 3 | Telling "the user said no" from other keychain errors | `keyring` uses it already, and hands on its errors. |
 | `directories` | 5 | Per-OS config, data and runtime folders | Follows each platform's conventions (XDG on Linux). |
 | `clap` | 4 (derive) | Command-line parsing for both binaries | |
 | `chrono` | 0.4 | Dates, times and time zones | |
@@ -87,6 +88,7 @@ In `apps/desktop/package.json`, exact versions in `package-lock.json`
 | **Google's MCP servers** for Calendar and Gmail | Events and mail | Read-only permissions to read, through the user's own client; free up to 5,000 requests a day ([ADR 0026](decisions/0026-google-sign-in.md), [0039](decisions/0039-reading-google-calendar-over-mcp.md), [0040](decisions/0040-reading-gmail-over-mcp.md)). Don't enroll the project in Google's Scaled Tier: it's billed. |
 | **Microsoft Graph**, or a calendar published by Outlook | Events and mail, or only events | Read-only permissions, through the user's own client; the link needs none ([ADR 0028](decisions/0028-outlook-two-ways.md)). |
 | launchd / systemd | Runs `fridayd` at login | `packaging/`, installed by `scripts/install.sh`. |
+| `codesign` (macOS) | Signs the installed programs | Part of macOS. Approvals in the keychain then outlive an update ([ADR 0045](decisions/0045-signed-programs-on-macos.md)). |
 
 ## Planned
 

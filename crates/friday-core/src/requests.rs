@@ -11,6 +11,7 @@ use friday_application::refresh::refresh;
 use friday_domain::Title;
 use friday_domain::audit::AuditQuery;
 use friday_domain::conversations::{ConversationQuery, PrivateSources, unfinished_question};
+use friday_infrastructure::accounts::Purpose;
 use friday_protocol::{ActiveTurn, ClientMessage, DaemonMessage, PROTOCOL_VERSION};
 
 use crate::convert::{backups, devices, plan::plan_reply};
@@ -213,6 +214,8 @@ pub async fn answer(friday: &Arc<Friday>, caller: &Caller, request: ClientMessag
         }
         ClientMessage::UndoPlan => plan_reply(friday.plans.undo(caller.known()).await)?,
         ClientMessage::SetPlanCalendar { on } => {
+            // The same, for the sign-in that writes.
+            friday.secrets.changed(Some(Purpose::CopyPlan.as_str()));
             friday.plan_copy.turn(on).await?;
             plan_reply(friday.plans.view(None, None).await)?
         }
@@ -282,7 +285,8 @@ pub async fn answer(friday: &Arc<Friday>, caller: &Caller, request: ClientMessag
             }
             settings(friday).await?
         }
-        ClientMessage::ReloadCredentials => {
+        ClientMessage::ReloadCredentials { name } => {
+            friday.secrets.changed(name.as_deref());
             friday.backups.passphrase_changed();
             // `friday.toml` may have been edited too.
             friday.devices.settings_changed();
@@ -317,10 +321,14 @@ pub async fn answer(friday: &Arc<Friday>, caller: &Caller, request: ClientMessag
                 .map(convert::integration_view)
                 .collect(),
         },
-        ClientMessage::ConnectIntegration { name } => DaemonMessage::Integration {
-            integration: convert::integration_view(&friday.integrations.connect(&name).await?),
-            plan_calendar: None,
-        },
+        ClientMessage::ConnectIntegration { name } => {
+            // The client has just saved its sign-in.
+            friday.secrets.changed(Some(&name));
+            DaemonMessage::Integration {
+                integration: convert::integration_view(&friday.integrations.connect(&name).await?),
+                plan_calendar: None,
+            }
+        }
         ClientMessage::ChooseCalendars { name, calendars } => DaemonMessage::Integration {
             integration: convert::integration_view(&friday.integrations.choose_calendars(&name, &calendars).await?),
             plan_calendar: None,
