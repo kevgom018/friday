@@ -8,9 +8,20 @@ use anyhow::{Context, Result};
 use sha2::{Digest, Sha256};
 
 /// What the system calls this computer. It stays the same when it's installed again.
-fn computer() -> &'static str {
+fn computer() -> Result<&'static str> {
     static FOUND: OnceLock<String> = OnceLock::new();
-    FOUND.get_or_init(|| look_up().unwrap_or_default())
+    remember(&FOUND, look_up)
+}
+
+/// Keeps the name once it's found. Without one it fails, and asks again the next time: an empty name would
+/// give another place, and Friday would take her own computer for a clone.
+fn remember(found: &OnceLock<String>, look_up: impl FnOnce() -> Option<String>) -> Result<&str> {
+    if let Some(name) = found.get() {
+        return Ok(name);
+    }
+    let name = look_up().filter(|name| !name.is_empty());
+    let name = name.context("the system didn't say which computer this is, which the cloud copy needs; try again")?;
+    Ok(found.get_or_init(|| name))
 }
 
 #[cfg(target_os = "macos")]
@@ -49,7 +60,7 @@ pub fn of(database: Option<&Path>) -> Result<String> {
         // One in memory, in tests.
         _ => 0,
     };
-    let text = format!("friday-place\0{}\0{file}", computer());
+    let text = format!("friday-place\0{}\0{file}", computer()?);
     let hash = Sha256::digest(text.as_bytes());
     Ok(hash.iter().map(|byte| format!("{byte:02x}")).collect())
 }
@@ -69,7 +80,17 @@ mod tests {
         assert_eq!(place, of(Some(&moved)).unwrap(), "only moved");
         std::fs::copy(&moved, &file).unwrap();
         assert_ne!(place, of(Some(&file)).unwrap());
-        assert!(!computer().is_empty(), "the computer has no name of its own");
-        assert!(!place.contains(computer()));
+        assert!(!place.contains(computer().unwrap()));
+    }
+
+    #[test]
+    fn a_computer_without_a_name_is_asked_again() {
+        let found = OnceLock::new();
+        for nothing in [None, Some(String::new())] {
+            assert!(remember(&found, || nothing).is_err());
+        }
+        assert_eq!(remember(&found, || Some("mac".into())).unwrap(), "mac");
+        let again = remember(&found, || panic!("it's known already"));
+        assert_eq!(again.unwrap(), "mac");
     }
 }

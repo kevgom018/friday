@@ -69,6 +69,7 @@ names both, and Postgres compares them while it holds the row, so it isn't up to
 **A cloned data folder is noticed.** Migration Assistant or a disk copy gives two computers the same name, epoch and token. Two things
 tell them apart. Friday saves a hash of the computer's hardware id and of the number that the disk gave to the file `friday.db`. A copy of the
 file is another file, so a clone sees at once that it's in the wrong place, sends nothing, and only reads until it takes over.
+If the system doesn't give the hardware id, Friday doesn't guess: nothing is sent, and she asks for it again later.
 If that were ever the same for both, the tokens decide: the first to write moves the token on, and the second is refused, because the
 token is neither its last one nor the one it's sending. That token is new and random for each batch, so nobody takes another's batch for
 their own.
