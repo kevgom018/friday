@@ -652,6 +652,33 @@ pub struct Integration {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub held_back: Option<u32>,
+    /// Only for `mail`, once the user has chosen which account in the Mail app Friday reads.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub mail_account: Option<ChosenMailAccount>,
+}
+
+/// The account in the Mail app that Friday reads.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct ChosenMailAccount {
+    /// What the user calls it in Mail.
+    pub name: String,
+    /// It's what they call their Outlook mail.
+    pub is_outlook: bool,
+}
+
+/// An account in this Mac's Mail app.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct MailAccount {
+    /// For `choose_mail_account`. Clients don't show it.
+    pub id: String,
+    pub name: String,
+    /// Whether Friday reads it.
+    pub chosen: bool,
+    /// Whether it's the user's Outlook mail: what they said, or a guess until they choose it.
+    pub is_outlook: bool,
 }
 
 /// One of the calendars in an account.

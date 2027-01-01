@@ -208,8 +208,9 @@ There are two ways ([why](decisions/0028-outlook-two-ways.md)). Start with the f
 3. Copy the **ICS** link, not the HTML one. Whoever has it can read your calendar: don't share it.
 4. Run `friday integrations connect outlook`, or Settings → Connections → Connect, and paste it.
 
-To take it back, press **Unpublish** in the same place. For the mail, set up forwarding to your Gmail
-under Settings → Mail → Forwarding, if the university allows it; Friday then finds it there.
+To take it back, press **Unpublish** in the same place. For the mail, [add it from the Mail app](#connect-mail-on-this-mac)
+on a Mac. Elsewhere, set up forwarding to your Gmail under Settings → Mail → Forwarding, if the university allows it;
+Friday then finds it there.
 
 **Microsoft's sign-in** (the calendar and the mail). First find out whether the university allows it:
 in [Graph Explorer](https://developer.microsoft.com/graph/graph-explorer), sign in with your
@@ -224,6 +225,35 @@ approval", this way is closed. Otherwise:
 3. Copy the **Application (client) ID** from its overview.
 4. Run `friday integrations connect outlook` and press Enter instead of pasting a link, or choose
    **Sign in with Microsoft** in the app. Give the ID, and sign in with your university account.
+
+## Connect Mail on this Mac
+
+For mail that works in Apple's Mail app and that Friday can't reach in any other way, such as UPR's
+([why](decisions/0046-mail-through-the-mac.md)). Only on macOS.
+
+1. Add the account in Mail, if it isn't there yet: Mail → Settings → Accounts → **+** → Microsoft Exchange.
+2. Run `friday integrations connect mail`, or Settings → Connections → Mail on this Mac → **Connect**.
+3. The first time, macOS asks whether `fridayd` may control Mail. Choose **Allow**.
+4. Choose the account, and say whether it's your Outlook mail.
+
+`friday integrations mail` shows which one is read, and `friday integrations mail --read NAME` changes it. Add `--outlook` or
+`--not-outlook` to say whether it's your Outlook mail. An Outlook calendar link stays connected beside it.
+
+To take it back, disconnect it. To take the permission back too, turn off Mail under `fridayd` in System Settings → Privacy &
+Security → Automation.
+
+**To check it without connecting anything**, from the repository. It prints only numbers: no names, subjects or texts.
+
+```sh
+cargo run --release -p fridayd -- check-mail          # the accounts, by number
+cargo run --release -p fridayd -- check-mail 1 exam   # account 1: times, a search, and whether reading leaves an email unread
+```
+
+macOS asks about the terminal here, not about `fridayd`. Mark an email as unread first, for the last check.
+
+**Until when.** Microsoft turns off what Mail uses for Exchange on April 1, 2027, and Apple says that
+[an update of macOS 27](https://support.apple.com/en-us/149092) changes Mail to the new way. Install it when it comes. If the account stops working in
+Mail, it stops in Friday too.
 
 ## Use Friday from your phone
 
@@ -340,6 +370,12 @@ The app uses the same variables, and may run next to your usual one:
 | Microsoft says "Need admin approval" | Your university has to approve Friday, and usually won't for a personal program. Use [a calendar link](#connect-outlook). |
 | "your calendar isn't published at that link any more" | Someone unpublished it, or the university turned publishing off. Publish it again and give Friday the new link. |
 | Outlook's events only say "Busy" | The calendar was published without its details. Publish it again with all of them. |
+| "macOS doesn't let Friday use the Mail app" | System Settings → Privacy & Security → Automation: turn on Mail under `fridayd`. Then refresh Mail. |
+| "Mail didn't answer within … seconds" | Mail is busy, often just after it opens, or macOS is asking something on the Mac. Look there, and try again. |
+| "Mail is closed, and Friday couldn't open it" | Open Mail yourself and try again. |
+| "the account that Friday reads isn't in Mail any more" | It was removed or turned off in Mail → Settings → Accounts. Turn it on, or choose again: `friday integrations connect mail`. |
+| An email is in Outlook on the web, and Friday can't find it in Mail | See whether the Mail app shows it: Friday has only what Mail has synced. Junk, trash and drafts are left out. |
+| "`[integrations.mail]` has the name of an account Friday reads by herself" | Since Friday reads the Mail app, `mail` is taken. Give yours another name in `friday.toml`, and connect it again. |
 | Friday says an email is hidden, and it isn't about signing in | It has words that sign-in emails use. Open it in Gmail: she shows the link. |
 | Moodle's sign-in page doesn't end with a link | Sign in to Moodle in that browser first, then start again. If it says the service isn't available, UPR has turned off access for the mobile app. |
 | An assignment is on Moodle but not on the board | Refresh Moodle. Only work with a due date, from 30 days back to 180 ahead, is copied. |

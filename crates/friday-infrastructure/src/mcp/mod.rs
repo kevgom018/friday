@@ -16,9 +16,10 @@ use std::time::Duration;
 use anyhow::Result;
 use async_trait::async_trait;
 use friday_application::ports::{IntegrationHost, IntegrationKind, Opened};
-use friday_domain::integrations::{Account, IntegrationName};
+use friday_domain::integrations::{Account, FoundMailAccount, IntegrationName};
 
 use crate::accounts::Accounts;
+use crate::accounts::mac_mail::PATIENCE_FOR_THE_USER;
 use server::Server;
 
 /// How long to wait for a server, and how long to keep one that nobody uses.
@@ -87,11 +88,15 @@ impl IntegrationHost for McpHost {
         let opened = Opened {
             tools: tool::accepted(&server, offered),
             items: match kind {
-                IntegrationKind::Account(_) => Some(Arc::new(tool::Importer(server.clone()))),
+                IntegrationKind::Account(_) | IntegrationKind::MailApp(_) => {
+                    Some(Arc::new(tool::Importer(server.clone())))
+                }
                 IntegrationKind::Program(_) => None,
             },
             mailbox: match kind {
-                IntegrationKind::Account(_) if server.has_mail() => Some(Arc::new(tool::AccountMail(server.clone()))),
+                IntegrationKind::Account(_) | IntegrationKind::MailApp(_) if server.has_mail() => {
+                    Some(Arc::new(tool::AccountMail(server.clone())))
+                }
                 _ => None,
             },
         };
@@ -111,6 +116,28 @@ impl IntegrationHost for McpHost {
 
     async fn sign_out(&self, account: Account) -> Result<()> {
         self.accounts.sign_out(account).await
+    }
+
+    async fn offers(&self, account: Account) -> bool {
+        self.accounts.offers(account).await
+    }
+
+    async fn mail_accounts(&self) -> Result<Vec<FoundMailAccount>> {
+        // Apart from the one that may be reading the chosen account, and only for this.
+        let limits = Limits {
+            call: PATIENCE_FOR_THE_USER + Duration::from_secs(10),
+            ..self.limits
+        };
+        let kind = IntegrationKind::Account(Account::Mail);
+        let server = Arc::new(Server::new(
+            Account::Mail.integration(),
+            kind,
+            self.accounts.clone(),
+            limits,
+        ));
+        let found = tool::mail_accounts(&server).await;
+        server.retire().await;
+        found
     }
 }
 

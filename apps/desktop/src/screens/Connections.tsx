@@ -1,9 +1,15 @@
 import { useEffect, useState } from "react";
 import { ago, words } from "../format";
-import type { AccountCalendar, Integration, IntegrationState } from "../protocol";
+import type {
+  AccountCalendar,
+  ChosenMailAccount,
+  Integration,
+  IntegrationState,
+  MailAccount,
+} from "../protocol";
 import { useChange, useFriday, useRead } from "../state/friday";
 import type { Request } from "../transport";
-import { Action, Badge, Field, Problem, Sheet, Toggle } from "../ui/parts";
+import { Action, Badge, Choice, Field, Problem, Sheet, Toggle } from "../ui/parts";
 import { OldEventsLine } from "./OldEvents";
 
 /** The user's accounts and the other services Friday can use, and how each is doing. */
@@ -119,12 +125,15 @@ const STATES: Record<IntegrationState, { tone: "ok" | "bad" | "idle"; label: str
 };
 
 function Connection({ integration }: { integration: Integration }) {
-  const { name, account, state, problem, last_refresh, tools, calendars, held_back } = integration;
+  const { name, account, state, problem, last_refresh, tools, calendars, held_back, mail_account } =
+    integration;
   const { host } = useFriday();
   const [signingIn, setSigningIn] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const { busy, error, send } = useChange();
-  const title = words(name.replaceAll("-", " "));
+  const isMail = name === "mail";
+  // On the phone, "this Mac" would be the wrong one.
+  const title = isMail ? `Mail on ${host ? "this" : "your"} Mac` : words(name.replaceAll("-", " "));
   const { tone, label } = STATES[state];
   return (
     <li aria-label={title} aria-busy={busy}>
@@ -146,6 +155,9 @@ function Connection({ integration }: { integration: Integration }) {
       {/* What just went wrong here says more than what was wrong before. */}
       <Problem>{error ?? problem}</Problem>
       {host && calendars && <CalendarsLine name={name} title={title} calendars={calendars} />}
+      {mail_account && (
+        <MailLine account={mail_account} onChange={host ? () => setSigningIn(true) : undefined} />
+      )}
       {held_back && (
         <p className="hint">
           {title} no longer lets programs like Friday read{" "}
@@ -170,7 +182,7 @@ function Connection({ integration }: { integration: Integration }) {
           )
         ) : (
           <>
-            {account && host && state === "failing" && (
+            {account && !isMail && host && state === "failing" && (
               <Action
                 tone="primary"
                 isDisabled={busy}
@@ -286,6 +298,19 @@ function Disconnect({ name, title, onClose }: SheetProps) {
   );
 }
 
+/** Which account in the Mail app Friday reads. */
+function MailLine({ account, onChange }: { account: ChosenMailAccount; onChange?: () => void }) {
+  return (
+    <div className="notice-line">
+      <p className="hint">
+        Reading {account.name}
+        {account.is_outlook && ", your Outlook mail"}. Friday looks only when you ask about your mail.
+      </p>
+      {onChange && <Action onPress={onChange}>Change account</Action>}
+    </div>
+  );
+}
+
 type CalendarsProps = { name: string; title: string; calendars: AccountCalendar[] };
 
 function CalendarsLine({ name, title, calendars }: CalendarsProps) {
@@ -364,6 +389,8 @@ function SignIn(props: SignInProps) {
       return <MoodleSignIn {...props} />;
     case "outlook":
       return <OutlookSignIn {...props} />;
+    case "mail":
+      return <ChooseMailAccount {...props} />;
     default:
       return <BrowserSignIn {...props} />;
   }
@@ -542,7 +569,8 @@ function OutlookSignIn(props: SignInProps) {
         </ol>
         <p className="hint">
           The link has your calendar only. Microsoft’s sign-in has your mail too, but most universities have
-          to approve it.
+          to approve it. If you have the mail in the Mail app on this Mac, keep the link and connect Mail on
+          this Mac too.
         </p>
         <Problem>{error}</Problem>
         <footer>
@@ -555,6 +583,81 @@ function OutlookSignIn(props: SignInProps) {
           </Action>
         </footer>
       </form>
+    </Sheet>
+  );
+}
+
+/** Mail has done the signing in, so the user only says which account Friday may read. */
+function ChooseMailAccount({ title, onClose }: SignInProps) {
+  const { transport } = useFriday();
+  const [accounts, setAccounts] = useState<MailAccount[]>();
+  const [chosen, setChosen] = useState<MailAccount>();
+  const [isOutlook, setIsOutlook] = useState(false);
+  const { busy, error, run, send } = useChange();
+  const choose = (account?: MailAccount) => {
+    setChosen(account);
+    setIsOutlook(account?.is_outlook ?? false);
+  };
+  const look = () =>
+    run(async () => {
+      const reply = await transport.request({ type: "list_mail_accounts" });
+      if (reply.type !== "mail_accounts") return;
+      setAccounts(reply.items);
+      const { items } = reply;
+      choose(items.find((one) => one.chosen) ?? items.find((one) => one.is_outlook) ?? items[0]);
+    });
+  return (
+    <Sheet title={title} onClose={onClose}>
+      <p>
+        Friday can read one account that you have in Apple’s Mail app. She only reads, and never looks at the
+        others.
+      </p>
+      {!accounts && (
+        <p className="hint">
+          {busy
+            ? "Asking Mail… If macOS asks whether fridayd may control Mail, choose Allow."
+            : "This opens Mail if it’s closed. The first time, macOS asks whether fridayd may control Mail: choose Allow."}
+        </p>
+      )}
+      {accounts && !chosen && <p>Mail has no account that’s turned on. Add one in Mail’s settings first.</p>}
+      {accounts && chosen && (
+        <>
+          <Choice
+            label="Account"
+            value={chosen.id}
+            options={accounts.map(({ id, name }) => ({ id, label: name }))}
+            onChange={(id) => choose(accounts.find((one) => one.id === id))}
+          />
+          <Toggle isSelected={isOutlook} onChange={setIsOutlook}>
+            This is my Outlook mail
+          </Toggle>
+          <p className="hint">Then Friday looks here when you ask about your Outlook email.</p>
+        </>
+      )}
+      <Problem>{error}</Problem>
+      <footer>
+        <Action onPress={onClose}>Cancel</Action>
+        {chosen ? (
+          <Action
+            tone="primary"
+            isDisabled={busy}
+            onPress={async () => {
+              const message = {
+                type: "choose_mail_account",
+                account: chosen.id,
+                is_outlook: isOutlook,
+              } as const;
+              if (await send(message)) onClose();
+            }}
+          >
+            {busy ? "Connecting…" : "Read this account"}
+          </Action>
+        ) : (
+          <Action tone="primary" isDisabled={busy} onPress={look}>
+            {busy ? "Asking…" : accounts ? "Look again" : "Show the accounts in Mail"}
+          </Action>
+        )}
+      </footer>
     </Sheet>
   );
 }

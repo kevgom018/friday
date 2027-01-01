@@ -129,6 +129,11 @@ Nothing here has to be set, except `tenant` for a client that only one organizat
 | `tenant` | `"organizations"` | Who can sign in: any organization, or one, by its domain, such as `"upr.edu"`. |
 | `sign_in_env` | `"OUTLOOK_SIGN_IN"` | An environment variable with what connecting would save in the keychain: `{"calendar_link": "..."}`, or the same as Google's without the secret. |
 
+### [mail]
+
+Nothing to set. Which account in the Mac's Mail app Friday reads is chosen with `friday integrations connect mail` or in Settings →
+Connections, and there's no sign-in to keep. `test_program` is for Friday's own tests: it's run in the place of `osascript`.
+
 ### [planner]
 
 When and how you like to work. Friday plans blocks of work around your events, routines and sleep.
@@ -176,7 +181,7 @@ takes more than this.
 
 An MCP server that Friday may use, once you connect it (`friday integrations connect NAME`, or
 Settings → Connections). Listing it here starts nothing. `NAME` is up to 24 lowercase letters,
-digits and hyphens, and not that of an account, such as `moodle`.
+digits and hyphens, and not that of an account: `moodle`, `google`, `outlook` or `mail`.
 
 ```toml
 [integrations.weather]

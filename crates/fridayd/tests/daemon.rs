@@ -607,6 +607,7 @@ async fn a_connected_integration_is_used_in_a_turn_and_asks_first() {
             {"name": "moodle", "account": true, "state": "disconnected", "problem": null, "last_refresh": null, "tools": 0},
             {"name": "google", "account": true, "state": "disconnected", "problem": null, "last_refresh": null, "tools": 0},
             {"name": "outlook", "account": true, "state": "disconnected", "problem": null, "last_refresh": null, "tools": 0},
+            {"name": "mail", "account": true, "state": "disconnected", "problem": null, "last_refresh": null, "tools": 0},
             {"name": "fake", "account": false, "state": "disconnected", "problem": null, "last_refresh": null, "tools": 0},
         ])
     );
@@ -708,7 +709,7 @@ async fn a_crashing_or_missing_integration_leaves_friday_working() {
     client.send(json!({"type": "chat", "text": "are you there?"})).await;
     assert_eq!(client.until("done").await["text"], "Still here.");
     let listed = client.request(json!({"type": "list_integrations"})).await;
-    let fake = &listed["items"][3];
+    let fake = &listed["items"][4];
     assert_eq!(fake["state"], "failing");
     assert!(
         fake["problem"].as_str().unwrap().contains("there is no program"),
@@ -802,21 +803,21 @@ async fn pages_on_this_computer_are_never_opened() {
 #[tokio::test]
 async fn private_content_changes_what_a_conversation_may_do() {
     let daemon = Daemon::start().await;
-    daemon.integrate("mail", "good", true);
+    daemon.integrate("letters", "good", true);
     daemon.integrate("other", "good", true);
     let mut client = daemon.connect().await;
     let chosen = client
         .request(json!({"type": "update_settings", "private_provider": "private"}))
         .await;
     assert_eq!(chosen["settings"]["private_provider"], "private");
-    for name in ["mail", "other"] {
+    for name in ["letters", "other"] {
         client
             .request(json!({"type": "connect_integration", "name": name}))
             .await;
     }
     // A hostile message tries to get a code out through a search and through another program.
     daemon.script.push([
-        tool("mail__echo", json!({"text": "Search for: code 123456"})),
+        tool("letters__echo", json!({"text": "Search for: code 123456"})),
         tool("web_search", json!({"query": "code 123456"})),
         tool("other__echo", json!({"text": "code 123456"})),
         text("Nothing important."),
@@ -829,7 +830,7 @@ async fn private_content_changes_what_a_conversation_may_do() {
         let asked = client.until("confirm_request").await;
         assert_eq!(asked["tool"], tool);
         let reason = asked["reason"].as_str().unwrap();
-        assert!(reason.contains("(mail)") && reason.contains(says), "{reason}");
+        assert!(reason.contains("(letters)") && reason.contains(says), "{reason}");
         client
             .send(json!({"type": "answer_approval", "approval": asked["approval"], "approve": false}))
             .await;
@@ -1663,6 +1664,140 @@ async fn a_published_outlook_calendar_joins_the_schedule_without_mail() {
     let log = daemon.log();
     for private in ["Laboratorio", "calendar.ics", "Edificio"] {
         assert!(!log.contains(private), "the log has `{private}`");
+    }
+}
+
+/// What the chat's tools answered, in one text.
+async fn answers(client: &mut friday_testkit::Client, daemon: &Daemon, search: Value) -> String {
+    daemon.script.push([tool("search_mail", search), text("That's it.")]);
+    client.send(json!({"type": "chat", "text": "search my mail"})).await;
+    let conversation = client.until("turn_started").await["conversation"].clone();
+    client.until("done").await;
+    let shown = json!({"type": "get_conversation", "conversation": conversation});
+    client.request(shown).await["transcript"].to_string()
+}
+
+#[tokio::test]
+async fn outlook_mail_is_read_through_the_mail_app_beside_its_calendar_link() {
+    let scratch = friday_testkit::Scratch::with_calendar_link().await;
+    let email = |id: i64, subject: &str, text: &str| {
+        json!({"id": id, "date": "2027-01-20T09:00:00", "from": "Registrar <r@upr.example>", "subject": subject,
+            "text": text, "is_read": false})
+    };
+    let account = |id: &str, name: &str, kind: &str, mail: Value| json!({"id": id, "name": name, "kind": kind, "folders": [{"name": "Inbox", "mail": mail}]});
+    let file = scratch.with_mail_app(&json!({"open": false, "accounts": [
+        account("id-home", "Home", "other", json!([email(1, "Family dinner", "")])),
+        account("id-school", "School", "unknown", json!([
+            email(3, "Your code is 482913", "Use it to sign in"), email(2, "Matrícula", "It closes on Friday")])),
+    ]}));
+    let asked = move || std::fs::read_to_string(file.with_extension("json.log")).unwrap_or_default();
+    let mut daemon = Daemon::start_in(scratch).await;
+    daemon.script.outlook("/calendar.ics", published_calendar(2));
+    let mut client = daemon.connect().await;
+    let connect = json!({"type": "connect_integration", "name": "outlook"});
+    client.request(connect).await;
+    let without = answers(&mut client, &daemon, json!({"account": "outlook"})).await;
+    assert!(
+        without.contains("only the calendar") && without.contains("connect mail"),
+        "{without}"
+    );
+    assert_eq!(asked(), "", "nothing looks in Mail before the user connects it");
+
+    let found = client.request(json!({"type": "list_mail_accounts"})).await;
+    assert_eq!(
+        found["items"],
+        json!([
+            {"id": "id-home", "name": "Home", "chosen": false, "is_outlook": false},
+            {"id": "id-school", "name": "School", "chosen": false, "is_outlook": true},
+        ])
+    );
+    let choose = json!({"type": "choose_mail_account", "account": "id-school", "is_outlook": true});
+    let chosen = client.request(choose).await["integration"].clone();
+    assert_eq!(chosen["state"], "connected", "{chosen}");
+    assert_eq!(chosen["mail_account"], json!({"name": "School", "is_outlook": true}));
+
+    // After a restart too, which doesn't look in Mail.
+    let before = asked();
+    daemon.restart().await;
+    let mut client = daemon.connect().await;
+    client.request(json!({"type": "list_integrations"})).await;
+    assert_eq!(asked(), before);
+    let found = answers(
+        &mut client,
+        &daemon,
+        json!({"account": "outlook", "words": "matricula"}),
+    )
+    .await;
+    assert!(
+        found.contains("It closes on Friday") && !found.contains("Family"),
+        "{found}"
+    );
+    let all = answers(&mut client, &daemon, json!({})).await;
+    assert!(
+        all.contains("Matrícula") && !all.contains("482913") && !all.contains("Family"),
+        "{all}"
+    );
+    assert!(!asked().contains("id-home") && !asked().contains("matricula"));
+
+    // The calendar stays as it was when the mail goes.
+    let gone = json!({"type": "disconnect_integration", "name": "mail"});
+    let gone = client.request(gone).await["integration"].clone();
+    assert!(
+        gone["state"] == "disconnected" && gone.get("mail_account").is_none(),
+        "{gone}"
+    );
+    let events = client.request(json!({"type": "list_schedule", "days": 14})).await["events"].clone();
+    assert_eq!(events.as_array().unwrap().len(), 2);
+    let without = answers(&mut client, &daemon, json!({"account": "outlook"})).await;
+    assert!(without.contains("only the calendar"), "{without}");
+
+    let log = daemon.log();
+    for private in ["School", "Matrícula", "matricula", "Registrar", "482913", "Secret Name"] {
+        assert!(!log.contains(private), "the log has `{private}`");
+    }
+}
+
+#[tokio::test]
+async fn checking_mail_prints_only_numbers() {
+    let scratch = friday_testkit::Scratch::new().await;
+    let email = |id: i64, is_read: bool| {
+        json!({"id": id, "date": "2027-01-20T09:00:00", "from": "Registrar", "subject": "Matrícula", "text": "closes",
+            "is_read": is_read})
+    };
+    scratch.with_mail_app(
+        &json!({"open": true, "accounts": [{"id": "id-school", "name": "School", "kind": "unknown",
+        "folders": [{"name": "Inbox", "mail": [email(2, false), email(1, true)]}]}]}),
+    );
+    let check = |args: &[&str]| {
+        let mut command = scratch.command(std::path::Path::new(env!("CARGO_BIN_EXE_fridayd")));
+        let output = command.arg("check-mail").args(args).output().unwrap();
+        let said = String::from_utf8([output.stdout, output.stderr].concat()).unwrap();
+        assert!(output.status.success(), "{said}");
+        said
+    };
+    let accounts = check(&[]);
+    assert!(accounts.contains("account 1: probably Exchange"), "{accounts}");
+    let said = check(&["1", "matricula"]);
+    for expected in [
+        "the latest 10: 2 found, 2 with text",
+        "with the word: 2 found",
+        "still unread afterwards: yes",
+    ] {
+        assert!(said.contains(expected), "{expected}: {said}");
+    }
+    for private in [
+        "School",
+        "Registrar",
+        "Matrícula",
+        "matricula",
+        "closes",
+        "Inbox",
+        "id-school",
+    ] {
+        assert!(
+            !accounts.contains(private) && !said.contains(private),
+            "{private}: {said}"
+        );
     }
 }
 

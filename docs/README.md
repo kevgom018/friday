@@ -124,7 +124,7 @@ The words Friday's code, docs and interfaces use, each with one meaning
 | Term | Meaning |
 | --- | --- |
 | **Integration** | An outside service that Friday can read, through a program of its own (an MCP server). Nothing starts until the user connects it. |
-| **Account** | An integration that Friday comes with a server for: Moodle, Google, Outlook. The user signs in to it. |
+| **Account** | An integration that Friday comes with a server for: Moodle, Google, Outlook, and Mail on this Mac. The user signs in to it, or for Mail, chooses an account that is there. |
 | **Connect**, **disconnect** | Let Friday use an integration, and stop letting her. Disconnecting an account forgets its sign-in. |
 | **Held back** | What Google has and doesn't let Friday read. An event that she had stays as she last saw it; emails are only counted. |
 | **Refresh** | Ask an integration again, now. |
@@ -132,6 +132,7 @@ The words Friday's code, docs and interfaces use, each with one meaning
 | **Imported** | Said of a task or event that comes from an account, its **source**. The source owns what it is and when; the user owns the rest. |
 | **Gone** | An imported item that its source no longer has. It's kept. |
 | **Mailbox** | The mail of an account. It's read when asked, not imported. |
+| **Mail on this Mac** | The one account in Apple's Mail app that the user lets Friday read. In code and commands, `mail`. |
 | **Private content** | What comes from an account or another integration. Once it's in a conversation, searches ask first. |
 
 **Backups**

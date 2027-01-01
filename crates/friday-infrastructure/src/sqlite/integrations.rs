@@ -4,9 +4,9 @@ use anyhow::Result;
 use async_trait::async_trait;
 use friday_domain::Timestamp;
 use friday_domain::integrations::{
-    AccountCalendar, Integration, IntegrationName, IntegrationRecord, IntegrationRepository,
+    AccountCalendar, Integration, IntegrationName, IntegrationRecord, IntegrationRepository, MailAccount,
 };
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 
 use super::{Database, read, read_optional};
 
@@ -24,6 +24,19 @@ fn calendars(db: &Connection, integration: &str) -> rusqlite::Result<Vec<Account
     rows.collect()
 }
 
+fn mail_account(db: &Connection, integration: &str) -> rusqlite::Result<Option<MailAccount>> {
+    let sql = "SELECT id, name, is_outlook FROM mail_account WHERE integration = ?1";
+    let mut statement = db.prepare_cached(sql)?;
+    let found = statement.query_row([integration], |row| {
+        Ok(MailAccount {
+            id: row.get(0)?,
+            name: row.get(1)?,
+            is_outlook: row.get(2)?,
+        })
+    });
+    found.optional()
+}
+
 #[async_trait]
 impl IntegrationRepository for Database {
     async fn list(&self) -> Result<Vec<Integration>> {
@@ -34,6 +47,7 @@ impl IntegrationRepository for Database {
             let name: String = row.get(0)?;
             Ok(Integration::restore(IntegrationRecord {
                 calendars: calendars(&db, &name)?,
+                mail_account: mail_account(&db, &name)?,
                 name: read(name, IntegrationName::new)?,
                 connected: row.get(1)?,
                 last_refresh: read_optional(row.get(2)?, Timestamp::parse)?,
@@ -77,6 +91,13 @@ impl IntegrationRepository for Database {
                     ],
                 )?;
             }
+            tx.execute("DELETE FROM mail_account WHERE integration = ?1", [name])?;
+            if let Some(chosen) = &integration.mail_account {
+                tx.execute(
+                    "INSERT INTO mail_account (integration, id, name, is_outlook) VALUES (?1, ?2, ?3, ?4)",
+                    params![name, chosen.id, chosen.name, chosen.is_outlook],
+                )?;
+            }
             Ok(())
         })
     }
@@ -105,7 +126,15 @@ mod tests {
         };
         weather.see_calendars(&[found("z"), found("a")], &HashSet::new());
         weather.hold_back(3);
+        weather.choose_mail_account(MailAccount {
+            id: "a".into(),
+            name: "School".into(),
+            is_outlook: true,
+        });
         database.save(&weather).await.unwrap();
+        database.save(&weather).await.unwrap();
+        assert_eq!(IntegrationRepository::list(&database).await.unwrap(), [weather.clone()]);
+        weather.disconnect();
         database.save(&weather).await.unwrap();
         assert_eq!(IntegrationRepository::list(&database).await.unwrap(), [weather]);
     }

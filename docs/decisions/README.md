@@ -65,6 +65,7 @@ accident.
 | [0043](0043-web-app-for-the-iphone.md) | The iPhone gets a web app, made from the desktop app's screens | Accepted |
 | [0044](0044-notifications.md) | A notification says only that Friday needs the user | Accepted |
 | [0045](0045-signed-programs-on-macos.md) | On macOS the installer signs Friday with the user's own certificate | Accepted |
+| [0046](0046-mail-through-the-mac.md) | Mail that Friday can't reach herself comes through Apple's Mail app | Accepted |
 
 ## Template
 

@@ -89,6 +89,12 @@ erDiagram
         int chosen
         int busy_only
     }
+    mail_account {
+        text integration PK, FK
+        text id
+        text name
+        int is_outlook
+    }
     routines {
         text id PK
         text title
@@ -153,7 +159,7 @@ erDiagram
     }
 ```
 
-Every table except `messages`, `proposals` (only `created_at`), `plan_calendar`, `plan_review`, `plan_known`, `block_copies` and `audit_log` also has `created_at` and `updated_at`.
+Every table except `messages`, `proposals` (only `created_at`), `plan_calendar`, `plan_review`, `plan_known`, `block_copies`, `mail_account` and `audit_log` also has `created_at` and `updated_at`.
 
 ### conversations and messages
 
@@ -303,6 +309,9 @@ and doesn't let Friday read any more.
 `account_calendars` has Google's calendars, in the order it lists them, and which ones the user `chose`. One that's
 `busy_only` doesn't say what its events are, so it can't be chosen. Disconnecting empties it.
 
+`mail_account` has at most one row: the account in the Mac's Mail app that the user chose, by Mail's own `id`, and whether
+it's what they call their Outlook mail. No email is stored. Disconnecting deletes it.
+
 ### backup_state
 
 One row: the last night with a backup, when it was made, and why the last try didn't work. The backups themselves are
@@ -374,6 +383,7 @@ in-process CLI can use the database at the same time.
 | 16 | `0016_backups.sql` | `backup_state`. |
 | 17 | `0017_devices.sql` | `devices`, and `audit_log.source` and `answered_by`. |
 | 18 | `0018_push_subscriptions.sql` | `push_subscriptions`. |
+| 19 | `0019_mail_account.sql` | `mail_account`. |
 
 ## Planned
 

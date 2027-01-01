@@ -327,6 +327,16 @@ capabilities! {
         cli: ["integrations calendars google", "integrations calendars google --read Classes --leave-out Holidays"],
         app: "Settings → Connections → Google → Choose calendars",
     }
+    ChooseMailAccount {
+        title: "Let Friday read one account in this Mac's Mail app, and say whether it's your Outlook mail",
+        messages: ["list_mail_accounts", "choose_mail_account"],
+        cli: [
+            "integrations connect mail",
+            "integrations mail --read University --outlook",
+            "integrations mail --read Home --not-outlook"
+        ],
+        app: "Settings → Connections → Mail on this Mac → Connect",
+    }
     RefreshIntegration {
         title: "Refresh an integration now",
         messages: ["refresh_integration"],
@@ -457,6 +467,7 @@ pub fn of(message: &ClientMessage) -> &'static [Capability] {
         ClientMessage::SetRemote(_) => &[SetRemote],
         ClientMessage::ListIntegrations => &[ViewIntegrations, ChooseCalendars],
         ClientMessage::ChooseCalendars { .. } => &[ChooseCalendars],
+        ClientMessage::ListMailAccounts | ClientMessage::ChooseMailAccount { .. } => &[ChooseMailAccount],
         ClientMessage::ConnectIntegration { .. } => &[SignIn, ConnectIntegration],
         ClientMessage::PreviewDisconnect { .. } | ClientMessage::DisconnectIntegration { .. } => {
             &[DisconnectIntegration]
@@ -542,7 +553,7 @@ mod tests {
         let mut wire = json!({
             "text": "x", "conversation": "x", "title": "x", "approval": "x", "approve": true, "name": "x", "event": "x",
             "plan": "x", "version": 1, "block": "x", "task": "x", "item": "x", "status": "done", "on": true, "goal": "x", "link": "x", "question": "x",
-            "calendars": [], "device": "x",
+            "calendars": [], "device": "x", "account": "x", "is_outlook": true,
             "type": kind,
         });
         if ["update_settings", "save_goal", "save_task", "set_backups", "set_remote"].contains(&kind) {

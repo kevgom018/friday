@@ -471,7 +471,7 @@ their own sign-in.
 {"type": "integration", "integration": {"name": "weather", "state": "connected", "...": "..."}}
 ```
 
-They are the user's accounts (`account` is true), which are always listed, and the ones in
+They are the user's accounts (`account` is true), which are always listed (`mail` only on a Mac), and the ones in
 `friday.toml`; a client can't add one, because it names a program to run. Before connecting an
 account, the client signs in and saves the result in the keychain; it never sends it here.
 Disconnecting one removes it from the keychain.
@@ -479,7 +479,7 @@ Disconnecting one removes it from the keychain.
 time; `problem` says what to do). `last_refresh` is the last time it answered, and `tools` how
 many tools it offers now.
 
-`disconnect_integration`, `connect_integration`, `choose_calendars` and `refresh_integration` reply when the server has answered or failed, which can take up to 30 seconds.
+`disconnect_integration`, `connect_integration`, `choose_calendars` and `refresh_integration` reply when the server has answered or failed, which can take up to 30 seconds, and a minute for `mail`.
 If connecting fails the reply is `error` and it stays as it was. If refreshing fails the reply
 is still `integration`, with the `problem`.
 
@@ -492,6 +492,21 @@ others. One that's `busy_only` can't be chosen.
 {"type": "integration", "integration": {"name": "google", "state": "connected", "held_back": 2, "calendars": [
   {"id": "me@example.com", "name": "Me", "chosen": true, "busy_only": false}, "..."], "...": "..."}}
 ```
+
+`mail` is one account in the Mac's Mail app. There's nothing to sign in to: the client shows the accounts that are there, and
+connects the one that the user chooses. It may be connected already; then this changes it.
+
+```json
+{"type": "list_mail_accounts"}
+{"type": "mail_accounts", "items": [{"id": "5E1F...", "name": "University", "chosen": false, "is_outlook": true}]}
+{"type": "choose_mail_account", "account": "5E1F...", "is_outlook": true}
+{"type": "integration", "integration": {"name": "mail", "state": "connected",
+  "mail_account": {"name": "University", "is_outlook": true}, "...": "..."}}
+```
+
+`is_outlook` says that it's what the user calls their Outlook mail. In the list it's a guess, except for the one that's `chosen`. Both
+can open Mail, and the first time macOS asks the user, so the replies can take two minutes. Elsewhere than on a Mac they
+get `error`.
 
 Disconnecting `google` deletes the events that were copied from it. `preview_disconnect` says how many, for a client to
 tell the user before it disconnects, and which chats have something from Google in them. For the others, whose copies
@@ -651,7 +666,7 @@ gives up on a device that's silent for 60. It closes with a code of its own:
 | 4003 | It sent something that isn't a message, or too much |
 
 **What it may not do** gets `error`: `update_settings`, `init_config`, `reload_credentials`, `connect_integration`,
-`preview_disconnect`, `disconnect_integration`, `choose_calendars`, `set_plan_calendar`, and everything about backups and
+`preview_disconnect`, `disconnect_integration`, `choose_calendars`, `list_mail_accounts`, `choose_mail_account`, `set_plan_calendar`, and everything about backups and
 devices. It doesn't get the events `backups_updated` and `devices_updated`, and `status` leaves out `backup` and `remote`. The list
 is in `crates/friday-core/src/permissions.rs`.
 
@@ -666,7 +681,7 @@ is in `crates/friday-core/src/permissions.rs`.
 | --- | --- |
 | 1 | Phase 1: `chat` with a client-chosen session name, `reset`, `status`. |
 | 2 | Phase 2: stored conversations (`turn_started`, `list_conversations`, `get_conversation`, `rename_conversation`, `archive_conversation`), `subscribe` and events, `protocol` in `status`; `reset` removed. |
-| 3 | Phase 3: approvals have ids and can be answered from any connection (`answer_approval` replaces `confirm`); turns outlive their client; `cancel_turn`, `text_delta`, work board, schedule, audit and settings requests; `status` has a `state`; a malformed line gets `error` instead of closing the connection. Added since: `delete_conversation`, `conversation_deleted`; in Phase 4 the integration requests, `integration_updated`, an optional `reason` on approvals and `confirm_request`, `private_provider` and `keys` in the settings, and `search_key` in `status`; in Phase 5 the requests about [the plan](#the-plan), `plan_updated`, `set_event_busy`, milestones (`parent_id` on goals) and study material (`material` on tasks), `planner` in the settings, and `planning` in `status`; `fallback_models` in the settings and `used_up` in `status`; after it, `plan_calendar` in `integration`, `place_task`, `sort_tasks` and `placed` on tasks, `list_leftovers`, `delete_leftover`, `answer_leftover`, `leftovers` and `asking` in the plan's `calendar`, `choose_calendars`, `preview_disconnect`, `disconnect_preview`, and `calendars` and `held_back` on integrations; in Phase 10 the requests about backups, `backups_updated`, and `backup` in `status`; paired devices: their requests, `devices_updated`, `remote` in `status`, `key` in `chat` and `already_started`, and `source` and `answered_by` in `list_audit`; `is_notified` on devices; `stops_plan_copy` in `disconnect_preview`. |
+| 3 | Phase 3: approvals have ids and can be answered from any connection (`answer_approval` replaces `confirm`); turns outlive their client; `cancel_turn`, `text_delta`, work board, schedule, audit and settings requests; `status` has a `state`; a malformed line gets `error` instead of closing the connection. Added since: `delete_conversation`, `conversation_deleted`; in Phase 4 the integration requests, `integration_updated`, an optional `reason` on approvals and `confirm_request`, `private_provider` and `keys` in the settings, and `search_key` in `status`; in Phase 5 the requests about [the plan](#the-plan), `plan_updated`, `set_event_busy`, milestones (`parent_id` on goals) and study material (`material` on tasks), `planner` in the settings, and `planning` in `status`; `fallback_models` in the settings and `used_up` in `status`; after it, `plan_calendar` in `integration`, `place_task`, `sort_tasks` and `placed` on tasks, `list_leftovers`, `delete_leftover`, `answer_leftover`, `leftovers` and `asking` in the plan's `calendar`, `choose_calendars`, `preview_disconnect`, `disconnect_preview`, and `calendars` and `held_back` on integrations; in Phase 10 the requests about backups, `backups_updated`, and `backup` in `status`; paired devices: their requests, `devices_updated`, `remote` in `status`, `key` in `chat` and `already_started`, and `source` and `answered_by` in `list_audit`; `is_notified` on devices; `stops_plan_copy` in `disconnect_preview`; `list_mail_accounts`, `mail_accounts`, `choose_mail_account`, and `mail_account` on integrations. |
 
 ## Adding a message
 

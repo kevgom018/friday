@@ -333,6 +333,21 @@ pub async fn answer(friday: &Arc<Friday>, caller: &Caller, request: ClientMessag
             integration: convert::integration_view(&friday.integrations.choose_calendars(&name, &calendars).await?),
             plan_calendar: None,
         },
+        ClientMessage::ListMailAccounts => DaemonMessage::MailAccounts {
+            items: friday
+                .integrations
+                .mail_accounts()
+                .await?
+                .iter()
+                .map(convert::mail_account)
+                .collect(),
+        },
+        ClientMessage::ChooseMailAccount { account, is_outlook } => DaemonMessage::Integration {
+            integration: convert::integration_view(
+                &friday.integrations.choose_mail_account(&account, is_outlook).await?,
+            ),
+            plan_calendar: None,
+        },
         ClientMessage::PreviewDisconnect { name } => {
             let copied = friday.integrations.before_disconnecting(&name).await?;
             let chats = match copied {

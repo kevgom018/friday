@@ -87,6 +87,7 @@ In `apps/desktop/package.json`, exact versions in `package-lock.json`
 | **Moodle web services** | Courses, assignments, grades | The mobile app's service on `https://online.upr.edu`; read-only functions ([ADR 0025](decisions/0025-moodle-sign-in.md)). |
 | **Google's MCP servers** for Calendar and Gmail | Events and mail | Read-only permissions to read, through the user's own client; free up to 5,000 requests a day ([ADR 0026](decisions/0026-google-sign-in.md), [0039](decisions/0039-reading-google-calendar-over-mcp.md), [0040](decisions/0040-reading-gmail-over-mcp.md)). Don't enroll the project in Google's Scaled Tier: it's billed. |
 | **Microsoft Graph**, or a calendar published by Outlook | Events and mail, or only events | Read-only permissions, through the user's own client; the link needs none ([ADR 0028](decisions/0028-outlook-two-ways.md)). |
+| **Apple's Mail app** (macOS) | Mail that Friday can't reach herself | Asked with `osascript`, which is part of macOS, and only to read ([ADR 0046](decisions/0046-mail-through-the-mac.md)). Exchange accounts depend on Apple moving Mail to Microsoft Graph before April 1, 2027. |
 | launchd / systemd | Runs `fridayd` at login | `packaging/`, installed by `scripts/install.sh`. |
 | `codesign` (macOS) | Signs the installed programs | Part of macOS. Approvals in the keychain then outlive an update ([ADR 0045](decisions/0045-signed-programs-on-macos.md)). |
 

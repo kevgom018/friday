@@ -164,6 +164,12 @@ all of it in one go; `FRIDAY_SHOW=1 cargo test -p friday-cli --test google -- --
 instead. It also has a fake Moodle at `/moodle`: `Script::moodle(function, answer)` says what a
 function answers, and `moodle_requests()` what was asked.
 
+**The Mail app** has a stand-in too, `fake-mail`, which is run in the place of `osascript`. Every `Scratch` names it under `[mail]`, so that no
+test can reach your own Mail, and `Scratch::with_mail_app(&json!({"open": true, "accounts": [...]}))` says what's in it. Change that file
+during a test to have it closed, refusing or hanging; what it was asked is in the `.log` beside it. It doesn't run
+`mail.applescript`: tests only compile that one, on a Mac, and check that it changes nothing. After you change the script, run
+`fridayd check-mail` ([how](operations.md#connect-mail-on-this-mac)) on your own account, with its owner's permission.
+
 ### Test something that uses the web
 
 `friday-testkit` answers searches at `POST /search` with what the `Script` was given, and never

@@ -17,6 +17,7 @@ import {
   GOOGLE,
   IPAD,
   LEFTOVER,
+  MAIL,
   MOODLE,
   PROPOSAL,
   QUESTION,
@@ -736,6 +737,26 @@ const WAYS: Record<keyof typeof CAPABILITIES, Way> = {
       await user.click(sheet.getByRole("button", { name: "Save" }));
       expect(friday.all("choose_calendars")).toEqual([
         { type: "choose_calendars", name: "google", calendars: ["classes"] },
+      ]);
+    },
+  },
+  ChooseMailAccount: {
+    at: "/settings",
+    given: (friday) => {
+      friday.integrations = [MAIL];
+    },
+    do: async ({ user, friday }) => {
+      await user.click(await button("Connect Mail on this Mac"));
+      expect(friday.all("list_mail_accounts")).toEqual([]);
+      await user.click(await button("Show the accounts in Mail"));
+      // The likely one is offered first.
+      const outlook = await screen.findByRole("switch", { name: "This is my Outlook mail" });
+      expect((outlook as HTMLInputElement).checked).toBe(true);
+      screen.getByRole("button", { name: /School/ });
+      expect(document.body.textContent).not.toContain("id-school");
+      await user.click(await button("Read this account"));
+      expect(friday.all("choose_mail_account")).toEqual([
+        { type: "choose_mail_account", account: "id-school", is_outlook: true },
       ]);
     },
   },

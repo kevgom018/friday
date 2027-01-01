@@ -19,6 +19,7 @@ import type {
   Goal,
   Integration,
   Leftover,
+  MailAccount,
   Milestone,
   Plan,
   Proposal,
@@ -192,6 +193,8 @@ export const GOOGLE: Integration = { ...MOODLE, name: "google" };
 
 export const OUTLOOK: Integration = { ...MOODLE, name: "outlook" };
 
+export const MAIL: Integration = { ...MOODLE, name: "mail" };
+
 export const WEATHER: Integration = {
   name: "weather",
   account: false,
@@ -236,6 +239,11 @@ export class FakeFriday implements Transport, Host, Phone {
     },
   ];
   integrations = [WEATHER];
+  /** In the Mail app. */
+  mailAccounts: MailAccount[] = [
+    { id: "id-home", name: "Home", chosen: false, is_outlook: false },
+    { id: "id-school", name: "School", chosen: false, is_outlook: true },
+  ];
   backups: Backups = {
     nightly: true,
     folder: "/scratch/Friday",
@@ -399,6 +407,8 @@ export class FakeFriday implements Transport, Host, Phone {
         };
       case "list_integrations":
         return { type: "integrations", items: this.integrations };
+      case "list_mail_accounts":
+        return { type: "mail_accounts", items: this.mailAccounts };
       case "preview_disconnect":
         return {
           type: "disconnect_preview",
@@ -409,6 +419,7 @@ export class FakeFriday implements Transport, Host, Phone {
         };
       case "connect_integration":
       case "choose_calendars":
+      case "choose_mail_account":
       case "disconnect_integration":
       case "refresh_integration":
         return { type: "integration", integration: this.integrations[0] ?? WEATHER };

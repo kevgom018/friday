@@ -12,7 +12,8 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use friday_domain::integrations::Account;
-use friday_infrastructure::accounts::{self, Accounts, google};
+use friday_domain::settings::SettingsRepository;
+use friday_infrastructure::accounts::{self, Accounts, google, mac_mail};
 use friday_infrastructure::backups::{Files, restore};
 use friday_infrastructure::paths;
 use friday_infrastructure::secrets::Keychain;
@@ -40,6 +41,14 @@ enum Command {
     /// Compare what's in Google with what Friday has, in numbers. Changes nothing.
     #[command(hide = true)]
     CheckGoogle,
+    /// Try to read an account of the Mail app, and say how it went in numbers. Changes nothing.
+    #[command(hide = true)]
+    CheckMail {
+        /// The account's number. Without it, lists them.
+        number: Option<usize>,
+        /// A word to look for.
+        word: Option<String>,
+    },
 }
 
 /// Why the daemon stopped.
@@ -91,6 +100,11 @@ async fn run() -> Result<Ended> {
             let settings = TomlSettings::locate(args.config.as_deref())?;
             let accounts = Accounts::new(Arc::new(Keychain::open()), Arc::new(settings));
             println!("{}", google::check(&accounts, &paths::database_file()?).await?);
+            return Ok(Ended::ForGood);
+        }
+        Some(Command::CheckMail { number, word }) => {
+            let settings = TomlSettings::locate(args.config.as_deref())?.load().await?;
+            println!("{}", mac_mail::check(&settings.mail, number, word.as_deref()).await?);
             return Ok(Ended::ForGood);
         }
         None => {}

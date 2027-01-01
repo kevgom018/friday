@@ -159,6 +159,7 @@ Progress, by slice:
 | d | Google Calendar, imported as events, and Gmail ([ADR 0026](decisions/0026-google-sign-in.md), [ADR 0027](decisions/0027-mail-hides-sign-ins.md)) | Done |
 | e | UPR Outlook, through a published calendar link or Microsoft Graph ([ADR 0028](decisions/0028-outlook-two-ways.md)) | Done |
 | f | Links in answers show where they go ([ADR 0029](decisions/0029-links-show-where-they-go.md)); a failed turn keeps its progress ([ADR 0030](decisions/0030-failed-turns-keep-their-progress.md)); installer, docs, end-to-end run | Done |
+| g | UPR's mail through the Mac's Mail app ([ADR 0046](decisions/0046-mail-through-the-mac.md)), added after Phase 10 | Done; works on the real account, from the Mac and the phone |
 
 Left for the owner, since tests only use pretend services: connect Moodle, Google and Outlook, and
 ask "what's due this week?" and something about today's news.
@@ -266,7 +267,7 @@ account; it may answer Google's questions about old events, which don't send a n
 | --- | --- | --- |
 | A | Encrypted nightly backups, restoring, and a copy before each upgrade of the database ([ADR 0041](decisions/0041-encrypted-backups.md)) | Done; iCloud Drive from the service not tried yet |
 | B | Paired devices, the listener, and what a device may do ([ADR 0042](decisions/0042-paired-devices.md)) | Done; not tried over Tailscale yet |
-| C1 | The web app: connecting, pairing, chats and approvals ([ADR 0043](decisions/0043-web-app-for-the-iphone.md)) | Done; tried in WebKit, not on an iPhone |
+| C1 | The web app: connecting, pairing, chats and approvals ([ADR 0043](decisions/0043-web-app-for-the-iphone.md)) | Done; pairing and chats work on a real iPhone, approvals were only tried in WebKit |
 | C2 | The rest of the screens on a phone, opening without the Mac, and updates | Done; tried in WebKit, not on an iPhone |
 | D | Notifications ([ADR 0044](decisions/0044-notifications.md)) | Done; tried with a pretend push service, not with Apple's |
 | E | The Mac as a server, the end-to-end check, the security review, and a warning that disconnecting Google stops the plan's copy | Done, with pretend services |
@@ -332,8 +333,9 @@ Everything local ([ADR 0012](decisions/0012-local-speech.md)).
 
 ## Open questions
 
-- Phase 4: will UPR's Microsoft 365 allow a personal app to read mail, or forwarding it? Publishing
-  the calendar works.
+- Will UPR's mail go on working in Apple's Mail app after April 1, 2027? UPR allows neither a personal app nor
+  forwarding, so Friday reads it there ([ADR 0046](decisions/0046-mail-through-the-mac.md)). Microsoft turns off what Mail uses then, and
+  Apple has promised an update without a date. Publishing the calendar works.
 - Phase 11: Supabase Free (500 MB, no automatic backups, pauses after a week idle) or
   Pro ($25/month, daily backups)?
 - Phase 11: encrypt message content before it leaves the daemon (more private, but no

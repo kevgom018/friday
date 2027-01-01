@@ -60,6 +60,8 @@ fn typescript() -> String {
         PlanChange,
         PlanCalendar,
         AccountCalendar,
+        ChosenMailAccount,
+        MailAccount,
         Leftover,
         LeftoverReason,
         Question,

@@ -409,13 +409,40 @@ async fn a_revoked_device_is_out_at_once_and_another_stays() {
     assert_eq!(kept.session(), 200);
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn mail_that_the_mac_reads_can_be_searched_from_the_phone() {
+    let (daemon, browser) = open_door().await;
+    let mail = json!([{"id": 2, "date": "2027-01-20T09:00:00", "from": "Registrar", "subject": "Matrícula",
+        "text": "It closes on Friday", "is_read": false}]);
+    daemon.scratch.with_mail_app(&json!({"open": true, "accounts": [
+        {"id": "school", "name": "School", "kind": "unknown", "folders": [{"name": "Inbox", "mail": mail}]}]}));
+    let mut client = daemon.connect().await;
+    let choose = json!({"type": "choose_mail_account", "account": "school", "is_outlook": true});
+    assert_eq!(client.request(choose).await["integration"]["state"], "connected");
+
+    let mut phone = paired(&daemon, &browser, "iPhone").await.open().ok().unwrap();
+    daemon
+        .script
+        .push([tool("search_mail", json!({"account": "outlook"})), text("One.")]);
+    phone.send(1, json!({"type": "chat", "text": "search my Outlook email"}));
+    let conversation = phone.until(1, "turn_started")["conversation"].clone();
+    assert_eq!(phone.until(1, "tool_finished")["ok"], true);
+    phone.until(1, "done");
+    let shown = phone.request(2, json!({"type": "get_conversation", "conversation": conversation}));
+    assert!(
+        shown["transcript"].to_string().contains("It closes on Friday"),
+        "{shown}"
+    );
+}
+
 /// A message with whatever any of them needs.
 fn example(kind: &str) -> Value {
     if ["update_settings", "set_backups", "set_remote"].contains(&kind) {
         return json!({ "type": kind });
     }
     json!({
-        "type": kind, "name": "google", "calendars": [], "on": true, "device": "iPhone",
+        "type": kind, "name": "google", "calendars": [], "on": true, "device": "iPhone", "account": "school",
+        "is_outlook": true,
     })
 }
 
@@ -429,6 +456,8 @@ async fn what_belongs_on_the_computer_is_refused() {
         "preview_disconnect",
         "disconnect_integration",
         "choose_calendars",
+        "list_mail_accounts",
+        "choose_mail_account",
         "set_plan_calendar",
         "get_backups",
         "set_backups",

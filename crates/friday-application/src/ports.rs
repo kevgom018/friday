@@ -10,7 +10,7 @@ use friday_domain::approvals::Permission;
 use friday_domain::assistant::{StopReason, Usage};
 use friday_domain::conversations::{ConversationId, PrivateSources};
 use friday_domain::events::DomainEvent;
-use friday_domain::integrations::{Account, FoundCalendar, IntegrationName};
+use friday_domain::integrations::{Account, FoundCalendar, FoundMailAccount, IntegrationName};
 use friday_domain::messages::{ContentBlock, Message};
 use friday_domain::models::UsedUp;
 use friday_domain::planning::{Leftover, Seen, Watch, Write};
@@ -211,6 +211,8 @@ pub enum IntegrationKind {
     Program(IntegrationSettings),
     /// An account of the user's, read by one of Friday's own servers.
     Account(Account),
+    /// [`Account::Mail`], with the id of the account in the Mail app that the user chose.
+    MailApp(String),
 }
 
 /// An integration that's running.
@@ -233,6 +235,11 @@ pub trait IntegrationHost: Send + Sync {
     async fn close(&self, name: &IntegrationName);
     /// Forgets how to sign in to an account.
     async fn sign_out(&self, account: Account) -> Result<()>;
+    /// Whether this computer can have the account at all. Only a Mac has the Mail app.
+    async fn offers(&self, account: Account) -> bool;
+    /// The accounts in the Mail app. Opens it if it's closed, and waits while macOS asks the user
+    /// whether Friday may use it.
+    async fn mail_accounts(&self) -> Result<Vec<FoundMailAccount>>;
 }
 
 /// What an account has now.

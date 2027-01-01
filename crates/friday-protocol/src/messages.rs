@@ -5,9 +5,10 @@ use serde_json::Value;
 
 use crate::records::{
     ActiveTurn, Approval, AssistantState, AuditEntry, AuditOutcome, BackupChanges, BackupStatus, Backups, BlockStatus,
-    CalendarEvent, ConversationSummary, Goal, GoalChanges, Integration, KeySource, Leftover, LeftoverReason, Milestone,
-    Pairing, Plan, PlanCalendar, PlanLimits, PlanReview, Question, Remote, RemoteChanges, Routine, Settings,
-    SettingsChanges, Task, TaskChanges, TaskStatus, TimeRange, TranscriptItem, UsedUpModel, WorkItem,
+    CalendarEvent, ConversationSummary, Goal, GoalChanges, Integration, KeySource, Leftover, LeftoverReason,
+    MailAccount, Milestone, Pairing, Plan, PlanCalendar, PlanLimits, PlanReview, Question, Remote, RemoteChanges,
+    Routine, Settings, SettingsChanges, Task, TaskChanges, TaskStatus, TimeRange, TranscriptItem, UsedUpModel,
+    WorkItem,
 };
 
 /// Bumped when a message changes incompatibly. Clients check it when they connect.
@@ -272,6 +273,16 @@ pub enum ClientMessage {
         name: String,
         calendars: Vec<String>,
     },
+    /// The accounts in this Mac's Mail app. Opens Mail if it's closed. The first time, macOS asks the user whether
+    /// Friday may use it, and the reply waits for them. Replies `mail_accounts`.
+    ListMailAccounts,
+    /// Read this account of the Mail app and no other, and connect `mail`. Replies `integration`.
+    ChooseMailAccount {
+        /// The id in [`MailAccount::id`].
+        account: String,
+        /// It's what the user calls their Outlook mail.
+        is_outlook: bool,
+    },
     /// What disconnecting one deletes, to tell the user before they do it.
     PreviewDisconnect {
         name: String,
@@ -499,6 +510,9 @@ pub enum DaemonMessage {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(test, ts(optional))]
         plan_calendar: Option<PlanCalendar>,
+    },
+    MailAccounts {
+        items: Vec<MailAccount>,
     },
     Backups {
         backups: Backups,

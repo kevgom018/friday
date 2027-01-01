@@ -193,6 +193,10 @@ sequenceDiagram
 - **Mail goes through a use case**, `MailService`, and Friday's own tools `search_mail` and
   `read_mail`. An `Email` hides sign-in codes when it's created, so nothing beyond the adapter ever
   has one ([ADR 0027](decisions/0027-mail-hides-sign-ins.md)).
+- **The Mail app is asked too** (`accounts/mac_mail/`, only on a Mac). The server runs `osascript` with a script that only reads,
+  for the one account that the user chose. Nothing is copied from it, and nothing asks it at startup or on a timer. If the user
+  says it's their Outlook mail, `MailService` looks there when Outlook itself has no mailbox
+  ([ADR 0046](decisions/0046-mail-through-the-mac.md)).
 - **Their items are copied** by `ImportService`, now and every 30 minutes; after a failure it tries
   again after 2 minutes, then more slowly. That goes by the clock, so time that the computer slept counts
   (`wait_by_the_clock`). What an import may change is a rule in the domain
@@ -371,6 +375,7 @@ moves them in before it opens the database.
 | Reaching inside the home network | `read_page` connects only to public addresses that were checked first, on every redirect (`web/guard.rs`). |
 | Accounts | Read-only by construction. The sign-in goes from the keychain to one process, over its input. Redirects aren't followed (a published calendar's only within Outlook), so it can't be sent elsewhere, and error messages never quote what a service answered. |
 | Mail | Read when asked, and kept only in the conversation that asked. Sign-in codes, resets and sign-in links are hidden in the domain, before any model or log. |
+| The Mail app | macOS asks the user once whether `fridayd` may control Mail, and that permission isn't limited to reading. Friday's script is: it has no command that changes anything, and a test checks it. What's looked for is never part of the script. |
 | Integrations | They run as the user, so only `friday.toml` can add one, never a client. None starts until the user connects it. |
 | The app's webview | It may call only Friday's own commands and move its window (`capabilities/main.json`), and its content policy allows no network. Replies can't run HTML or load images. Only web links open, when clicked, and one that neither the user nor a search gave shows its whole address first ([ADR 0029](decisions/0029-links-show-where-they-go.md)). |
 | The page on the phone | Only `fridayd`'s own files run in it, and it can talk only to its own address. It keeps nothing of the user's ([ADR 0043](decisions/0043-web-app-for-the-iphone.md)). |

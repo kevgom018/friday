@@ -62,6 +62,8 @@ named_enum!(
         Google = "google",
         /// The university's: its calendar, and its mail if the university allows that.
         Outlook = "outlook",
+        /// One account in Apple's Mail app on this Mac, whichever service it's of. Only its mail.
+        Mail = "mail",
     }
 );
 
@@ -69,9 +71,15 @@ impl Account {
     /// Whether it can come with a mailbox.
     pub fn has_mail(self) -> bool {
         match self {
-            Self::Google | Self::Outlook => true,
+            Self::Google | Self::Outlook | Self::Mail => true,
             Self::Moodle => false,
         }
+    }
+
+    /// Whether what it has is copied to Friday's records, again and again. Otherwise it's only read when
+    /// somebody asks.
+    pub fn is_copied(self) -> bool {
+        self != Self::Mail
     }
 
     /// Whether the plan is copied to a calendar there, if the user wants a copy.
@@ -115,6 +123,25 @@ pub struct AccountCalendar {
     pub busy_only: bool,
 }
 
+/// An account in the Mac's Mail app, as Mail lists it now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FoundMailAccount {
+    pub id: String,
+    pub name: String,
+    /// It's of a kind that Mail doesn't name, which is how it says Microsoft Exchange. Only a guess: the
+    /// user decides.
+    pub may_be_outlook: bool,
+}
+
+/// The one account in Mail that the user lets Friday read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MailAccount {
+    pub id: String,
+    pub name: String,
+    /// It's what the user calls their Outlook mail.
+    pub is_outlook: bool,
+}
+
 /// A calendar as the account lists it now.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FoundCalendar {
@@ -139,6 +166,8 @@ pub struct IntegrationRecord {
     /// How many events the account has but doesn't let Friday read any more. They stay as she last
     /// saw them.
     pub held_back: u32,
+    /// Only for [`Account::Mail`], once the user has chosen.
+    pub mail_account: Option<MailAccount>,
 }
 
 /// One integration, and whether the user has connected it.
@@ -159,6 +188,7 @@ impl Integration {
             problem: None,
             calendars: Vec::new(),
             held_back: 0,
+            mail_account: None,
         })
     }
 
@@ -183,6 +213,12 @@ impl Integration {
         self.state.problem = None;
         self.state.calendars.clear();
         self.state.held_back = 0;
+        self.state.mail_account = None;
+    }
+
+    /// The user's choice: this one and no other.
+    pub fn choose_mail_account(&mut self, account: MailAccount) {
+        self.state.mail_account = Some(account);
     }
 
     /// The ids of the calendars to read. `None` before the first time, when all have to be looked at

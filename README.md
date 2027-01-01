@@ -29,11 +29,11 @@ The code is new, in Rust. The original Python code is kept at the `blue-drop-arc
 
 Phases 0–5 and 10 are built: a background daemon, and a CLI and a desktop app that can both do
 everything: chat with tools on Gemini (default), Claude, Ollama or vLLM, saved conversations, a
-work board, a schedule, approvals and an audit log; web access; Moodle, Google and Outlook,
-read-only; and the planner, which can copy the plan to a Google calendar of its own. That copy is
+work board, a schedule, approvals and an audit log; web access; Moodle, Google, Outlook and, on a Mac, an account in
+the Mail app, read-only; and the planner, which can copy the plan to a Google calendar of its own. That copy is
 off by default. Your iPhone can use Friday too, over your own private network, and backups are made every night, encrypted;
 both are off until you turn them on. Not tried for real yet: Google's servers for AI agents, deleting events there, and
-Friday on an iPhone. Next is Phase 11, storage in the cloud. See [docs/plan.md](docs/plan.md).
+notifications on an iPhone. Next is Phase 11, storage in the cloud. See [docs/plan.md](docs/plan.md).
 
 ## Quick start
 
@@ -52,7 +52,7 @@ Then, for each one you want ([how](docs/operations.md)):
 ```sh
 friday auth set tavily                 # web search, with a free key from https://app.tavily.com
 friday integrations connect moodle
-friday integrations connect google     # or outlook
+friday integrations connect google     # or outlook; on a Mac, mail reads an account in the Mail app
 ```
 
 Some other commands:

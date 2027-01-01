@@ -13,6 +13,7 @@ import {
   GOAL,
   GOOGLE,
   LEFTOVER,
+  MAIL,
   MOODLE,
   OUTLOOK,
   QUESTION,
@@ -383,6 +384,32 @@ test("Outlook connects with a calendar link, or with Microsoft's sign-in", async
   expect(screen.queryByLabelText("Client secret")).toBeNull();
   await user.click(screen.getByRole("button", { name: "Sign in" }));
   await waitFor(() => expect(friday.hosted[1]).toBe("sign in to outlook as an-id"));
+});
+
+test("the account that Friday reads in Mail can be changed, and only on the Mac", async () => {
+  const friday = new FakeFriday();
+  const mail_account = { name: "School", is_outlook: true };
+  friday.integrations = [{ ...MAIL, state: "failing", problem: "Mail didn't answer", mail_account }];
+  const { user } = start(friday, "/settings");
+  await screen.findByText(/Reading School, your Outlook mail/);
+  // There's nothing to sign in to.
+  expect(screen.queryByRole("button", { name: /Sign in to/ })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Change account" }));
+  friday.mailAccounts = [];
+  await user.click(await screen.findByRole("button", { name: "Show the accounts in Mail" }));
+  await screen.findByText(/Mail has no account/);
+  friday.mailAccounts = [
+    { id: "id-home", name: "Home", chosen: false, is_outlook: false },
+    { id: "id-school", name: "School", chosen: true, is_outlook: true },
+  ];
+  await user.click(screen.getByRole("button", { name: "Look again" }));
+  await user.click(await screen.findByRole("button", { name: /School/ }));
+  await user.click(await screen.findByRole("option", { name: "Home" }));
+  await user.click(screen.getByRole("button", { name: "Read this account" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(friday.all("choose_mail_account")).toEqual([
+    { type: "choose_mail_account", account: "id-home", is_outlook: false },
+  ]);
 });
 
 test("an event from Google shows what its calendar says, and opens there", async () => {

@@ -76,20 +76,25 @@ fn given(text: &Option<String>) -> Option<&str> {
 #[async_trait]
 impl Tool for SearchMail {
     fn spec(&self) -> ToolSpec {
-        spec(
-            "search_mail",
+        let description = format!(
+            "{}{}",
             "Find emails in the user's connected mail, newest first, with their first words. Only when \
              the request is about their mail. With no input it lists the latest. Emails that look like \
              sign-in codes or password resets come hidden. `notes` says what's missing: tell the user. \
              Google can also leave out an email without saying so (spam, confidential or suspicious \
-             ones): if one isn't found, it may still be in their mail.",
+             ones): if one isn't found, it may still be in their mail. Trash and junk aren't searched.",
+            about_mail_app(&self.0),
+        );
+        spec(
+            "search_mail",
+            &description,
             json!({
                 "words": { "type": "string", "description": "Words that must all be in the email. Not search operators. Others of the same conversation can come too." },
                 "from": { "type": "string", "description": "Part of the sender's name or address." },
                 "unread": { "type": "boolean", "description": "Only unread ones." },
                 "since": { "type": "string", "description": "Local YYYY-MM-DD: from this day on." },
                 "until": { "type": "string", "description": "Local YYYY-MM-DD: up to this day, included." },
-                "account": { "type": "string", "enum": accounts(), "description": "Default: all of them." },
+                "account": { "type": "string", "enum": accounts(&self.0), "description": "Default: all of them." },
                 "limit": { "type": "integer", "description": "Default 10, at most 25." }
             }),
             &[],
@@ -131,9 +136,26 @@ impl Tool for SearchMail {
     }
 }
 
-fn accounts() -> Vec<&'static str> {
+/// The Mail app only once it's connected: most computers don't have it.
+fn accounts(mail: &MailService) -> Vec<&'static str> {
     let all = Account::ALL.iter().filter(|account| account.has_mail());
-    all.map(|account| account.as_str()).collect()
+    all.filter(|account| **account != Account::Mail || mail.has_mail_app())
+        .map(|account| account.as_str())
+        .collect()
+}
+
+/// The model has to know whose mail it is, to find it when the user says "my Outlook".
+fn about_mail_app(mail: &MailService) -> &'static str {
+    match (mail.has_mail_app(), mail.outlook_is_in_mail()) {
+        (false, _) => "",
+        (true, true) => {
+            " The user's Outlook mail, which is their university's, is read through the Mail app on their Mac: for it, \
+             `account` can be `outlook` or `mail`. Its emails have no link."
+        }
+        (true, false) => {
+            " `mail` is the account that the user chose in the Mail app on their Mac. Its emails have no link."
+        }
+    }
 }
 
 struct ReadMail(Arc<MailService>);
@@ -151,7 +173,7 @@ impl Tool for ReadMail {
             "read_mail",
             "Read all the text of one email that search_mail found. Attachments aren't read.",
             json!({
-                "account": { "type": "string", "enum": accounts() },
+                "account": { "type": "string", "enum": accounts(&self.0), "description": "As search_mail gave it." },
                 "id": { "type": "string", "description": "The email's id, as search_mail gave it." }
             }),
             &["account", "id"],

@@ -9,6 +9,7 @@
 mod api;
 pub mod google;
 mod items;
+pub mod mac_mail;
 pub mod moodle;
 pub mod oauth;
 pub mod outlook;
@@ -30,7 +31,7 @@ use crate::secrets::find_key;
 use oauth::{OAuthClient, SavedSignIn, Service};
 
 pub use items::{FoundMailItem, Items, MailItem, MailSearch, MissingItem, WhereaboutsItem};
-pub use serve::{CREDENTIAL, FIND_MAIL, IMPORT, LOOK_FOR, READ_MAIL, run};
+pub use serve::{CREDENTIAL, FIND_MAIL, IMPORT, LOOK_FOR, MAIL_ACCOUNTS, READ_MAIL, run};
 
 /// The hidden `fridayd` command that serves an account.
 pub const SERVE: &str = "serve-account";
@@ -117,11 +118,15 @@ impl Accounts {
     /// What its server needs. Waits for as long as the user takes to let Friday read the
     /// keychain.
     pub async fn credential(&self, account: Account) -> Result<Credential> {
+        if account == Account::Mail {
+            return self.mail_app(None).await;
+        }
         let settings = self.settings.load().await?;
         let Some(saved) = self.saved(account.into(), &settings).await? else {
             bail!("Friday isn't signed in to it; {}", how_to_sign_in(account));
         };
         match account {
+            Account::Mail => bail!("Mail signs in by itself"),
             Account::Moodle => Ok(Credential {
                 value: moodle::credential(&settings.moodle, &saved)?,
                 expires: None,
@@ -154,6 +159,28 @@ impl Accounts {
         }
     }
 
+    /// For the Mail app, which does the signing in itself: only which of its accounts to read. Without one, its server
+    /// can just list them.
+    pub async fn mail_app(&self, account: Option<&str>) -> Result<Credential> {
+        let settings = self.settings.load().await?;
+        Ok(Credential {
+            value: mac_mail::credential(&settings.mail, account)?,
+            expires: None,
+            has_mail: account.is_some(),
+        })
+    }
+
+    pub async fn offers(&self, account: Account) -> bool {
+        match account {
+            Account::Mail => match self.settings.load().await {
+                Ok(settings) => mac_mail::is_here(&settings.mail),
+                // A mistake in the settings is reported elsewhere.
+                Err(_) => cfg!(target_os = "macos"),
+            },
+            _ => true,
+        }
+    }
+
     /// What signing in left in the keychain, or in the variable that the settings name.
     async fn saved(&self, purpose: Purpose, settings: &Settings) -> Result<Option<String>> {
         let variable = variable(purpose, settings).map(str::to_string);
@@ -181,6 +208,10 @@ impl Accounts {
     }
 
     pub async fn sign_out(&self, account: Account) -> Result<()> {
+        if account == Account::Mail {
+            // There's nothing in the keychain. What macOS allowed, the user takes back in its settings.
+            return Ok(());
+        }
         self.revoke(account).await;
         self.forget(account.into()).await
     }
@@ -211,7 +242,7 @@ impl Accounts {
                     google::revoke(&settings.google, &saved.refresh_token).await
                 }
                 // The others have no way to do it for what Friday has.
-                (Account::Google | Account::Moodle | Account::Outlook, _) => Ok(()),
+                (Account::Google | Account::Moodle | Account::Outlook | Account::Mail, _) => Ok(()),
             }
         };
         if let Err(err) = revoked.await {
@@ -231,6 +262,7 @@ fn variable(purpose: Purpose, settings: &Settings) -> Option<&str> {
         Purpose::Read(Account::Moodle) => settings.moodle.token_env.as_deref(),
         Purpose::Read(Account::Google) => settings.google.sign_in_env.as_deref(),
         Purpose::Read(Account::Outlook) => settings.outlook.sign_in_env.as_deref(),
+        Purpose::Read(Account::Mail) => None,
     }
 }
 
@@ -280,7 +312,7 @@ pub async fn begin_sign_in(purpose: Purpose, settings: &Settings, client: OAuthC
         Purpose::Read(Account::Google) => google::sign_in(&settings.google, client).await,
         Purpose::CopyPlan => google::sign_in_to_write(&settings.google, client).await,
         Purpose::Read(Account::Outlook) => outlook::sign_in(&settings.outlook, client).await,
-        Purpose::Read(Account::Moodle) => bail!("{purpose} doesn't sign in this way"),
+        Purpose::Read(Account::Moodle | Account::Mail) => bail!("{purpose} doesn't sign in this way"),
     }
 }
 

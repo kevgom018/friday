@@ -74,6 +74,12 @@ pub fn is_from(wanted: &str, sender: &str) -> bool {
     folded(wanted).split(' ').all(|word| sender.contains(word))
 }
 
+/// Whether all the words are somewhere in the text, whatever their capitals and accents.
+pub fn has_words(words: &[String], text: &str) -> bool {
+    let text = folded(text);
+    words.iter().all(|word| text.contains(&folded(word)))
+}
+
 /// An email as its service sent it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReceivedEmail {
@@ -417,6 +423,9 @@ mod tests {
             assert!(is_from(wanted, ana), "{wanted}");
         }
         assert!(!is_from("ana ortiz", ana));
+        let words = ["matricula".to_string(), "ANA".into()];
+        assert!(has_words(&words, "La Matri\u{301}cula\nde Ana"));
+        assert!(!has_words(&words, "La matrícula") && has_words(&[], ""));
     }
 
     #[test]

@@ -68,6 +68,9 @@ async fn pretend_daemon(listener: UnixListener, seen: Seen) {
                         "calendars": [
                             {"id": "1", "name": "Classes", "chosen": false, "busy_only": false},
                             {"id": "2", "name": "Holidays", "chosen": true, "busy_only": false}]}]}),
+                    "list_mail_accounts" => json!({"type": "mail_accounts", "items": [
+                        {"id": "1", "name": "University", "chosen": false, "is_outlook": true},
+                        {"id": "2", "name": "Home", "chosen": false, "is_outlook": false}]}),
                     _ => json!({"type": "error", "message": "only pretending"}),
                 };
                 if greeted {

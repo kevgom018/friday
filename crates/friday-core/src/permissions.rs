@@ -119,6 +119,8 @@ fn device_may_send(message: &ClientMessage) -> bool {
         | ClientMessage::PreviewDisconnect { .. }
         | ClientMessage::DisconnectIntegration { .. }
         | ClientMessage::ChooseCalendars { .. }
+        | ClientMessage::ListMailAccounts
+        | ClientMessage::ChooseMailAccount { .. }
         | ClientMessage::SetPlanCalendar { .. }
         // Backups.
         | ClientMessage::GetBackups

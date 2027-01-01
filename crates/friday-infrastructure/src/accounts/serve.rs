@@ -16,7 +16,7 @@ use rmcp::{ErrorData, ServerHandler, ServiceExt};
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 
-use super::{google, moodle, outlook};
+use super::{google, mac_mail, moodle, outlook};
 
 /// The method of the first message, which carries what's needed to sign in.
 pub const CREDENTIAL: &str = "friday/credential";
@@ -31,6 +31,8 @@ pub const LOOK_FOR: &str = "look_for";
 pub const FIND_MAIL: &str = "find_mail";
 /// Takes an `id` and returns one [`MailItem`](super::MailItem) with all its text.
 pub const READ_MAIL: &str = "read_mail";
+/// For the Mail app alone: returns its accounts, as [`MailAccountItem`](super::mac_mail::MailAccountItem)s.
+pub const MAIL_ACCOUNTS: &str = "mail_accounts";
 const LONGEST_CREDENTIAL: u64 = 64 * 1024;
 
 /// Reads one account. Nothing here can change anything.
@@ -67,6 +69,7 @@ pub async fn run(account: Account) -> Result<()> {
         Account::Moodle => Arc::new(moodle::MoodleReader::new(credential)?),
         Account::Google => Arc::new(google::GoogleReader::new(credential)?),
         Account::Outlook => outlook::reader(credential)?,
+        Account::Mail => mac_mail::reader(credential)?,
     };
     let server = Served(reader).serve((input, tokio::io::stdout()));
     server.await.context("could not start")?.waiting().await?;

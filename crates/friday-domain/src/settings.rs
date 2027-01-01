@@ -37,6 +37,8 @@ pub struct Settings {
     #[serde(default)]
     pub outlook: OutlookSettings,
     #[serde(default)]
+    pub mail: MailAppSettings,
+    #[serde(default)]
     pub planner: PlannerSettings,
     #[serde(default)]
     pub backup: BackupSettings,
@@ -102,6 +104,15 @@ pub struct OutlookSettings {
     /// For Friday's own tests: a pretend Microsoft on this computer.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub test_server: Option<String>,
+}
+
+/// Apple's Mail app on this Mac. Nothing here has to be set: the user chooses an account from a client.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct MailAppSettings {
+    /// For Friday's own tests: a program that answers in the place of `osascript`, and so of Mail.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub test_program: Option<String>,
 }
 
 impl Default for OutlookSettings {
@@ -323,6 +334,7 @@ impl Default for Settings {
             moodle: MoodleSettings::default(),
             google: GoogleSettings::default(),
             outlook: OutlookSettings::default(),
+            mail: MailAppSettings::default(),
             planner: PlannerSettings::default(),
             backup: BackupSettings::default(),
             remote: RemoteSettings::default(),

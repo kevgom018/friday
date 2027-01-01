@@ -8,7 +8,7 @@ use std::time::Duration;
 use anyhow::{Context, Result, anyhow, bail};
 use chrono::{DateTime, Utc};
 use friday_application::ports::IntegrationKind;
-use friday_domain::integrations::IntegrationName;
+use friday_domain::integrations::{Account, IntegrationName};
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ClientCapabilities, ClientConfig, ClientJsonRpcMessage,
     ClientNotification, ContentBlock, CustomNotification, Implementation, JsonObject, ProtocolVersion,
@@ -200,6 +200,7 @@ impl Server {
         // Not part of the time limit: macOS may have to ask the user.
         let credential = match &self.kind {
             IntegrationKind::Account(account) => Some(self.accounts.credential(*account).await?),
+            IntegrationKind::MailApp(chosen) => Some(self.accounts.mail_app(Some(chosen)).await?),
             IntegrationKind::Program(_) => None,
         };
         if let Some(credential) = &credential {
@@ -219,13 +220,17 @@ impl Server {
         Ok(peer)
     }
 
+    /// How to start one of Friday's own servers.
+    fn own(&self, account: Account) -> Result<(String, Vec<String>)> {
+        let program = self.accounts.program()?.to_string_lossy().into_owned();
+        Ok((program, vec![SERVE.into(), account.to_string()]))
+    }
+
     async fn start(&self, credential: Option<serde_json::Value>) -> Result<Running> {
         let (program, args) = match &self.kind {
             IntegrationKind::Program(settings) => (settings.command.clone(), settings.args.clone()),
-            IntegrationKind::Account(account) => (
-                self.accounts.program()?.to_string_lossy().into_owned(),
-                vec![SERVE.into(), account.to_string()],
-            ),
+            IntegrationKind::Account(account) => self.own(*account)?,
+            IntegrationKind::MailApp(_) => self.own(Account::Mail)?,
         };
         let mut command = Command::new(&program);
         command

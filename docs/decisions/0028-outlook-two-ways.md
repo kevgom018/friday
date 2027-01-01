@@ -1,6 +1,6 @@
 # 0028. Outlook through a published link or Microsoft Graph
 
-- **Status**: Accepted (Phase 4)
+- **Status**: Accepted (Phase 4). The mail without Graph now comes through the Mac's Mail app ([ADR 0046](0046-mail-through-the-mac.md))
 - **Date**: 2026-12-31
 - **Requirements**: FR-23, FR-24, NFR-5, NFR-9
 
@@ -30,7 +30,9 @@ as a link to a file (ICS) that anyone with the link can read.
   Windows gives them. What isn't understood makes the import partial, so nothing is taken for removed.
 - **Microsoft Graph** asks for `Calendars.Read` and `Mail.Read` only, with a client the user registers.
   It has no secret, as Microsoft asks of programs on a computer. The user's main calendar is read.
-- **The mail, without Graph**: the user forwards UPR's mail to Gmail, which Friday already reads.
+- **The mail, without Graph**: on a Mac, from Apple's Mail app, as an account of its own
+  ([ADR 0046](0046-mail-through-the-mac.md)). Elsewhere, the user forwards it to Gmail, which Friday already reads, if
+  the university allows that. UPR doesn't.
 
 ## Consequences
 

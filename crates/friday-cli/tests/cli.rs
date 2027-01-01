@@ -327,3 +327,34 @@ async fn a_backup_is_restored_here_and_on_another_computer() {
             .contains("milk")
     );
 }
+
+#[tokio::test]
+async fn an_account_in_the_mail_app_is_chosen() {
+    let daemon = Daemon::start().await;
+    let account = |id: &str, name: &str, kind: &str| json!({"id": id, "name": name, "kind": kind, "folders": []});
+    let file = daemon
+        .scratch
+        .with_mail_app(&json!({"open": true, "refuses": true, "accounts": [
+        account("id-1", "School", "unknown"), account("id-2", "Home", "other")]}));
+    let (ok, refused) = friday(&daemon, &["integrations", "connect", "mail"], "").await;
+    assert!(!ok && refused.contains("Privacy & Security → Automation"), "{refused}");
+    let state = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(&file, state.replace("\"refuses\":true", "\"refuses\":false")).unwrap();
+
+    let (ok, connected) = friday(&daemon, &["integrations", "connect", "mail"], "1\n\n").await;
+    assert!(
+        ok && connected.contains("`School` in the Mail app, your Outlook mail"),
+        "{connected}"
+    );
+    assert!(!connected.contains("id-1"), "{connected}");
+    let (ok, changed) = friday(&daemon, &["integrations", "mail", "--read", "home"], "").await;
+    assert!(ok && changed.contains("reading `Home` in the Mail app"), "{changed}");
+    assert!(!changed.contains("your Outlook"), "{changed}");
+    let (_, listed) = friday(&daemon, &["integrations", "mail"], "").await;
+    assert!(
+        listed.contains("[x] 2. Home") && listed.contains("[ ] 1. School"),
+        "{listed}"
+    );
+    let (ok, unknown) = friday(&daemon, &["integrations", "mail", "--read", "Work"], "").await;
+    assert!(!ok && unknown.contains("no account `Work`"), "{unknown}");
+}

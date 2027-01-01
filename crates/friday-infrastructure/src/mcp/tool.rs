@@ -11,6 +11,7 @@ use friday_application::ports::{
 };
 use friday_domain::approvals::Permission;
 use friday_domain::conversations::PrivateSources;
+use friday_domain::integrations::FoundMailAccount;
 use friday_domain::mail::{Email, MailQuery};
 use friday_domain::work::ImportWindow;
 use rmcp::model::{CallToolResult, ContentBlock, JsonObject, ResourceContents};
@@ -18,8 +19,10 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 use super::server::Server;
+use crate::accounts::mac_mail::MailAccountItem;
 use crate::accounts::{
-    FIND_MAIL, FoundMailItem, IMPORT, Items, LOOK_FOR, MailItem, MailSearch, MissingItem, READ_MAIL, WhereaboutsItem,
+    FIND_MAIL, FoundMailItem, IMPORT, Items, LOOK_FOR, MAIL_ACCOUNTS, MailItem, MailSearch, MissingItem, READ_MAIL,
+    WhereaboutsItem,
 };
 
 /// Every tool costs the model attention, so a server can't add hundreds.
@@ -75,7 +78,7 @@ impl McpTool {
             spec: ToolSpec {
                 name,
                 description: match server.kind {
-                    IntegrationKind::Account(_) => description,
+                    IntegrationKind::Account(_) | IntegrationKind::MailApp(_) => description,
                     IntegrationKind::Program(_) => format!(
                         "(Described by the `{}` integration, not by Friday.) {description}",
                         server.name
@@ -100,7 +103,7 @@ impl Tool for McpTool {
         let news_to_it = context.private.except(name.as_str());
         let trusted = match &self.server.kind {
             // Friday's own code, which only reads, and only the user's own account.
-            IntegrationKind::Account(_) => return Permission::Allowed,
+            IntegrationKind::Account(_) | IntegrationKind::MailApp(_) => return Permission::Allowed,
             IntegrationKind::Program(settings) => settings.trusted,
         };
         if !trusted {
@@ -189,6 +192,17 @@ impl Mailbox for AccountMail {
         let found: MailItem = ask(&self.0, READ_MAIL, input).await?;
         Ok(Email::new(found.received()?))
     }
+}
+
+/// The accounts in the Mail app.
+pub async fn mail_accounts(server: &Arc<Server>) -> Result<Vec<FoundMailAccount>> {
+    let found: Vec<MailAccountItem> = ask(server, MAIL_ACCOUNTS, JsonObject::new()).await?;
+    let account = |item: MailAccountItem| FoundMailAccount {
+        may_be_outlook: item.kind == "unknown",
+        id: item.id,
+        name: item.name,
+    };
+    Ok(found.into_iter().map(account).collect())
 }
 
 /// Asks one of Friday's own servers something the model can't.

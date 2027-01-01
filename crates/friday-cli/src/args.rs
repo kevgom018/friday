@@ -557,6 +557,18 @@ pub enum IntegrationCommand {
         #[arg(long, value_name = "CALENDAR")]
         leave_out: Vec<String>,
     },
+    /// See the accounts in this Mac's Mail app, and choose the one that Friday reads. She never reads the others.
+    Mail {
+        /// Read this one, by its name or its number in the list.
+        #[arg(long, value_name = "ACCOUNT")]
+        read: Option<String>,
+        /// It's your Outlook mail, so "my Outlook email" means this. Without it, Friday guesses.
+        #[arg(long, requires = "read", conflicts_with = "not_outlook")]
+        outlook: bool,
+        /// It isn't your Outlook mail.
+        #[arg(long, requires = "read")]
+        not_outlook: bool,
+    },
     /// Start an integration again, and copy what's new in an account.
     Refresh { name: String },
 }

@@ -152,6 +152,7 @@ pub struct FoundMailItem {
     pub mail: Vec<MailItem>,
     pub held_back: Option<HeldBackItem>,
     pub stopped_early: bool,
+    pub just_opened: bool,
 }
 
 /// A [`HeldBack`].
@@ -170,6 +171,7 @@ impl FoundMailItem {
                 .held_back
                 .map(|HeldBackItem { at_least, why }| HeldBack { at_least, why }),
             stopped_early: self.stopped_early,
+            just_opened: self.just_opened,
         })
     }
 }

@@ -10,9 +10,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
 use std::time::Duration;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use friday_domain::events::DomainEvent;
-use friday_domain::integrations::{Account, Integration, IntegrationName, IntegrationRepository, IntegrationState};
+use friday_domain::integrations::{
+    Account, FoundMailAccount, Integration, IntegrationName, IntegrationRepository, IntegrationState, MailAccount,
+};
 use friday_domain::settings::SettingsRepository;
 use tokio::sync::watch;
 
@@ -33,6 +35,8 @@ const RETRY_AFTER: Duration = Duration::from_secs(2 * 60);
 pub struct Toolbox {
     tools: RwLock<BTreeMap<IntegrationName, Vec<Arc<dyn Tool>>>>,
     mailboxes: Mutex<HashMap<Account, Arc<dyn Mailbox>>>,
+    /// How each account that's connected is doing, whether it has a mailbox or not.
+    connected: Mutex<HashMap<Account, Integration>>,
 }
 
 impl Toolbox {
@@ -51,6 +55,24 @@ impl Toolbox {
         all.iter()
             .map(|(account, mailbox)| (*account, mailbox.clone()))
             .collect()
+    }
+
+    /// Remembers how an account is doing now.
+    pub fn note(&self, integration: &Integration) {
+        let Some(account) = Account::of(&integration.name) else {
+            return;
+        };
+        let mut all = self.connected.lock().unwrap_or_else(PoisonError::into_inner);
+        match integration.connected {
+            true => all.insert(account, integration.clone()),
+            false => all.remove(&account),
+        };
+    }
+
+    /// An account, if it's connected.
+    pub fn connected(&self, account: Account) -> Option<Integration> {
+        let all = self.connected.lock().unwrap_or_else(PoisonError::into_inner);
+        all.get(&account).cloned()
     }
 
     pub fn remove(&self, name: &IntegrationName) {
@@ -76,6 +98,14 @@ impl Toolbox {
         }
         registry
     }
+}
+
+/// An account in the Mail app, and whether it's the one that Friday reads.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MailAccountView {
+    pub account: FoundMailAccount,
+    /// What the user said about the one they chose.
+    pub chosen: Option<MailAccount>,
 }
 
 /// An integration, and how many tools it offers now.
@@ -128,11 +158,16 @@ impl IntegrationService {
         }
     }
 
-    /// The accounts, then every integration in the settings, by name.
+    /// The accounts that this computer can have, then every integration in the settings, by name.
     pub async fn list(&self) -> Result<Vec<IntegrationView>> {
         let settings = self.settings.load().await?;
         let mut saved = self.saved().await?;
-        let accounts: Vec<_> = Account::ALL.iter().map(|account| account.integration()).collect();
+        let mut accounts = Vec::new();
+        for account in Account::ALL {
+            if self.host.offers(*account).await {
+                accounts.push(account.integration());
+            }
+        }
         Ok(accounts
             .iter()
             .chain(settings.integrations.keys())
@@ -147,8 +182,13 @@ impl IntegrationService {
     pub async fn connect(&self, given: &str) -> Result<IntegrationView> {
         let (name, kind) = self.configured(given).await?;
         let _changing = self.change(&name).await;
-        let mut integration = self.find(&name).await?;
-        let (tools, problem) = match self.host.open(&name, &kind).await {
+        let integration = self.find(&name).await?;
+        self.open_first(integration, &kind).await
+    }
+
+    async fn open_first(&self, mut integration: Integration, kind: &IntegrationKind) -> Result<IntegrationView> {
+        let name = integration.name.clone();
+        let (tools, problem) = match self.host.open(&name, kind).await {
             Ok(opened) => {
                 let problem = self.copy(&mut integration, opened.items.clone()).await.err();
                 (Some(opened), problem)
@@ -166,6 +206,49 @@ impl IntegrationService {
         }
         integration.connect(self.clock.now());
         self.keep(integration, tools).await
+    }
+
+    /// The accounts in the Mail app, for the user to choose one. macOS may ask them first whether Friday
+    /// may use it.
+    pub async fn mail_accounts(&self) -> Result<Vec<MailAccountView>> {
+        self.expect_offered(Account::Mail).await?;
+        let found = self.host.mail_accounts().await?;
+        let chosen = self.find(&Account::Mail.integration()).await?.mail_account.clone();
+        Ok(found
+            .into_iter()
+            .map(|account| MailAccountView {
+                chosen: chosen.clone().filter(|chosen| chosen.id == account.id),
+                account,
+            })
+            .collect())
+    }
+
+    /// Reads this account of the Mail app from now on, and no other, and connects it. `is_outlook` says
+    /// that it's what the user calls their Outlook mail.
+    pub async fn choose_mail_account(&self, id: &str, is_outlook: bool) -> Result<IntegrationView> {
+        self.expect_offered(Account::Mail).await?;
+        let found = self.host.mail_accounts().await?;
+        let found = found.into_iter().find(|account| account.id == id);
+        let found = found.context("Mail doesn't have that account any more; look at the list again")?;
+        let name = Account::Mail.integration();
+        let _changing = self.change(&name).await;
+        let mut integration = self.find(&name).await?;
+        integration.choose_mail_account(MailAccount {
+            id: found.id,
+            name: found.name,
+            is_outlook,
+        });
+        // If the new one can't be opened, the old one mustn't go on being read.
+        self.toolbox.remove(&name);
+        self.open_first(integration, &IntegrationKind::MailApp(id.to_string()))
+            .await
+    }
+
+    async fn expect_offered(&self, account: Account) -> Result<()> {
+        if !self.host.offers(account).await {
+            bail!("`{account}` reads Apple's Mail app, which only a Mac has");
+        }
+        Ok(())
     }
 
     /// What disconnecting it would delete, for the user to know before they do it. `None` for one
@@ -212,6 +295,22 @@ impl IntegrationService {
         let integration = self.find(&name).await?;
         integration.expect_connected()?;
         self.reopen(integration, &kind).await
+    }
+
+    /// What starting Friday does with one that was connected. One that's only read when somebody asks is
+    /// left alone: looking at it could open a program in front of the user.
+    async fn resume(&self, given: &str) -> Result<IntegrationView> {
+        if Account::of(&IntegrationName::new(given)?).is_none_or(Account::is_copied) {
+            return self.refresh(given).await;
+        }
+        let (name, kind) = self.configured(given).await?;
+        let _changing = self.change(&name).await;
+        let integration = self.find(&name).await?;
+        integration.expect_connected()?;
+        match self.host.open(&name, &kind).await {
+            Ok(opened) => self.keep(integration, Some(opened)).await,
+            Err(err) => self.outcome(integration, None, Err(err)).await,
+        }
     }
 
     /// Reads only these calendars of an account from now on, and copies what's in them at once. What
@@ -302,7 +401,7 @@ impl IntegrationService {
             let until_next = if self.any_failing().await { wait } else { RENEW_EVERY };
             wait_by_the_clock(self.clock.as_ref(), until_next).await;
             let mut all_well = true;
-            for account in Account::ALL {
+            for account in Account::ALL.iter().filter(|account| account.is_copied()) {
                 let connected = self
                     .find(&account.integration())
                     .await
@@ -331,7 +430,8 @@ impl IntegrationService {
             let found = saved.get(&account.integration());
             found.is_some_and(|found| found.state() == IntegrationState::Failing)
         };
-        Account::ALL.iter().any(failing)
+        // The others aren't tried again until somebody asks.
+        Account::ALL.iter().filter(|account| account.is_copied()).any(failing)
     }
 
     /// Waits for [`start`](Self::start) to finish, but no longer than `patience`.
@@ -348,7 +448,7 @@ impl IntegrationService {
                 let service = self.clone();
                 opening.spawn(async move {
                     let name = &view.integration.name;
-                    match service.refresh(name.as_str()).await {
+                    match service.resume(name.as_str()).await {
                         Ok(view) if view.integration.state() == IntegrationState::Failing => {
                             tracing::warn!("the `{name}` integration didn't start; see `friday integrations`");
                         }
@@ -374,8 +474,18 @@ impl IntegrationService {
 
     async fn configured(&self, given: &str) -> Result<(IntegrationName, IntegrationKind)> {
         let name = IntegrationName::new(given)?;
-        if let Some(account) = Account::of(&name) {
-            return Ok((name, IntegrationKind::Account(account)));
+        match Account::of(&name) {
+            Some(Account::Mail) => {
+                self.expect_offered(Account::Mail).await?;
+                let chosen = self.find(&name).await?.mail_account.clone();
+                let chosen = chosen.context(
+                    "choose which account in Mail Friday may read: `friday integrations connect mail`, or in the \
+                     app's Settings → Connections",
+                )?;
+                return Ok((name, IntegrationKind::MailApp(chosen.id)));
+            }
+            Some(account) => return Ok((name, IntegrationKind::Account(account))),
+            None => {}
         }
         let mut settings = self.settings.load().await?;
         let found = settings
@@ -400,6 +510,7 @@ impl IntegrationService {
     /// Saves it and tells everyone.
     async fn keep(&self, integration: Integration, opened: Option<Opened>) -> Result<IntegrationView> {
         self.repository.save(&integration).await?;
+        self.toolbox.note(&integration);
         if let Some(opened) = opened {
             self.toolbox.set(&integration.name, opened.tools);
             if let Some(account) = Account::of(&integration.name) {
@@ -431,7 +542,6 @@ impl IntegrationService {
 mod tests {
     use super::*;
 
-    use anyhow::bail;
     use async_trait::async_trait;
     use friday_domain::Title;
     use friday_domain::settings::{IntegrationSettings, Settings, SettingsChanges};
@@ -556,6 +666,8 @@ mod tests {
     #[derive(Default)]
     struct FakeHost {
         broken: AtomicBool,
+        /// Not on a Mac.
+        is_elsewhere: AtomicBool,
         course: Arc<Course>,
         log: Mutex<Vec<String>>,
     }
@@ -576,7 +688,7 @@ mod tests {
                     private: Default::default(),
                 })],
                 items: match kind {
-                    IntegrationKind::Account(_) => Some(self.course.clone()),
+                    IntegrationKind::Account(_) | IntegrationKind::MailApp(_) => Some(self.course.clone()),
                     IntegrationKind::Program(_) => None,
                 },
                 mailbox: None,
@@ -588,6 +700,18 @@ mod tests {
         async fn sign_out(&self, account: Account) -> Result<()> {
             self.log.lock().unwrap().push(format!("sign out {account}"));
             Ok(())
+        }
+        async fn offers(&self, account: Account) -> bool {
+            account != Account::Mail || !self.is_elsewhere.load(Ordering::SeqCst)
+        }
+        async fn mail_accounts(&self) -> Result<Vec<FoundMailAccount>> {
+            self.log.lock().unwrap().push("ask Mail".into());
+            let account = |id: &str| FoundMailAccount {
+                id: id.into(),
+                name: id.to_uppercase(),
+                may_be_outlook: id == "school",
+            };
+            Ok(vec![account("school"), account("home")])
         }
     }
 
@@ -723,6 +847,60 @@ mod tests {
         assert_eq!(world.log(), ["open moodle", "close moodle", "sign out moodle"]);
         assert!(world.service.renew(Account::Moodle).await.is_err());
         assert_eq!(world.tasks.0.lock().unwrap().len(), 1, "what was copied stays");
+    }
+
+    #[tokio::test]
+    async fn the_user_chooses_one_account_in_mail_and_nothing_looks_at_it_by_itself() {
+        let world = World::new(&[]);
+        let err = world.service.connect("mail").await.unwrap_err().to_string();
+        assert!(err.contains("choose which account"), "{err}");
+        assert!(world.log().is_empty(), "nothing was opened: {:?}", world.log());
+
+        let found = world.service.mail_accounts().await.unwrap();
+        assert!(found.iter().all(|one| one.chosen.is_none()) && found[0].account.may_be_outlook);
+        assert!(world.service.choose_mail_account("other", true).await.is_err());
+        let view = world.service.choose_mail_account("school", true).await.unwrap();
+        assert_eq!(view.integration.state(), IntegrationState::Connected);
+        let chosen = view.integration.mail_account.clone().unwrap();
+        assert_eq!((chosen.name.as_str(), chosen.is_outlook), ("SCHOOL", true));
+        let found = world.service.mail_accounts().await.unwrap();
+        assert_eq!(found[0].chosen, Some(chosen));
+        assert_eq!(found[1].chosen, None);
+
+        // After a restart it's ready, and it wasn't read.
+        world.host.course.expired.store(true, Ordering::SeqCst);
+        let after = World::after(world.repository.clone(), &[]);
+        after.host.course.expired.store(true, Ordering::SeqCst);
+        after.service.ready(Duration::from_secs(5)).await;
+        assert_eq!(after.log(), ["open mail"]);
+        assert_eq!(
+            after.service.find(&named("mail")).await.unwrap().state(),
+            IntegrationState::Connected
+        );
+        // A refresh that the user asks for does look.
+        let failing = after.service.refresh("mail").await.unwrap();
+        assert_eq!(failing.integration.state(), IntegrationState::Failing);
+        assert!(!after.service.any_failing().await, "so it isn't tried again and again");
+
+        let view = after.service.disconnect("mail").await.unwrap();
+        assert_eq!(view.integration.mail_account, None);
+        assert!(after.toolbox.connected(Account::Mail).is_none());
+    }
+
+    #[tokio::test]
+    async fn without_a_mail_app_it_is_not_offered() {
+        let world = World::new(&[]);
+        world.host.is_elsewhere.store(true, Ordering::SeqCst);
+        let all = world.service.list().await.unwrap();
+        assert!(all.iter().all(|view| view.integration.name.as_str() != "mail"));
+        for refused in [
+            world.service.connect("mail").await.err(),
+            world.service.mail_accounts().await.err(),
+            world.service.choose_mail_account("school", true).await.err(),
+        ] {
+            assert!(refused.unwrap().to_string().contains("only a Mac"));
+        }
+        assert!(world.log().is_empty());
     }
 
     #[tokio::test]

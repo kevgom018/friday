@@ -1,6 +1,6 @@
 # 0043. The iPhone gets a web app, made from the desktop app's screens
 
-- **Status**: Accepted (Phase 10). Tried in WebKit, the iPhone's browser engine, but not yet on an iPhone
+- **Status**: Accepted (Phase 10). Tried in WebKit, the iPhone's browser engine. Pairing and chatting also work on a real iPhone
 - **Date**: 2026-12-31
 - **Requirements**: FR-60, NFR-14, NFR-17
 

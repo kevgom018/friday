@@ -60,6 +60,7 @@ each thing is done in the app, to see that it sends these messages.
 | Connect an integration, so Friday can use it | `friday integrations connect weather`<br>`friday integrations connect moodle --saved` | Settings → Connections → Connect | `connect_integration` |
 | Disconnect an integration, and see what goes with it | `friday integrations disconnect weather`<br>`friday integrations disconnect google --yes` | Settings → Connections → Disconnect | `preview_disconnect`, `disconnect_integration` |
 | Choose which of an account's calendars Friday reads | `friday integrations calendars google`<br>`friday integrations calendars google --read Classes --leave-out Holidays` | Settings → Connections → Google → Choose calendars | `list_integrations`, `choose_calendars` |
+| Let Friday read one account in this Mac's Mail app, and say whether it's your Outlook mail | `friday integrations connect mail`<br>`friday integrations mail --read University --outlook`<br>`friday integrations mail --read Home --not-outlook` | Settings → Connections → Mail on this Mac → Connect | `list_mail_accounts`, `choose_mail_account` |
 | Refresh an integration now | `friday integrations refresh weather` | Settings → Connections → Refresh | `refresh_integration` |
 | See your backups, and how the last one went | `friday backup list` | Settings → Backups | `get_backups` |
 | Make an encrypted backup now | `friday backup` | Settings → Backups → Back up now | `make_backup` |
@@ -415,10 +416,24 @@ two ways to connect it, with `friday integrations connect outlook` or Settings �
 ([how](operations.md#connect-outlook), [why two](decisions/0028-outlook-two-ways.md)):
 
 - **A calendar link**, which you publish in Outlook on the web. It has the calendar only. For the
-  mail, forward it to Gmail.
+  mail, add [Mail on this Mac](#mail-on-this-mac).
 - **Microsoft's sign-in**, which also has the mail. Most universities have to approve it.
 
 Friday reads your main calendar. An event that's also in Google's appears twice.
+
+### Mail on this Mac
+
+*FR-24.* For mail that Friday can't reach herself, such as UPR's: she asks Apple's Mail app on your Mac. Only on macOS.
+Connect it with `friday integrations connect mail` or Settings → Connections → Mail on this Mac
+([how](operations.md#connect-mail-on-this-mac), [why](decisions/0046-mail-through-the-mac.md)).
+
+- **You choose one account.** Friday never reads the others. Say that it's your Outlook mail, and "search my Outlook
+  email" looks there. Your calendar link stays as it is.
+- **She only reads**, and only when you ask about your mail. If Mail is closed, it opens in the background and stays open.
+- Junk, trash and drafts are left out. Of very full folders, she looks at the newest 1,000 emails. When she hasn't looked through
+  everything, she says so.
+- Codes and sign-in links are hidden, attachments aren't read and nothing is stored, as with Gmail.
+- It works from your phone too, while the Mac is on and awake. Choosing the account is done on the Mac.
 
 ### Web access
 

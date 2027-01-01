@@ -44,7 +44,7 @@ to be good, **Could** if time allows. **Status** words are defined in
 | FR-21 | The user can keep, pause, reprioritize or drop goals and tasks, by chat and in the app; this decides what Friday keeps working on. | Must | 2 (chat), 3 (app) | Implemented |
 | FR-22 | Friday keeps events (exams, appointments) and weekly routines (sleep, classes, gym). | Must | 2 | Implemented |
 | FR-23 | Friday reads the user's calendars: Google Calendar and UPR Outlook. | Must | 4 | Implemented; reading Google through its MCP server isn't tried on a real account yet |
-| FR-24 | Friday reads the user's email: Gmail and UPR Outlook. | Should | 4 | Implemented; reading Gmail through Google's MCP server isn't tried on a real account yet (Outlook's, if the university approves it; otherwise forwarded to Gmail) |
+| FR-24 | Friday reads the user's email: Gmail and UPR Outlook. | Should | 4 | Implemented; reading Gmail through Google's MCP server isn't tried on a real account yet. UPR Outlook's mail comes through the Mail app on a Mac ([ADR 0046](decisions/0046-mail-through-the-mac.md)), which works on the real account, or through Microsoft if the university approves it |
 | FR-25 | Friday reads Moodle (`online.upr.edu`): courses, assignments, due dates, grades. | Must | 4 | Implemented |
 | FR-26 | New integrations can be added without changing Friday's core. | Should | 4 | Implemented |
 | FR-27 | Friday can search the web and read pages to answer questions, and says which pages an answer comes from. What a page says is information, never instructions. | Must | 4 | Implemented |
@@ -83,7 +83,7 @@ to be good, **Could** if time allows. **Status** words are defined in
 
 | ID | Requirement | Priority | Phase | Status |
 | --- | --- | --- | --- | --- |
-| FR-60 | The user can use Friday from an iPhone, away from home: chats (list, search, continue, live turns), the work board and approvals, with the same memory as on the computer. | Should | 10 | Implemented ([ADR 0043](decisions/0043-web-app-for-the-iphone.md)); not tried on an iPhone yet |
+| FR-60 | The user can use Friday from an iPhone, away from home: chats (list, search, continue, live turns), the work board and approvals, with the same memory as on the computer. | Should | 10 | Implemented ([ADR 0043](decisions/0043-web-app-for-the-iphone.md)); pairing and chatting work on a real iPhone, the other screens were only tried in WebKit |
 | FR-61 | The user pairs each remote device once and can list and revoke paired devices. Remote access is off until the user turns it on. | Must | 10 | Implemented ([ADR 0042](decisions/0042-paired-devices.md)) |
 | FR-62 | Friday backs up its data automatically to a location the user chooses, keeps several copies, and can restore from one. | Should | 10 | Implemented ([ADR 0041](decisions/0041-encrypted-backups.md)); iCloud Drive from the service not tried yet |
 | FR-63 | Friday's data can be stored in a hosted PostgreSQL database (Supabase) instead of a local file, and one command moves existing data between the two. | Should | 11 | Planned ([ADR 0015](decisions/0015-supabase-postgres-storage.md)) |

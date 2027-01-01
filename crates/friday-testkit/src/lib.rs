@@ -415,6 +415,20 @@ fn build(name: &str) -> PathBuf {
     debug.join(name)
 }
 
+const PRETEND_OSASCRIPT: &str = "pretend-osascript";
+
+/// A pretend Mail app in this folder: the program to run in the place of `osascript`, and the file with what it has.
+/// What it was asked is added to a file with the same name and `.log`.
+pub fn pretend_mail(dir: &Path, mail: &Value) -> (PathBuf, PathBuf) {
+    use std::os::unix::fs::PermissionsExt;
+    let (file, program) = (dir.join("mail.json"), dir.join(PRETEND_OSASCRIPT));
+    std::fs::write(&file, mail.to_string()).unwrap();
+    let fake = self::program("fake-mail");
+    std::fs::write(&program, format!("#!/bin/sh\nexec {fake:?} {file:?} \"$@\"\n")).unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    (program, file)
+}
+
 /// What the keychain would hold for an account that signs in in the browser.
 const SIGN_IN: &str =
     r#"{"client": {"id": "test-client", "secret": "not-a-real-secret"}, "refresh_token": "not-a-real-token"}"#;
@@ -440,7 +454,11 @@ impl Scratch {
         let config = format!(
             "# my notes\ndefault_provider = \"fake\"\n\n[providers.fake]\nkind = \"openai_compatible\"\nbase_url = \"http://127.0.0.1:{port}/v1\"\nmodel = \"fake-1\" # the model\napi_key_env = \"FRIDAY_TEST_KEY\"\n\n[providers.private]\nkind = \"openai_compatible\"\nbase_url = \"http://127.0.0.1:{port}/v1\"\nmodel = \"private-1\"\napi_key_env = \"FRIDAY_TEST_KEY\"\n\n[search]\nbase_url = \"http://127.0.0.1:{port}\"\napi_key_env = \"FRIDAY_TEST_KEY\"\n\n[moodle]\nurl = \"http://127.0.0.1:{port}/moodle\"\ntoken_env = \"FRIDAY_TEST_KEY\"\n\n[google]\ntest_server = \"http://127.0.0.1:{port}/google\"\nsign_in_env = \"FRIDAY_TEST_SIGN_IN\"\nplan_sign_in_env = \"FRIDAY_TEST_SIGN_IN\"\n\n[outlook]\ntest_server = \"http://127.0.0.1:{port}/outlook\"\nsign_in_env = \"FRIDAY_TEST_OUTLOOK\"\n\n[planner]\nsuggest = false\n\n[backup]\npassphrase_env = \"FRIDAY_TEST_PASSPHRASE\"\n"
         );
-        Self::with_config(script, &config)
+        let scratch = Self::with_config(script, &config);
+        // Always, so that no test can reach the Mail app of whoever runs it.
+        let program = scratch.dir.path().join(PRETEND_OSASCRIPT);
+        scratch.configure(&format!("[mail]\ntest_program = {program:?}\n"));
+        scratch
     }
 
     /// Outlook is read from a published calendar, at `/outlook/calendar.ics`.
@@ -461,6 +479,11 @@ impl Scratch {
             script,
             outlook: None,
         }
+    }
+
+    /// Gives this computer a pretend Mail app (`fake-mail.rs`), with this in it. Returns the file, to change it.
+    pub fn with_mail_app(&self, mail: &Value) -> PathBuf {
+        pretend_mail(self.dir.path(), mail).1
     }
 
     /// Where the pretend services are.

@@ -11,7 +11,9 @@ use friday_infrastructure::accounts::{self, Purpose, moodle, outlook};
 use friday_infrastructure::launch;
 use friday_infrastructure::secrets::Keychain;
 use friday_infrastructure::settings::TomlSettings;
-use friday_protocol::{AccountCalendar, ClientMessage, DaemonMessage, Integration, IntegrationState, PlanCalendar};
+use friday_protocol::{
+    AccountCalendar, ClientMessage, DaemonMessage, Integration, IntegrationState, MailAccount, PlanCalendar,
+};
 
 use crate::args::IntegrationCommand;
 use crate::link::{Link, Place, unexpected};
@@ -21,10 +23,31 @@ pub async fn integrations(place: &Place, command: Option<IntegrationCommand>) ->
     let mut link = Link::open(place).await?;
     let request = match command {
         None => return list(&mut link).await,
+        Some(IntegrationCommand::Mail {
+            read,
+            outlook,
+            not_outlook,
+        }) => {
+            let accounts = mail_accounts(&mut link).await?;
+            let Some(read) = read else {
+                show_mail_accounts(&accounts);
+                println!("{}", dim("Choose one with --read ACCOUNT."));
+                return Ok(());
+            };
+            let account = mail_account(&accounts, &read)?;
+            let is_outlook = match (outlook, not_outlook) {
+                (false, false) => account.is_outlook,
+                (outlook, _) => outlook,
+            };
+            choose(account, is_outlook)
+        }
         Some(IntegrationCommand::Connect { name, saved }) => {
             if let Some(account) = Account::of(&IntegrationName::new(&name)?)
                 && !saved
             {
+                if account == Account::Mail {
+                    return connect_mail(&mut link).await;
+                }
                 sign_in(place, account).await?;
             }
             ClientMessage::ConnectIntegration { name }
@@ -41,6 +64,11 @@ pub async fn integrations(place: &Place, command: Option<IntegrationCommand>) ->
         }
         Some(IntegrationCommand::Refresh { name }) => ClientMessage::RefreshIntegration { name },
     };
+    change(&mut link, request).await
+}
+
+/// Sends it, and says how the integration is doing now.
+async fn change(link: &mut Link, request: ClientMessage) -> Result<()> {
     match link.request(request).await? {
         DaemonMessage::Integration {
             integration,
@@ -56,6 +84,75 @@ pub async fn integrations(place: &Place, command: Option<IntegrationCommand>) ->
         }
         other => unexpected(other),
     }
+}
+
+/// The accounts in the Mail app. The first time, the reply waits for the user.
+async fn mail_accounts(link: &mut Link) -> Result<Vec<MailAccount>> {
+    println!("Asking the Mail app. If macOS asks whether fridayd may control Mail, choose Allow.");
+    match link.request(ClientMessage::ListMailAccounts).await? {
+        DaemonMessage::MailAccounts { items } if items.is_empty() => {
+            bail!("Mail has no account that's turned on; add one in Mail's settings first")
+        }
+        DaemonMessage::MailAccounts { items } => Ok(items),
+        _ => bail!("fridayd couldn't list the accounts in Mail"),
+    }
+}
+
+fn show_mail_accounts(accounts: &[MailAccount]) {
+    for (index, account) in accounts.iter().enumerate() {
+        let mark = if account.chosen { "x" } else { " " };
+        let outlook = match (account.is_outlook, account.chosen) {
+            (true, true) => dim("  your Outlook mail"),
+            (true, false) => dim("  maybe your Outlook mail"),
+            (false, _) => String::new(),
+        };
+        println!("[{mark}] {}. {}{outlook}", index + 1, account.name);
+    }
+}
+
+/// By its number in the list, or by its name if only one has it.
+fn mail_account<'a>(accounts: &'a [MailAccount], given: &str) -> Result<&'a MailAccount> {
+    let given = given.trim();
+    let same = |account: &&MailAccount| account.name.to_lowercase() == given.to_lowercase();
+    let named: Vec<_> = accounts.iter().filter(same).collect();
+    if let [one] = named[..] {
+        return Ok(one);
+    }
+    let number = given.parse::<usize>().ok().and_then(|number| number.checked_sub(1));
+    match number.and_then(|index| accounts.get(index)) {
+        Some(account) if named.is_empty() => Ok(account),
+        _ if named.len() > 1 => bail!("{} accounts are called `{given}`; give the number of one", named.len()),
+        _ => bail!("Mail has no account `{given}`; see `friday integrations mail`"),
+    }
+}
+
+fn choose(account: &MailAccount, is_outlook: bool) -> ClientMessage {
+    ClientMessage::ChooseMailAccount {
+        account: account.id.clone(),
+        is_outlook,
+    }
+}
+
+/// Helps the user choose which account in the Mail app Friday reads.
+async fn connect_mail(link: &mut Link) -> Result<()> {
+    println!("Friday can read one account that you have in Apple's Mail app on this Mac. She only reads, and");
+    println!("never looks at the others.");
+    let accounts = mail_accounts(link).await?;
+    show_mail_accounts(&accounts);
+    let account = mail_account(&accounts, &visible("Which one? Type its number: ")?)?;
+    let (hint, default) = if account.is_outlook {
+        ("Y/n", true)
+    } else {
+        ("y/N", false)
+    };
+    let answer = visible(&format!(
+        "Is it your university's mail, the one you call Outlook? [{hint}] "
+    ))?;
+    let is_outlook = match answer.trim().to_lowercase().as_str() {
+        "" => default,
+        answer => matches!(answer, "y" | "yes"),
+    };
+    change(link, choose(account, is_outlook)).await
 }
 
 /// Says what goes with it, and asks. Only Google's copies go (docs/decisions/0039).
@@ -173,6 +270,7 @@ fn outcome(integration: &Integration, plan: Option<&PlanCalendar>) -> (String, V
     let mut said = line(integration);
     let mut problems = Vec::from_iter(integration.problem.clone());
     said.push_str(&about_calendars(integration));
+    said.push_str(&about_mail(integration));
     if let Some(plan) = plan {
         let state = if plan.problem.is_none() {
             "up to date"
@@ -183,6 +281,17 @@ fn outcome(integration: &Integration, plan: Option<&PlanCalendar>) -> (String, V
         problems.extend(plan.problem.iter().map(|problem| format!("your plan there: {problem}")));
     }
     (said, problems)
+}
+
+/// Which account in the Mail app is read. Nothing for the others.
+fn about_mail(integration: &Integration) -> String {
+    match &integration.mail_account {
+        Some(chosen) if chosen.is_outlook => {
+            format!("\n  reading `{}` in the Mail app, your Outlook mail", chosen.name)
+        }
+        Some(chosen) => format!("\n  reading `{}` in the Mail app", chosen.name),
+        None => String::new(),
+    }
 }
 
 /// How many calendars are read, and what the account keeps to itself. Nothing for the others.
@@ -240,11 +349,14 @@ async fn sign_in(place: &Place, account: Account) -> Result<()> {
             };
             sign_in_with_browser(&settings, account.into(), client).await?;
         }
+        // It has its own way: `connect_mail`.
+        Account::Mail => bail!("choose an account with `friday integrations mail`"),
         Account::Outlook => {
             println!("There are two ways to let Friday read your university's Outlook:");
             println!("- A calendar link: only the calendar. In Outlook on the web, open Settings → Calendar →");
             println!("  Shared calendars, publish your calendar with all its details, and copy the ICS link.");
             println!("  Whoever has that link can read your calendar, so don't give it to anyone.");
+            println!("  On a Mac, add the mail from the Mail app: `friday integrations connect mail`.");
             println!("- Microsoft's sign-in: the calendar and the mail. Most universities have to approve it.");
             let link = secret("Paste the ICS link, or press Enter for Microsoft's sign-in (input hidden): ")?;
             if !link.trim().is_empty() {
@@ -321,7 +433,12 @@ async fn list(link: &mut Link) -> Result<()> {
     match link.request(ClientMessage::ListIntegrations).await? {
         DaemonMessage::Integrations { items } => {
             for integration in &items {
-                println!("{}{}", line(integration), about_calendars(integration));
+                println!(
+                    "{}{}{}",
+                    line(integration),
+                    about_calendars(integration),
+                    about_mail(integration)
+                );
                 if let Some(problem) = &integration.problem {
                     println!("  {problem}");
                 }
@@ -368,6 +485,7 @@ mod tests {
             tools: 0,
             calendars: Vec::new(),
             held_back: None,
+            mail_account: None,
         };
         let plan = |problem: Option<&str>| PlanCalendar {
             problem: problem.map(str::to_string),
@@ -384,6 +502,29 @@ mod tests {
         let (said, problems) = outcome(&google(Some("offline")), Some(&plan(None)));
         assert!(said.ends_with("up to date") && problems == ["offline"], "{said}");
         assert!(!outcome(&google(None), None).0.contains("plan"));
+    }
+
+    #[test]
+    fn an_account_in_mail_is_chosen_by_its_name_or_number() {
+        let account = |id: &str, name: &str| MailAccount {
+            id: id.into(),
+            name: name.into(),
+            chosen: false,
+            is_outlook: false,
+        };
+        let all = [
+            account("a", "University"),
+            account("b", "Home"),
+            account("c", "Home"),
+            account("d", "1"),
+        ];
+        let id = |given: &str| mail_account(&all, given).map(|account| account.id.as_str()).ok();
+        assert_eq!(id(" university "), Some("a"));
+        assert_eq!(id("2"), Some("b"));
+        assert_eq!(id("1"), Some("d"), "a name comes first");
+        for bad in ["home", "0", "9", "Work", ""] {
+            assert_eq!(id(bad), None, "{bad}");
+        }
     }
 
     #[test]

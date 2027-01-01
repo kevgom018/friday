@@ -3,7 +3,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import { addDays, isoDate } from "./format";
-import { APPROVAL, CHAT, FakeFriday, GOOGLE, startOnPhone, WEATHER } from "./test/fake";
+import { APPROVAL, CHAT, FakeFriday, GOOGLE, MAIL, startOnPhone, WEATHER } from "./test/fake";
 import { Failure } from "./transport";
 
 const conversation = CHAT.id;
@@ -63,7 +63,12 @@ test("the bar at the bottom reaches every screen and says what waits", async () 
 
 test("nothing is offered that Friday would refuse a phone", async () => {
   const friday = new FakeFriday();
-  friday.integrations = [WEATHER, { ...GOOGLE, state: "connected" }];
+  const mail_account = { name: "School", is_outlook: true };
+  friday.integrations = [
+    WEATHER,
+    { ...GOOGLE, state: "connected" },
+    { ...MAIL, state: "connected", mail_account },
+  ];
   const { user } = startOnPhone(friday, "/settings");
   await screen.findByText("Weather");
   const names = screen
@@ -73,6 +78,7 @@ test("nothing is offered that Friday would refuse a phone", async () => {
   for (const heading of ["Assistant", "Planning", "Keys", "Devices", "Backups"]) {
     expect(screen.queryByRole("heading", { name: heading })).toBeNull();
   }
+  within(screen.getByRole("listitem", { name: "Mail on your Mac" })).getByText(/Reading School/);
   await user.click(screen.getByRole("button", { name: "Refresh Google" }));
   expect(friday.all("refresh_integration")).toHaveLength(1);
 });

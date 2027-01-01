@@ -176,7 +176,11 @@ calendars?: Array<AccountCalendar>,
  * How many events the account has but doesn't let Friday read any more. They stay as she last saw
  * them. Missing means none.
  */
-held_back?: number, };
+held_back?: number, 
+/**
+ * Only for `mail`, once the user has chosen which account in the Mail app Friday reads.
+ */
+mail_account?: ChosenMailAccount, };
 
 export type IntegrationState = "disconnected" | "connected" | "failing";
 
@@ -267,6 +271,30 @@ chosen: boolean,
  * It only says when somebody is busy, so it can't be chosen.
  */
 busy_only: boolean, };
+
+export type ChosenMailAccount = { 
+/**
+ * What the user calls it in Mail.
+ */
+name: string, 
+/**
+ * It's what they call their Outlook mail.
+ */
+is_outlook: boolean, };
+
+export type MailAccount = { 
+/**
+ * For `choose_mail_account`. Clients don't show it.
+ */
+id: string, name: string, 
+/**
+ * Whether Friday reads it.
+ */
+chosen: boolean, 
+/**
+ * Whether it's the user's Outlook mail: what they said, or a guess until they choose it.
+ */
+is_outlook: boolean, };
 
 export type Leftover = { 
 /**
@@ -507,7 +535,15 @@ start?: string, minutes?: number, } | { "type": "approve_plan", plan: string, ve
  * The `value` of one of the options. Missing if they closed the question: it can still be
  * asked again.
  */
-choice?: string, } | { "type": "set_block", block: string, status: BlockStatus, } | { "type": "move_block", block: string, start?: string, minutes?: number, } | { "type": "list_audit", limit?: number, before?: number, conversation?: string, outcome?: AuditOutcome, } | { "type": "get_settings" } | { "type": "update_settings" } & SettingsChanges | { "type": "init_config" } | { "type": "reload_credentials", name?: string | null, } | { "type": "list_integrations" } | { "type": "connect_integration", name: string, } | { "type": "choose_calendars", name: string, calendars: Array<string>, } | { "type": "preview_disconnect", name: string, } | { "type": "disconnect_integration", name: string, } | { "type": "refresh_integration", name: string, } | { "type": "get_backups" } | { "type": "set_backups" } & BackupChanges | { "type": "make_backup" } | { "type": "apply_restore" } | { "type": "list_devices" } | { "type": "pair_device", name: string, } | { "type": "cancel_pairing" } | { "type": "revoke_device", device: string, } | { "type": "set_remote" } & RemoteChanges | { "type": "subscribe" } | { "type": "status" };
+choice?: string, } | { "type": "set_block", block: string, status: BlockStatus, } | { "type": "move_block", block: string, start?: string, minutes?: number, } | { "type": "list_audit", limit?: number, before?: number, conversation?: string, outcome?: AuditOutcome, } | { "type": "get_settings" } | { "type": "update_settings" } & SettingsChanges | { "type": "init_config" } | { "type": "reload_credentials", name?: string | null, } | { "type": "list_integrations" } | { "type": "connect_integration", name: string, } | { "type": "choose_calendars", name: string, calendars: Array<string>, } | { "type": "list_mail_accounts" } | { "type": "choose_mail_account", 
+/**
+ * The id in [`MailAccount::id`].
+ */
+account: string, 
+/**
+ * It's what the user calls their Outlook mail.
+ */
+is_outlook: boolean, } | { "type": "preview_disconnect", name: string, } | { "type": "disconnect_integration", name: string, } | { "type": "refresh_integration", name: string, } | { "type": "get_backups" } | { "type": "set_backups" } & BackupChanges | { "type": "make_backup" } | { "type": "apply_restore" } | { "type": "list_devices" } | { "type": "pair_device", name: string, } | { "type": "cancel_pairing" } | { "type": "revoke_device", device: string, } | { "type": "set_remote" } & RemoteChanges | { "type": "subscribe" } | { "type": "status" };
 
 export type Event = { "kind": "turn_started", conversation: string, text: string, source: string, } | { "kind": "text_delta", conversation: string, text: string, } | { "kind": "text", conversation: string, text: string, } | { "kind": "tool_started", conversation: string, name: string, input: JsonValue, } | { "kind": "tool_finished", conversation: string, name: string, ok: boolean, } | { "kind": "confirm_requested", approval: Approval, } | { "kind": "approval_resolved", approval: string, conversation: string, approved?: boolean, by?: string, } | { "kind": "turn_finished", conversation: string, ok: boolean, 
 /**
@@ -568,7 +604,7 @@ because?: LeftoverReason, } | { "type": "audit", items: Array<AuditEntry>, } | {
 /**
  * After refreshing Google: how the plan's calendar there went, if the plan is copied to it.
  */
-plan_calendar?: PlanCalendar, } | { "type": "backups", backups: Backups, } | { "type": "devices", remote: Remote, } | { "type": "pairing", pairing: Pairing, } | { "type": "disconnect_preview", 
+plan_calendar?: PlanCalendar, } | { "type": "mail_accounts", items: Array<MailAccount>, } | { "type": "backups", backups: Backups, } | { "type": "devices", remote: Remote, } | { "type": "pairing", pairing: Pairing, } | { "type": "disconnect_preview", 
 /**
  * Events copied from it, which are deleted.
  */
@@ -634,6 +670,7 @@ export const CAPABILITIES = {
   ConnectIntegration: ["connect_integration"],
   DisconnectIntegration: ["preview_disconnect", "disconnect_integration"],
   ChooseCalendars: ["list_integrations", "choose_calendars"],
+  ChooseMailAccount: ["list_mail_accounts", "choose_mail_account"],
   RefreshIntegration: ["refresh_integration"],
   ViewBackups: ["get_backups"],
   MakeBackup: ["make_backup"],

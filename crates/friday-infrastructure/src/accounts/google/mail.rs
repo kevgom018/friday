@@ -246,6 +246,7 @@ impl Mail {
             mail: items.collect(),
             held_back: (held_back.at_least > 0).then_some(held_back),
             stopped_early,
+            just_opened: false,
         })
     }
 

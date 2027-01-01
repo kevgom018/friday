@@ -6,7 +6,7 @@ pub mod devices;
 pub mod plan;
 
 use anyhow::Result;
-use friday_application::integrations::IntegrationView;
+use friday_application::integrations::{IntegrationView, MailAccountView};
 use friday_application::planning::PlanService;
 use friday_application::ports;
 use friday_application::schedule::ScheduleService;
@@ -23,10 +23,11 @@ use friday_domain::web::WebAddress;
 use friday_domain::work::{self as domain_work, DueDate, Estimate, Priority, TargetDate};
 use friday_domain::{Change, Title};
 use friday_protocol::{
-    AccountCalendar, Approval, AuditEntry, AuditOutcome, CalendarEvent, CalendarEventChanges, ConversationSummary,
-    EventStatus, Goal, GoalChanges, GoalStatus, ImportedDetails, Integration, IntegrationState, KeyInfo, KeySource,
-    KeyUse, Material, MaterialKind, Milestone, PlannerChanges, PlannerSettings, ProviderInfo, Routine, RoutineChanges,
-    RoutineKind, Settings, SettingsChanges, Task, TaskChanges, TaskStatus, TranscriptItem, UsedUpModel,
+    AccountCalendar, Approval, AuditEntry, AuditOutcome, CalendarEvent, CalendarEventChanges, ChosenMailAccount,
+    ConversationSummary, EventStatus, Goal, GoalChanges, GoalStatus, ImportedDetails, Integration, IntegrationState,
+    KeyInfo, KeySource, KeyUse, MailAccount, Material, MaterialKind, Milestone, PlannerChanges, PlannerSettings,
+    ProviderInfo, Routine, RoutineChanges, RoutineKind, Settings, SettingsChanges, Task, TaskChanges, TaskStatus,
+    TranscriptItem, UsedUpModel,
 };
 
 /// Converts between a wire enum and the domain enum with the same variants. Each `match`
@@ -96,6 +97,20 @@ pub fn integration(integration: &DomainIntegration, tools: usize) -> Integration
         tools: tools as u32,
         calendars: integration.calendars.iter().map(account_calendar).collect(),
         held_back: (integration.held_back > 0).then_some(integration.held_back),
+        mail_account: integration.mail_account.as_ref().map(|chosen| ChosenMailAccount {
+            name: chosen.name.clone(),
+            is_outlook: chosen.is_outlook,
+        }),
+    }
+}
+
+pub fn mail_account(view: &MailAccountView) -> MailAccount {
+    let chosen = view.chosen.as_ref();
+    MailAccount {
+        id: view.account.id.clone(),
+        name: view.account.name.clone(),
+        chosen: chosen.is_some(),
+        is_outlook: chosen.map_or(view.account.may_be_outlook, |chosen| chosen.is_outlook),
     }
 }
 
