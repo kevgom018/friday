@@ -71,6 +71,7 @@ each thing is done in the app, to see that it sends these messages.
 | Get the script that prepares your Supabase project, and save the connection | `friday cloud script`<br>`friday auth set supabase` | Settings → Cloud copy → Set up | `reload_credentials` |
 | Keep an encrypted copy of everything in Supabase | `friday cloud on` | Settings → Cloud copy → Keep a copy in the cloud | `turn_on_cloud` |
 | Stop sending to the cloud copy, and delete it there if you want | `friday cloud off`<br>`friday cloud off --delete --yes` | Settings → Cloud copy → Keep a copy in the cloud, Delete the copy | `turn_off_cloud` |
+| Download the cloud copy, and see whether it has exactly what's here | `friday cloud check` | Settings → Cloud copy → Check the copy | `check_cloud` |
 | Compare the cloud copy with what's here, and write a new one with a new key | `friday cloud replace --yes`<br>`friday cloud replace --delete-first --yes` | Settings → Cloud copy → Write a new copy | `find_cloud`, `replace_cloud` |
 | See whether your phone can reach Friday, and which devices may | `friday remote`<br>`friday devices` | Settings → Devices | `list_devices` |
 | Turn remote access on or off | `friday remote on --address https://mac.example --port 7433`<br>`friday remote off` | Settings → Devices → Let my devices reach Friday | `set_remote` |
@@ -503,6 +504,7 @@ friday cloud script            # makes the script for your project, with a passw
 friday auth set supabase       # the connection, typed hidden
 friday cloud on
 friday cloud                   # how it's doing; also in `friday status`
+friday cloud check             # downloads the copy, and compares every record
 friday cloud replace           # compares both, and writes a new copy with a new key
 friday cloud off               # stops sending; --delete also deletes it there
 ```
@@ -517,6 +519,8 @@ In the app it's under **Settings → Cloud copy**.
 - Deleting a chat deletes it there too.
 - If there's no connection, or the project is paused or full, `friday status` and the app say so, and Friday goes on trying. She warns
   you long before the space runs out.
+- **After restoring a backup**, nothing is sent until you decide: the copy may be newer than the backup. `friday cloud replace` or **Compare
+  both** shows how much is on each side first.
 - **Your backups stay as they are.** The copy has what you have now, mistakes included; backups have earlier days.
 - If you copy Friday's folder to another computer, that one notices that it's a copy, and doesn't write.
 

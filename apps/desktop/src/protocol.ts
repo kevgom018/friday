@@ -135,6 +135,16 @@ problem?: string,
  */
 bytes?: number, space: number, room: CloudRoom, has_connection: boolean, has_passphrase: boolean, };
 
+export type CloudCompared = { 
+/**
+ * In the user's words, as in `CloudCount`.
+ */
+what: string, same: number, different: number, only_here: number, only_there: number, 
+/**
+ * Changed here, and still to be sent. That's no difference.
+ */
+waiting: number, };
+
 export type CloudCount = { what: string, count: number, };
 
 export type CloudFound = { 
@@ -600,7 +610,7 @@ account: string,
 /**
  * It's what the user calls their Outlook mail.
  */
-is_outlook: boolean, } | { "type": "preview_disconnect", name: string, } | { "type": "disconnect_integration", name: string, } | { "type": "refresh_integration", name: string, } | { "type": "get_backups" } | { "type": "set_backups" } & BackupChanges | { "type": "make_backup" } | { "type": "apply_restore" } | { "type": "get_cloud" } | { "type": "turn_on_cloud" } | { "type": "turn_off_cloud", delete: boolean, } | { "type": "find_cloud" } | { "type": "replace_cloud", seen: string, delete_first: boolean, } | { "type": "list_devices" } | { "type": "pair_device", name: string, } | { "type": "cancel_pairing" } | { "type": "revoke_device", device: string, } | { "type": "set_remote" } & RemoteChanges | { "type": "subscribe" } | { "type": "status" };
+is_outlook: boolean, } | { "type": "preview_disconnect", name: string, } | { "type": "disconnect_integration", name: string, } | { "type": "refresh_integration", name: string, } | { "type": "get_backups" } | { "type": "set_backups" } & BackupChanges | { "type": "make_backup" } | { "type": "apply_restore" } | { "type": "get_cloud" } | { "type": "turn_on_cloud" } | { "type": "turn_off_cloud", delete: boolean, } | { "type": "find_cloud" } | { "type": "check_cloud" } | { "type": "replace_cloud", seen: string, delete_first: boolean, } | { "type": "list_devices" } | { "type": "pair_device", name: string, } | { "type": "cancel_pairing" } | { "type": "revoke_device", device: string, } | { "type": "set_remote" } & RemoteChanges | { "type": "subscribe" } | { "type": "status" };
 
 export type Event = { "kind": "turn_started", conversation: string, text: string, source: string, } | { "kind": "text_delta", conversation: string, text: string, } | { "kind": "text", conversation: string, text: string, } | { "kind": "tool_started", conversation: string, name: string, input: JsonValue, } | { "kind": "tool_finished", conversation: string, name: string, ok: boolean, } | { "kind": "confirm_requested", approval: Approval, } | { "kind": "approval_resolved", approval: string, conversation: string, approved?: boolean, by?: string, } | { "kind": "turn_finished", conversation: string, ok: boolean, 
 /**
@@ -661,7 +671,7 @@ because?: LeftoverReason, } | { "type": "audit", items: Array<AuditEntry>, } | {
 /**
  * After refreshing Google: how the plan's calendar there went, if the plan is copied to it.
  */
-plan_calendar?: PlanCalendar, } | { "type": "mail_accounts", items: Array<MailAccount>, } | { "type": "backups", backups: Backups, } | { "type": "cloud", cloud: Cloud, } | { "type": "cloud_found", found: CloudFound, } | { "type": "devices", remote: Remote, } | { "type": "pairing", pairing: Pairing, } | { "type": "disconnect_preview", 
+plan_calendar?: PlanCalendar, } | { "type": "mail_accounts", items: Array<MailAccount>, } | { "type": "backups", backups: Backups, } | { "type": "cloud", cloud: Cloud, } | { "type": "cloud_found", found: CloudFound, } | { "type": "cloud_checked", items: Array<CloudCompared>, } | { "type": "devices", remote: Remote, } | { "type": "pairing", pairing: Pairing, } | { "type": "disconnect_preview", 
 /**
  * Events copied from it, which are deleted.
  */
@@ -738,6 +748,7 @@ export const CAPABILITIES = {
   SetUpCloud: ["reload_credentials"],
   TurnOnCloud: ["turn_on_cloud"],
   TurnOffCloud: ["turn_off_cloud"],
+  CheckCloud: ["check_cloud"],
   ReplaceCloud: ["find_cloud", "replace_cloud"],
   ViewDevices: ["list_devices"],
   SetRemote: ["set_remote"],

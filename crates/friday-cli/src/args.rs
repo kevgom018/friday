@@ -612,6 +612,8 @@ pub enum CloudCommand {
         #[arg(long, short)]
         yes: bool,
     },
+    /// Download the copy, and see whether it has exactly what's here.
+    Check,
     /// Write a new copy, with a new key, in the place of the one that's there.
     Replace {
         /// Delete the old one first, if there's no room for both.

@@ -891,6 +891,17 @@ const WAYS: Record<keyof typeof CAPABILITIES, Way> = {
       );
     },
   },
+  CheckCloud: {
+    at: "/settings",
+    do: async ({ user }) => {
+      await user.click(await button("Check the copy"));
+      const sheet = within(await screen.findByRole("dialog", { name: "Check the cloud copy" }));
+      await user.click(sheet.getByRole("button", { name: "Download and check" }));
+      await sheet.findByText("12 the same, 1 still to be sent");
+      sheet.getByText("4 the same, 1 different, 2 only in the cloud");
+      sheet.getByText(/doesn’t have exactly what’s here/);
+    },
+  },
   ReplaceCloud: {
     at: "/settings",
     given: (friday) => {

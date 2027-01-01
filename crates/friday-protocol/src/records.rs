@@ -1096,6 +1096,26 @@ pub struct CloudCount {
     pub count: u64,
 }
 
+/// How the records of one sort compare, here and in the cloud copy.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct CloudCompared {
+    /// In the user's words, as in `CloudCount`.
+    pub what: String,
+    pub same: u64,
+    pub different: u64,
+    pub only_here: u64,
+    pub only_there: u64,
+    /// Changed here, and still to be sent. That's no difference.
+    pub waiting: u64,
+}
+
+impl CloudCompared {
+    pub fn matches(&self) -> bool {
+        self.different + self.only_here + self.only_there == 0
+    }
+}
+
 /// The copy that's there beside what's here, before the user decides which one to keep.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]

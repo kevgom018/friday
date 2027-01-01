@@ -188,6 +188,12 @@ Configuration. Its SHA-256 fingerprint is
 **Can others read it?** In the dashboard, the table `friday.records` has only names and contents that look like noise. Supabase's public keys don't reach
 it at all.
 
+**Is it all there?** `friday cloud check`, or **Check the copy** in the app, downloads the copy, opens every record and compares it with what's here. Do it once
+after the first copy, and when you feel like it. Supabase's Free plan lets you download 5 GB a month.
+
+**After restoring a backup**, Friday sends nothing until you've decided, as the copy may be newer. `friday cloud replace` shows both sides in numbers and writes what's here in
+the place of the copy.
+
 **Another passphrase**: `friday backup passphrase` changes it for the next backups and for the cloud copy. If somebody knew the old one,
 also run `friday cloud replace`, which makes a new key.
 

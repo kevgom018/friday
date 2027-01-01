@@ -466,6 +466,7 @@ async fn what_belongs_on_the_computer_is_refused() {
         "get_cloud",
         "turn_on_cloud",
         "turn_off_cloud",
+        "check_cloud",
         "find_cloud",
         "replace_cloud",
         "list_devices",

@@ -1,6 +1,13 @@
 import { type ReactNode, useState } from "react";
 import { ago } from "../format";
-import type { CloudCount, CloudFound, Cloud as CloudRecord, CloudRoom, CloudWhy } from "../protocol";
+import type {
+  CloudCompared,
+  CloudCount,
+  CloudFound,
+  Cloud as CloudRecord,
+  CloudRoom,
+  CloudWhy,
+} from "../protocol";
 import { useChange, useFriday, useRead } from "../state/friday";
 import type { Host } from "../transport";
 import { Action, Field, Problem, Sheet, Toggle } from "../ui/parts";
@@ -61,7 +68,7 @@ function Progress({ cloud }: { cloud: CloudRecord }): ReactNode {
 
 function Kept({ host, cloud }: { host: Host; cloud: CloudRecord }) {
   const { busy, error, send } = useChange();
-  const [open, setOpen] = useState<"set up" | "replace" | "delete">();
+  const [open, setOpen] = useState<"set up" | "check" | "replace" | "delete">();
   const close = () => setOpen(undefined);
   const { state, has_connection, has_passphrase, problem, bytes } = cloud;
   const warning = WARNINGS[cloud.room];
@@ -93,6 +100,11 @@ function Kept({ host, cloud }: { host: Host; cloud: CloudRecord }) {
         <Action isDisabled={busy} onPress={() => setOpen("set up")}>
           {has_connection ? "Change the connection" : "Set up"}
         </Action>
+        {state === "on" && cloud.is_whole && (
+          <Action isDisabled={busy} onPress={() => setOpen("check")}>
+            Check the copy
+          </Action>
+        )}
         {has_connection && has_passphrase && (state === "on" || state === "asks") && (
           <Action isDisabled={busy} onPress={() => setOpen("replace")}>
             {state === "asks" ? "Compare both" : "Write a new copy"}
@@ -105,6 +117,7 @@ function Kept({ host, cloud }: { host: Host; cloud: CloudRecord }) {
         )}
       </footer>
       {open === "set up" && <SetUp host={host} isOn={state !== "off"} onClose={close} />}
+      {open === "check" && <Check bytes={bytes} onClose={close} />}
       {open === "replace" && <Replace onClose={close} />}
       {open === "delete" && <Delete onClose={close} />}
     </>
@@ -218,6 +231,73 @@ function Both({ found }: { found: CloudFound }) {
         <dd>{inWords(here)}</dd>
       </div>
     </dl>
+  );
+}
+
+const compared = (item: CloudCompared) =>
+  (
+    [
+      [item.same, "the same"],
+      [item.different, "different"],
+      [item.only_here, "only here"],
+      [item.only_there, "only in the cloud"],
+      [item.waiting, "still to be sent"],
+    ] as const
+  )
+    .filter(([count]) => count > 0)
+    .map(([count, how]) => `${count} ${how}`)
+    .join(", ");
+
+const matches = (item: CloudCompared) => item.different + item.only_here + item.only_there === 0;
+
+/** Downloads everything, so it isn't done without being asked for. */
+function Check({ bytes, onClose }: { bytes?: number; onClose: () => void }) {
+  const { transport } = useFriday();
+  const [items, setItems] = useState<CloudCompared[]>();
+  const { busy, error, run } = useChange();
+  return (
+    <Sheet title="Check the cloud copy" onClose={onClose}>
+      {items ? (
+        <>
+          <dl className="tool-input">
+            {items.map((item) => (
+              <div key={item.what}>
+                <dt>{item.what}</dt>
+                <dd>{compared(item)}</dd>
+              </div>
+            ))}
+          </dl>
+          <p role="status">
+            {items.every(matches)
+              ? "The copy is whole, and it has exactly what’s here."
+              : "The copy doesn’t have exactly what’s here. You can write a new one."}
+          </p>
+        </>
+      ) : (
+        <p>
+          Friday downloads the copy{bytes !== undefined && `, ${megabytes(bytes)} MB at most`}, opens every
+          record, and compares it with what’s here. Nothing changes.
+        </p>
+      )}
+      <Problem>{error}</Problem>
+      <footer>
+        <Action onPress={onClose}>{items ? "Close" : "Cancel"}</Action>
+        {!items && (
+          <Action
+            tone="primary"
+            isDisabled={busy}
+            onPress={() =>
+              run(async () => {
+                const reply = await transport.request({ type: "check_cloud" });
+                if (reply.type === "cloud_checked") setItems(reply.items);
+              })
+            }
+          >
+            {busy ? "Checking…" : "Download and check"}
+          </Action>
+        )}
+      </footer>
+    </Sheet>
   );
 }
 

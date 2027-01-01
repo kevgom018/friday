@@ -14,7 +14,7 @@ use friday_application::cloud::{
 };
 use friday_application::ports::{EventPublisher, SecretStore, SystemClock};
 use friday_domain::cloud::{
-    CloudSettings, CloudState, CopyId, Identity, Problem, ProblemKind, Remote, Seen, Why, WriterId,
+    CloudSettings, CloudState, CopyId, Identity, Problem, ProblemKind, Remote, Room, Seen, Why, WriterId,
 };
 use friday_domain::events::DomainEvent;
 use friday_infrastructure::backups::{Files, PASSPHRASE};
@@ -653,6 +653,109 @@ async fn another_passphrase_only_changes_the_key_and_a_new_schema_makes_another_
     assert!(view.record.is_whole);
     assert_ne!(supabase.sql("select current from friday.owner"), copy);
     assert_eq!(supabase.sql("select count(*) from friday.copies"), "1");
+    all_same(&one.service().check().await.unwrap());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_full_project_only_gets_deletions_until_there_is_room() {
+    let Some(supabase) = supabase().await else { return };
+    let one = Computer::new(&supabase);
+    let toml = std::fs::read_to_string(one.file("friday.toml")).unwrap();
+    std::fs::write(
+        one.file("friday.toml"),
+        toml.replace("[cloud]", "[cloud]\nspace_mb = 100"),
+    )
+    .unwrap();
+    one.sql(&(title(1, "Exam") + &title(2, "Trip")));
+    one.service().turn_on().await.unwrap();
+    assert_eq!(one.sync().await.room(), Room::Plenty);
+
+    supabase.sql(
+        "create table public.filler (bytes text); alter table public.filler alter column bytes set storage external;
+         insert into public.filler select repeat(md5(i::text), 32000) from generate_series(1, 90) i;",
+    );
+    one.sql(&(title(3, "New") + "DELETE FROM conversations WHERE id = 'c1';"));
+    let service = one.service();
+    let err = service.sync().await.unwrap_err();
+    assert_eq!(err.downcast_ref::<Problem>().unwrap().kind, ProblemKind::Full);
+    assert_eq!(service.progress().await.unwrap().waiting, 1, "the new one waits");
+    assert_eq!(
+        supabase.sql("select count(*) from friday.records"),
+        "3",
+        "a chat and two others"
+    );
+    // Nor is there room for a second copy beside it.
+    let seen = service.find().await.unwrap().seen;
+    let err = service.replace(seen, false).await.unwrap_err();
+    assert!(err.to_string().contains("--delete-first"), "{err:#}");
+
+    supabase.sql("drop table public.filler");
+    let view = one.sync().await;
+    assert_eq!(
+        (view.waiting, view.room(), view.record.problem),
+        (0, Room::Plenty, None)
+    );
+    all_same(&one.service().check().await.unwrap());
+}
+
+/// The user restores a backup, and looks at both sides before anything is sent.
+#[tokio::test(flavor = "multi_thread")]
+async fn after_a_restore_the_copy_waits_for_the_user() {
+    let Some(supabase) = supabase().await else { return };
+    let one = Computer::new(&supabase);
+    one.sql(&title(1, "Exam"));
+    one.service().turn_on().await.unwrap();
+    one.sync().await;
+    let backup = Database::open(&one.file("friday.db")).unwrap().snapshot().unwrap();
+    one.sql(&(title(2, "After the backup") + &title(3, "And this")));
+    one.sync().await;
+    for name in ["friday.db", "friday.db-wal", "friday.db-shm"] {
+        let _ = std::fs::remove_file(one.file(name));
+    }
+    std::fs::write(one.file("friday.db"), backup).unwrap();
+
+    let view = one.sync().await;
+    assert_eq!(
+        (view.record.state, view.record.why),
+        (CloudState::Asks, Some(Why::Restored))
+    );
+    assert!(one.service().turn_on().await.is_err());
+    let found = one.service().find().await.unwrap();
+    assert_eq!(found.there.unwrap().counts.unwrap()["conversations"], 3);
+    assert_eq!(found.here["conversations"], 1);
+    assert_eq!(
+        supabase.sql("select count(*) from friday.records"),
+        "5",
+        "nothing was touched"
+    );
+
+    one.service().replace(found.seen, false).await.unwrap();
+    one.sync().await;
+    assert_eq!(supabase.sql("select count(*) from friday.records"), "3");
+    all_same(&one.service().check().await.unwrap());
+}
+
+/// What a check is for: something went wrong here or there that nobody noticed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_check_counts_what_differs() {
+    let Some(supabase) = supabase().await else { return };
+    let one = Computer::new(&supabase);
+    one.sql(&(title(1, "Exam") + &title(2, "Trip") + &title(3, "Gym")));
+    one.service().turn_on().await.unwrap();
+    one.sync().await;
+    one.sql(&title(4, "Not sent yet"));
+    // As if the triggers hadn't noticed.
+    one.sql(
+        "UPDATE conversations SET title = 'x' WHERE id = 'c1'; DELETE FROM conversations WHERE id = 'c2';
+         DELETE FROM cloud_outbox WHERE key <> '[\"c4\"]';",
+    );
+    let chats = one.service().check().await.unwrap()["conversations"];
+    assert_eq!((chats.same, chats.different, chats.only_here), (1, 1, 0));
+    assert_eq!((chats.only_there, chats.waiting), (1, 1));
+    // Off and on again looks at everything, and mends it.
+    one.service().turn_off(false).await.unwrap();
+    one.service().turn_on().await.unwrap();
+    one.sync().await;
     all_same(&one.service().check().await.unwrap());
 }
 

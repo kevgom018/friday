@@ -295,7 +295,7 @@ Keep a continuous, encrypted copy of Friday's data in Supabase, without making h
 | --- | --- | --- |
 | A | The decision, and noting every change that would have to be sent | Done |
 | B | Encryption, the script for Postgres, and sending; on, off and status in both clients | Done; not tried with Supabase itself |
-| C | Comparing both sides, warnings about space, restored backups, another passphrase or key | Planned |
+| C | Comparing both sides, warnings about space, restored backups, another passphrase or key | Done |
 | D | Taking over on another computer, and the old one only reading | Planned |
 | E | A local model when the internet is down | Planned |
 | F | Everything together offline and with two computers, a security review, and measuring | Planned |

@@ -16,7 +16,8 @@ use serde::{Deserialize, Serialize};
 use super::archive::{DATABASE, NOTES, SETTINGS};
 use super::{Contents, Files, folder};
 use crate::settings::{self, TomlSettings};
-use crate::sqlite::backups::Counts;
+use crate::sqlite::Database;
+use crate::sqlite::backups::{Counts, has_cloud_copy};
 use crate::{files, paths};
 
 const READY: &str = "ready.json";
@@ -175,6 +176,10 @@ pub fn finish(files: &Files) -> Result<Option<PathBuf>> {
         let text = settings::without_remote_access(&text)?;
         TomlSettings::locate(Some(&files.settings))?.replace(&text)?;
     }
+    let old = aside.join(DATABASE);
+    if old.exists() && has_cloud_copy(&old)? {
+        Database::open(&files.data.join(DATABASE))?.ask_about_cloud()?;
+    }
     files::sync_folder(&files.data)?;
     cancel(files)?;
     tracing::info!("restored a backup; what was there before is in {}", aside.display());
@@ -191,7 +196,6 @@ fn put_aside(file: &Path, to: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sqlite::Database;
 
     fn write(database: &Path, title: &str) {
         drop(Database::open(database).unwrap());
@@ -295,6 +299,28 @@ mod tests {
         assert!(finish(&files).unwrap().is_none());
         assert_eq!(titles(&files.data.join(DATABASE)), ["from before"]);
         assert!(!stage(&files).exists());
+    }
+
+    /// The backup is from before the copy was turned on, and says that it's off.
+    #[test]
+    fn a_backup_restored_over_a_friday_with_a_cloud_copy_asks_first() {
+        for (before, after) in [("off", "off"), ("on", "asks"), ("asks", "asks"), ("taken", "asks")] {
+            let (_dir, files, opened) = scene();
+            let database = files.data.join(DATABASE);
+            let conn = rusqlite::Connection::open(&database).unwrap();
+            conn.execute("UPDATE cloud_copy SET state = ?1", [before]).unwrap();
+            drop(conn);
+            opened
+                .stage(&files, Timestamp::parse("2027-01-13T07:00:00Z").unwrap())
+                .unwrap();
+            finish(&files).unwrap();
+            assert_eq!(titles(&database), ["from the backup"]);
+            let conn = rusqlite::Connection::open(&database).unwrap();
+            let state: String = conn
+                .query_row("SELECT state FROM cloud_copy", [], |row| row.get(0))
+                .unwrap();
+            assert_eq!(state, after, "it was {before}");
+        }
     }
 
     #[test]

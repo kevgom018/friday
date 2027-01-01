@@ -42,6 +42,7 @@ fn typescript() -> String {
         BlockStatus,
         CalendarEvent,
         Cloud,
+        CloudCompared,
         CloudCount,
         CloudFound,
         CloudRoom,

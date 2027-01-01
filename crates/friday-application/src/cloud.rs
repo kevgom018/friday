@@ -671,7 +671,9 @@ impl CloudService {
             identity.compare(record.number, &remote),
             Standing::Same | Standing::Arrived
         ) {
-            bail!("the copy isn't as this computer left it; `friday cloud` says more in a moment");
+            // The next visit finds out why, and says so.
+            self.look_soon();
+            bail!("the cloud copy isn't as this computer left it; look at `friday cloud` in a moment");
         }
         let copy = remote.copy(identity.copy).context("the copy isn't there")?;
         let key = self.parts.vault.key(identity).await?;

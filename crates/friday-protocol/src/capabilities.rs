@@ -397,6 +397,12 @@ capabilities! {
         cli: ["cloud off", "cloud off --delete --yes"],
         app: "Settings → Cloud copy → Keep a copy in the cloud, Delete the copy",
     }
+    CheckCloud {
+        title: "Download the cloud copy, and see whether it has exactly what's here",
+        messages: ["check_cloud"],
+        cli: ["cloud check"],
+        app: "Settings → Cloud copy → Check the copy",
+    }
     ReplaceCloud {
         title: "Compare the cloud copy with what's here, and write a new one with a new key",
         messages: ["find_cloud", "replace_cloud"],
@@ -494,6 +500,7 @@ pub fn of(message: &ClientMessage) -> &'static [Capability] {
         ClientMessage::GetCloud => &[ViewCloud],
         ClientMessage::TurnOnCloud => &[TurnOnCloud],
         ClientMessage::TurnOffCloud { .. } => &[TurnOffCloud],
+        ClientMessage::CheckCloud => &[CheckCloud],
         ClientMessage::FindCloud | ClientMessage::ReplaceCloud { .. } => &[ReplaceCloud],
         ClientMessage::ListDevices => &[ViewDevices],
         ClientMessage::PairDevice { .. } | ClientMessage::CancelPairing => &[PairDevice],

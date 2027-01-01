@@ -1,11 +1,11 @@
 //! The cloud copy, between the wire format and the domain model. Ids, tokens and epochs stay inside,
 //! except for what the user saw, which clients only hand back.
 
-use friday_application::cloud::{CloudProgress, CloudView, Found};
+use friday_application::cloud::{CloudProgress, CloudView, Compared, Comparison, Found};
 use friday_domain::cloud::{CloudState, Counts, Room, Why, in_words};
 use friday_protocol::{
-    Cloud, CloudCount, CloudFound, CloudRoom, CloudState as WireState, CloudStatus, CloudSummary, CloudWhy,
-    DaemonMessage,
+    Cloud, CloudCompared, CloudCount, CloudFound, CloudRoom, CloudState as WireState, CloudStatus, CloudSummary,
+    CloudWhy, DaemonMessage,
 };
 
 fn state(state: CloudState) -> WireState {
@@ -89,6 +89,26 @@ fn counts(counts: &Counts) -> Vec<CloudCount> {
         count,
     });
     words.collect()
+}
+
+pub fn checked(comparison: &Comparison) -> DaemonMessage {
+    let kinds = comparison.iter().map(|(kind, compared)| (kind, *compared));
+    let add = |sum: &mut Compared, more: Compared| {
+        sum.same += more.same;
+        sum.different += more.different;
+        sum.only_here += more.only_here;
+        sum.only_there += more.only_there;
+        sum.waiting += more.waiting;
+    };
+    let items = in_words(kinds, add).into_iter().map(|(what, compared)| CloudCompared {
+        what: what.into(),
+        same: compared.same,
+        different: compared.different,
+        only_here: compared.only_here,
+        only_there: compared.only_there,
+        waiting: compared.waiting,
+    });
+    DaemonMessage::CloudChecked { items: items.collect() }
 }
 
 pub fn found(found: Found) -> DaemonMessage {

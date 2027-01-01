@@ -402,6 +402,14 @@ export class FakeFriday implements Transport, Host, Phone {
       case "turn_off_cloud":
         this.cloud = { ...this.cloud, state: "off" };
         return { type: "cloud", cloud: this.cloud };
+      case "check_cloud":
+        return {
+          type: "cloud_checked",
+          items: [
+            { what: "chats", same: 12, different: 0, only_here: 0, only_there: 0, waiting: 1 },
+            { what: "tasks", same: 4, different: 1, only_here: 0, only_there: 2, waiting: 0 },
+          ],
+        };
       case "find_cloud":
         return {
           type: "cloud_found",

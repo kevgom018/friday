@@ -321,6 +321,7 @@ pub async fn answer(friday: &Arc<Friday>, caller: &Caller, request: ClientMessag
         ClientMessage::GetCloud => cloud::reply(friday.cloud.view().await?),
         ClientMessage::TurnOnCloud => cloud::reply(friday.cloud.turn_on().await?),
         ClientMessage::TurnOffCloud { delete } => cloud::reply(friday.cloud.turn_off(delete).await?),
+        ClientMessage::CheckCloud => cloud::checked(&friday.cloud.check().await?),
         ClientMessage::FindCloud => cloud::found(friday.cloud.find().await?),
         ClientMessage::ReplaceCloud { seen, delete_first } => {
             cloud::reply(friday.cloud.replace(Seen::parse(&seen)?, delete_first).await?)

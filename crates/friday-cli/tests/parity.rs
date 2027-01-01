@@ -54,6 +54,7 @@ async fn pretend_daemon(listener: UnixListener, seen: Seen) {
                         "without_estimate": 0, "proposal": {"id": "ab12-34", "version": 1, "changes": [],
                             "short": [], "ways_out": [], "later": [], "overdue": [], "limits": {},
                             "created_at": ""}}}),
+                    "check_cloud" => json!({"type": "cloud_checked", "items": []}),
                     "find_cloud" => json!({"type": "cloud_found", "found": {"here": [], "seen": "0:"}}),
                     "list_leftovers" => json!({"type": "leftovers", "items": [
                         {"block": "ab12", "title": "Read", "start": "", "end": "", "because": "asks"}]}),

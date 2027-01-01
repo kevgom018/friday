@@ -5,9 +5,9 @@ use serde_json::Value;
 
 use crate::records::{
     ActiveTurn, Approval, AssistantState, AuditEntry, AuditOutcome, BackupChanges, BackupStatus, Backups, BlockStatus,
-    CalendarEvent, Cloud, CloudFound, CloudStatus, ConversationSummary, Goal, GoalChanges, Integration, KeySource,
-    Leftover, LeftoverReason, MailAccount, Milestone, Pairing, Plan, PlanCalendar, PlanLimits, PlanReview, Question,
-    Remote, RemoteChanges, Routine, Settings, SettingsChanges, Task, TaskChanges, TaskStatus, TimeRange,
+    CalendarEvent, Cloud, CloudCompared, CloudFound, CloudStatus, ConversationSummary, Goal, GoalChanges, Integration,
+    KeySource, Leftover, LeftoverReason, MailAccount, Milestone, Pairing, Plan, PlanCalendar, PlanLimits, PlanReview,
+    Question, Remote, RemoteChanges, Routine, Settings, SettingsChanges, Task, TaskChanges, TaskStatus, TimeRange,
     TranscriptItem, UsedUpModel, WorkItem,
 };
 
@@ -319,6 +319,9 @@ pub enum ClientMessage {
     },
     /// Look at the copy that's there and at what's here. Replies `cloud_found`.
     FindCloud,
+    /// Download the whole copy and compare it with what's here. Replies `cloud_checked`, or an error if
+    /// anything in it was changed. It takes as long as the download.
+    CheckCloud,
     /// Write a new copy of what's here, with a new key, in the place of the one that the user `seen`.
     /// Replies `cloud`. The old one stays until the new one is whole, unless it's to go first.
     ReplaceCloud {
@@ -545,6 +548,9 @@ pub enum DaemonMessage {
     },
     CloudFound {
         found: CloudFound,
+    },
+    CloudChecked {
+        items: Vec<CloudCompared>,
     },
     Devices {
         remote: Remote,

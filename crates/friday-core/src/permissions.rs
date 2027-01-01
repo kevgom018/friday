@@ -131,6 +131,7 @@ fn device_may_send(message: &ClientMessage) -> bool {
         | ClientMessage::GetCloud
         | ClientMessage::TurnOnCloud
         | ClientMessage::TurnOffCloud { .. }
+        | ClientMessage::CheckCloud
         | ClientMessage::FindCloud
         | ClientMessage::ReplaceCloud { .. }
         // Devices: one that was stolen must not let another in, or keep itself in.

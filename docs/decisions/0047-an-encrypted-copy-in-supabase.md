@@ -165,10 +165,10 @@ it's complete. If there isn't room for both, Friday asks.
 ### When it can't go on
 
 Changes wait in SQLite, and Friday works as always. `friday status` and the app say calmly what's wrong: no connection, paused, full, or refused. There's a
-word of warning at 300 and 400 MB, and at 475 MB Friday stops sending.
+word of warning at 300 and 400 MB. At 475 MB Friday only sends deletions, so that Supabase never has to stop the project.
 
 **After a backup is restored, nothing is sent until the user decides**, since the copy may be newer: replace the copy with what's here, go back to what the copy has, or turn it off. A
-backup doesn't have the state of the copy for that reason. The same question comes when the copy is turned on and there's one already, and when the copy was set back.
+backup doesn't have the state of the copy for that reason, and one from before the copy was turned on is treated the same. The same question comes when the copy is turned on and there's one already, and when the copy was set back.
 
 ## Consequences
 

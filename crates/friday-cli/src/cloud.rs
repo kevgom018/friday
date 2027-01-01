@@ -3,7 +3,8 @@
 
 use anyhow::Result;
 use friday_protocol::{
-    ClientMessage, Cloud, CloudCount, CloudFound, CloudRoom, CloudState, CloudStatus, CloudWhy, DaemonMessage,
+    ClientMessage, Cloud, CloudCompared, CloudCount, CloudFound, CloudRoom, CloudState, CloudStatus, CloudWhy,
+    DaemonMessage,
 };
 
 use crate::args::CloudCommand;
@@ -26,6 +27,7 @@ pub async fn cloud(place: &Place, command: Option<CloudCommand>) -> Result<()> {
             }
             ClientMessage::TurnOffCloud { delete }
         }
+        Some(CloudCommand::Check) => return check(place).await,
         Some(CloudCommand::Replace { delete_first, yes }) => return replace(place, delete_first, yes).await,
     };
     let mut link = Link::running(place).await?;
@@ -75,6 +77,41 @@ async fn replace(place: &Place, delete_first: bool, yes: bool) -> Result<()> {
     }
     let seen = found.seen;
     show(&mut link, ClientMessage::ReplaceCloud { seen, delete_first }).await
+}
+
+async fn check(place: &Place) -> Result<()> {
+    let mut link = Link::running(place).await?;
+    eprintln!("Downloading the whole copy, and opening every record…");
+    match link.request(ClientMessage::CheckCloud).await? {
+        DaemonMessage::CloudChecked { items } => {
+            let all = items.iter().all(CloudCompared::matches);
+            for item in &items {
+                println!("  {}", compared(item));
+            }
+            match all {
+                true => println!("The copy is whole, and it has exactly what's here."),
+                false => anyhow::bail!("the copy doesn't match; `friday cloud replace` writes a new one"),
+            }
+            Ok(())
+        }
+        other => unexpected(other),
+    }
+}
+
+fn compared(item: &CloudCompared) -> String {
+    let parts = [
+        (item.same, "the same"),
+        (item.different, "different"),
+        (item.only_here, "only here"),
+        (item.only_there, "only in the cloud"),
+        (item.waiting, "still to be sent"),
+    ];
+    let parts: Vec<_> = parts
+        .iter()
+        .filter(|(count, _)| *count > 0)
+        .map(|(count, how)| format!("{count} {how}"))
+        .collect();
+    format!("{}: {}", item.what, parts.join(", "))
 }
 
 fn counts(counts: &[CloudCount]) -> String {

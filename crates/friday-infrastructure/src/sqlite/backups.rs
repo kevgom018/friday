@@ -62,6 +62,27 @@ impl Database {
     }
 }
 
+/// Whether the cloud copy is in use in the database in this file, which nobody has open. An old one
+/// doesn't know of it yet.
+pub fn has_cloud_copy(path: &Path) -> Result<bool> {
+    let conn = Connection::open(path).with_context(|| format!("could not open {}", path.display()))?;
+    let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+    if version < CLOUD {
+        return Ok(false);
+    }
+    Ok(conn.query_row("SELECT state <> 'off' FROM cloud_copy", [], |row| row.get(0))?)
+}
+
+impl Database {
+    /// This was restored on a computer that kept a cloud copy, though the backup knows nothing of it: the
+    /// user decides what happens to it.
+    pub fn ask_about_cloud(&self) -> Result<()> {
+        let sql = "UPDATE cloud_copy SET state = 'asks', why = 'restored' WHERE state = 'off'";
+        self.db().execute(sql, [])?;
+        Ok(())
+    }
+}
+
 /// Checks the bytes of a database from top to bottom, and that this Friday can use it.
 pub fn inspect(database: &[u8]) -> Result<Counts> {
     let mut conn = Connection::open_in_memory()?;
