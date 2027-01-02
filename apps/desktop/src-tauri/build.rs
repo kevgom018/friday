@@ -12,6 +12,8 @@ const COMMANDS: &[&str] = &[
     "sign_in",
     "cancel_sign_in",
     "save_passphrase",
+    "cloud_script",
+    "cloud_passphrase",
     "open_backup",
     "restore_backup",
     "close_backup",

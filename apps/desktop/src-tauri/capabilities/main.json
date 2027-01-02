@@ -16,6 +16,8 @@
     "allow-sign-in",
     "allow-cancel-sign-in",
     "allow-save-passphrase",
+    "allow-cloud-script",
+    "allow-cloud-passphrase",
     "allow-open-backup",
     "allow-restore-backup",
     "allow-close-backup",
