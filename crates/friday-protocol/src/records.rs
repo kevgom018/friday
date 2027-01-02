@@ -728,6 +728,10 @@ pub struct Settings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub private_provider: Option<String>,
+    /// Answers while the usual one can't be reached. Missing means that Friday waits for the internet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub offline_provider: Option<String>,
     pub providers: Vec<ProviderInfo>,
     /// The keys Friday can use. Never the keys themselves, nor whether they're saved.
     #[serde(default)]
@@ -799,6 +803,9 @@ pub struct ProviderInfo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub fallback_models: Option<Vec<String>>,
+    /// Whether it runs on this computer. Only such a one can be the `offline_provider`.
+    #[serde(default)]
+    pub is_here: bool,
 }
 
 /// A model whose daily allowance is used up.
@@ -827,9 +834,8 @@ pub struct KeyInfo {
     pub used_for: KeyUse,
 }
 
-/// A missing field is left alone; an empty string clears `private_provider`, `user_name` and
-/// `persona`. A
-/// provider's address isn't here on purpose: changing it could send a key elsewhere.
+/// A missing field is left alone; an empty string clears `private_provider`, `offline_provider`,
+/// `user_name` and `persona`. A provider's address isn't here on purpose: changing it could send a key elsewhere.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(default, deny_unknown_fields)]
@@ -840,6 +846,9 @@ pub struct SettingsChanges {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub private_provider: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub offline_provider: Option<String>,
     /// New models, by provider.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub models: BTreeMap<String, String>,
@@ -997,4 +1006,166 @@ pub struct RemoteChanges {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub port: Option<u16>,
+}
+
+/// How the encrypted copy in the cloud is doing.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Cloud {
+    pub state: CloudState,
+    /// Why it asks, or can only be read here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub why: Option<CloudWhy>,
+    /// Since when it's in this state.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub since: Option<String>,
+    /// Everything arrived once.
+    pub is_whole: bool,
+    /// Changes that are still to be sent.
+    pub waiting: u64,
+    /// The last time that nothing was left to send.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub arrived_at: Option<String>,
+    /// Why it can't be sent now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub problem: Option<String>,
+    /// What the database there takes up, and may take up.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub bytes: Option<u64>,
+    pub space: u64,
+    pub room: CloudRoom,
+    pub has_connection: bool,
+    pub has_passphrase: bool,
+    /// The file with what this computer had never sent when it took over again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub set_aside: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum CloudState {
+    Off,
+    On,
+    /// Nothing is sent until the user decides.
+    Asks,
+    /// Another computer has taken over, and this one only reads.
+    Taken,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum CloudWhy {
+    /// A backup was restored here, and the copy may be newer.
+    Restored,
+    /// There was a copy already when this computer wanted to begin one.
+    Found,
+    /// The server has an older copy than it had, or none.
+    SetBack,
+    /// Another computer took over.
+    Claimed,
+    /// This folder is a clone of another computer's.
+    Cloned,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum CloudRoom {
+    Plenty,
+    Filling,
+    NearlyFull,
+    /// Nothing more is sent.
+    Full,
+}
+
+/// The short version, in `status`. A device only gets it when there's something to know.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct CloudStatus {
+    pub state: CloudState,
+    pub waiting: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub arrived_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub problem: Option<String>,
+    pub room: CloudRoom,
+}
+
+/// So many of something, in the user's words.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct CloudCount {
+    pub what: String,
+    pub count: u64,
+}
+
+/// Changes of one sort that were never sent.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct CloudUnsent {
+    /// In the user's words, as in `CloudCount`.
+    pub what: String,
+    /// What the user calls it. For messages, their chat.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub label: Option<String>,
+    pub is_deleted: bool,
+    pub count: u64,
+}
+
+/// How the records of one sort compare, here and in the cloud copy.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct CloudCompared {
+    /// In the user's words, as in `CloudCount`.
+    pub what: String,
+    pub same: u64,
+    pub different: u64,
+    pub only_here: u64,
+    pub only_there: u64,
+    /// Changed here, and still to be sent. That's no difference.
+    pub waiting: u64,
+}
+
+impl CloudCompared {
+    pub fn matches(&self) -> bool {
+        self.different + self.only_here + self.only_there == 0
+    }
+}
+
+/// The copy that's there beside what's here, before the user decides which one to keep.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct CloudFound {
+    /// Missing if there's no copy yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub there: Option<CloudSummary>,
+    pub here: Vec<CloudCount>,
+    /// What the user saw. Whoever replaces the copy sends it back, and it's refused if the copy has
+    /// changed since.
+    pub seen: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct CloudSummary {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub changed_at: Option<String>,
+    /// Missing if the passphrase of this computer doesn't open it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub counts: Option<Vec<CloudCount>>,
+    pub bytes: u64,
 }

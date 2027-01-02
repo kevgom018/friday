@@ -113,6 +113,7 @@ pub(super) fn credential(settings: &GoogleSettings, access: &oauth::Access) -> R
 /// Tells Google that Friday won't need this any more.
 pub(super) async fn revoke(settings: &GoogleSettings, refresh_token: &str) -> Result<()> {
     let http = reqwest::Client::builder()
+        .connect_timeout(crate::llm::CONNECT)
         .timeout(std::time::Duration::from_secs(10))
         .redirect(reqwest::redirect::Policy::none())
         .build()?;

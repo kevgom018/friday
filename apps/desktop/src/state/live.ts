@@ -7,6 +7,7 @@ import type { Approval, Event, JsonValue } from "../protocol";
 export type Part =
   | { kind: "text"; text: string; whole: boolean }
   | { kind: "tool"; name: string; input: JsonValue; ok?: boolean }
+  | { kind: "stand_in"; model: string; insteadOf: string }
   | { kind: "approval"; approval: Approval; answer?: { approved?: boolean; by?: string } };
 
 export type LiveTurn = { text: string; source: string; parts: Part[] };
@@ -45,6 +46,11 @@ export function reduce(turns: LiveTurns, event: Event): LiveTurns {
         const before = last?.kind === "text" && !last.whole ? parts.slice(0, -1) : parts;
         return [...before, { kind: "text", text: event.text, whole: true }];
       });
+    case "stand_in":
+      return grow(turns, event.conversation, (parts) => [
+        ...parts,
+        { kind: "stand_in", model: event.model, insteadOf: event.instead_of },
+      ]);
     case "tool_started":
       return grow(turns, event.conversation, (parts) => [
         ...parts,

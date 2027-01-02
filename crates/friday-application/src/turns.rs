@@ -187,14 +187,16 @@ impl TurnService {
         };
         let failed = match agent.run(start, observer, stop).await {
             Ok(outcome) => {
-                self.record(agent, id, &outcome.turn.messages, &outcome.private).await?;
+                self.record(&outcome.provider, id, &outcome.turn.messages, &outcome.private)
+                    .await?;
                 return Ok(outcome.turn.text);
             }
             Err(failed) => failed,
         };
         // The user needs to know why the turn failed, even if this fails too.
         let kept = if !failed.progress.is_empty() {
-            self.record(agent, id, &failed.progress, &failed.private).await
+            self.record(&failed.provider, id, &failed.progress, &failed.private)
+                .await
         } else if unfinished.is_some() && failed.error.is::<TurnedDown>() {
             // What was saved can't be sent, so it would be in the way of every later message.
             self.restart_context(id).await
@@ -220,12 +222,11 @@ impl TurnService {
 
     async fn record(
         &self,
-        agent: &Agent,
+        provider: &str,
         id: ConversationId,
         messages: &[Message],
         private: &PrivateSources,
     ) -> Result<()> {
-        let provider = agent.models().for_content(private).name();
         let now = self.clock.now();
         let saved = self
             .conversations

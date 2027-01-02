@@ -22,7 +22,7 @@ the reasons behind major choices are in [decisions/](decisions/README.md).
 | 4 | Web access and read-only integrations: calendars, email, Moodle | Done |
 | 5 | Planner and calendar writes; then, before 10, dragging and Google through its MCP servers | Done |
 | 10 | Remote access and iPhone, with the Mac as the server; automatic backups | Done |
-| 11 | Cloud storage on Supabase Postgres | Planned |
+| 11 | An encrypted copy in Supabase, and a local model without internet | Done; not tried with Supabase or a real Ollama yet |
 | 6 | Voice | Planned |
 | 7 | Proactive briefings, menu bar, Today view | Planned |
 | 8 | Coding sessions | Planned |
@@ -33,10 +33,9 @@ had numbers, and decision records and requirements refer to phases by number, so
 and not a position. They come where they do because:
 
 - The planner (5) comes first, so there's something worth opening on the phone.
-- Remote access (10) brings automatic backups, and cloud storage (11) keeps the data if the Mac is
-  lost. The sooner, the less there is to lose.
-- Long-term memory (7) can then be built once, on the database that stays, and several machines (9)
-  needs both the remote clients and the shared storage.
+- Remote access (10) brings automatic backups, and the cloud copy (11) keeps the last day too if the Mac
+  is lost. The sooner, the less there is to lose.
+- Several machines (9) need the remote clients, and a way for another computer to take over.
 - Voice (6) and coding sessions (8) don't hold anything else up.
 
 ## Phases
@@ -254,7 +253,7 @@ Phase 3 app and its approvals routing.
   starts at login and restarts if it stops; document the Energy settings that keep the Mac
   awake on power, show in `friday status` when remote access is on and which devices are
   paired, and have the phone say plainly when the Mac can't be reached.
-- **Automatic backups** (the safety net until Phase 11, and kept after): the daemon
+- **Automatic backups** (kept after Phase 11 too): the daemon
   writes a nightly copy of the database with SQLite's online backup, encrypted with the
   owner's passphrase, to iCloud Drive or another folder they pick, keeps the last N, and
   `friday backup` / `friday restore` do it by hand.
@@ -279,32 +278,35 @@ account; it may answer Google's questions about old events, which don't send a n
   chats, continue one, and approve a confirmation; a revoked device is refused; and a
   nightly backup restores into a working Friday on a scratch data folder.
 
-### 11. Cloud storage on Supabase
+### 11. The cloud copy
 
-Move Friday's data to a hosted PostgreSQL database on Supabase, so chats and records
-survive losing the Mac and follow the daemon to any machine
-([ADR 0015](decisions/0015-supabase-postgres-storage.md), which supersedes
-[ADR 0008](decisions/0008-sqlite-local-storage.md) from this phase).
+Keep a continuous, encrypted copy of Friday's data in Supabase, without making her depend on the internet
+([ADR 0047](decisions/0047-an-encrypted-copy-in-supabase.md), which replaces the design in ADR 0015). What the owner decided on
+2027-01-01:
 
-- **PostgreSQL implementations of the repositories** beside the SQLite ones (the traits are
-  already async, since each call becomes a network round trip). Postgres client crate chosen in this
-  phase and recorded in [technology.md](technology.md).
-- **Postgres migrations** beside the SQLite ones, same numbers; store tests run against
-  both, with Postgres as a CI service.
-- **Configuration**: a `[storage]` section in `friday.toml` picks the backend; the
-  connection string is a keychain secret (`friday auth set supabase`).
-- **Locked down**: daemon-only access over TLS with a dedicated role; row-level security
-  on every table with no policies, so Supabase's public API keys can read nothing.
-- **Migration command**: `friday storage migrate --to postgres` (and `--to sqlite`)
-  copies everything, compares row counts, then switches the config.
-- **Backups stay on**: Friday's own nightly backups continue (the Supabase Free plan
-  has none), now as an export from Postgres.
-- If Phase 7 hasn't landed yet, long-term memory is built on pgvector instead of
-  sqlite-vec.
-- **Done when** the daemon runs on Supabase with all existing data migrated (counts
-  match); stopping the Mac's daemon and starting one on another machine against the same
-  database shows the same chats on the iPhone; and a restore from Friday's own backup
-  works.
+1. SQLite on the computer that runs Friday stays the main copy. She reads and writes only there.
+2. Every change goes to Supabase in the background. Offline, changes wait and are sent later.
+3. Everything is encrypted before it leaves the computer, with the passphrase of the backups.
+4. One computer writes at a time. Another one can take over: it downloads everything and continues.
+5. Supabase's Free plan. The nightly backups stay as they are.
+6. When the internet is down, Friday can switch to a local model by herself, if that's turned on.
+
+| Slice | Delivers | Status |
+| --- | --- | --- |
+| A | The decision, and noting every change that would have to be sent | Done |
+| B | Encryption, the script for Postgres, and sending; on, off and status in both clients | Done; not tried with Supabase itself |
+| C | Comparing both sides, warnings about space, restored backups, another passphrase or key | Done |
+| D | Taking over on another computer, and the old one only reading ([ADR 0048](decisions/0048-taking-over-on-another-computer.md)) | Done; not tried with Supabase itself |
+| E | A local model when the internet is down ([ADR 0049](decisions/0049-a-local-model-without-internet.md)) | Done; not tried with a real Ollama |
+| F | Everything together offline and with two computers, a security review, and measuring | Done, with a Postgres on this computer and a pretend Ollama |
+
+- **Still to find out with a real project**: whether the pooler lets a role in whose password the script only gave as a verifier; whether its certificate fits the authority
+  that Friday has inside; and what Supabase says when a project is paused or full, so that Friday names the right reason.
+- **Done when** a Friday without network still chats with a local model, searches and changes tasks, and everything arrives
+  once when it's back; stopping her at any moment while she sends loses and duplicates nothing; a second computer takes over, and the first
+  can't write to the copy any more; nobody finds a readable word in Postgres.
+- **Not in this phase**: merging. After a takeover the old computer keeps what it hadn't sent, and shows it, but it can't add it to
+  the copy. A possible later step: look at those changes one by one, and choose which to add.
 
 ### 6. Voice
 
@@ -328,7 +330,8 @@ Everything local ([ADR 0012](decisions/0012-local-speech.md)).
 ### 9. Several machines; Windows
 
 - Nodes over QUIC or gRPC with one "brain" node (remote clients arrive in Phase 10).
-- Shared storage across machines comes from Phase 11.
+- From Phase 11, another machine can take over, but only one works at a time. Several at once need more
+  than that.
 - Windows support (named pipes instead of Unix sockets; Credential Manager).
 
 ## Open questions
@@ -336,10 +339,6 @@ Everything local ([ADR 0012](decisions/0012-local-speech.md)).
 - Will UPR's mail go on working in Apple's Mail app after April 1, 2027? UPR allows neither a personal app nor
   forwarding, so Friday reads it there ([ADR 0046](decisions/0046-mail-through-the-mac.md)). Microsoft turns off what Mail uses then, and
   Apple has promised an update without a date. Publishing the calendar works.
-- Phase 11: Supabase Free (500 MB, no automatic backups, pauses after a week idle) or
-  Pro ($25/month, daily backups)?
-- Phase 11: encrypt message content before it leaves the daemon (more private, but no
-  server-side search)? And what should Friday do when the internet is down?
 
 ## Settled
 
@@ -347,8 +346,7 @@ Answers given so far, recorded in [decisions/](decisions/README.md): Rust; daemo
 thin clients; Gemini free tier as the default model; keys in the keychain; Tauri with
 TypeScript for the app; local speech; Google and UPR Outlook both; Moodle at
 `online.upr.edu` via its mobile web-service token; keep this repository; use Friday from
-the iPhone through one always-on daemon (the Mac for now) over a private network; move
-storage to Supabase Postgres eventually so data survives losing a machine; web search
+the iPhone through one always-on daemon (the Mac for now) over a private network; web search
 through a separate search service (Tavily), not the model provider's; Gemini's free tier for
 personal data too; Google is read through its MCP servers, which Google asks for from February 1, 2027
 ([ADR 0039](decisions/0039-reading-google-calendar-over-mcp.md), [ADR 0040](decisions/0040-reading-gmail-over-mcp.md)).

@@ -119,6 +119,16 @@ pub fn without_remote_access(text: &str) -> Result<String> {
     Ok(document.to_string())
 }
 
+/// The same settings with the `[cloud]` of this computer, which is how it reaches the copy that they came from.
+pub fn with_cloud_from(text: &str, here: &str) -> Result<String> {
+    let (mut document, here): (DocumentMut, DocumentMut) = (text.parse()?, here.parse()?);
+    match here.get("cloud") {
+        Some(cloud) => document.insert("cloud", cloud.clone()),
+        None => document.remove("cloud"),
+    };
+    Ok(document.to_string())
+}
+
 /// `document[name]` as a table, created if missing.
 fn table<'a>(parent: &'a mut Table, name: &str) -> Result<&'a mut Table> {
     let item = parent.entry(name).or_insert_with(|| Item::Table(Table::new()));
@@ -225,6 +235,7 @@ impl SettingsRepository for TomlSettings {
             set(root, "default_provider", name);
         }
         change(root, "private_provider", &changes.private_provider);
+        change(root, "offline_provider", &changes.offline_provider);
         for (provider, model) in &changes.models {
             // A provider that only exists in the built-in defaults has no table to edit.
             let providers = table(root, "providers")?;

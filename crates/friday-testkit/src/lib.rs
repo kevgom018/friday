@@ -4,7 +4,9 @@
 
 mod agenda;
 mod letters;
+mod line;
 mod mcp;
+mod postgres;
 
 use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
@@ -13,6 +15,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
+use chrono::Timelike;
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
@@ -20,6 +23,8 @@ use tokio::net::{TcpListener, TcpStream, UnixStream};
 
 pub use agenda::{Agenda, Deleting, FRIDAY};
 pub use letters::Letters;
+pub use line::Line;
+pub use postgres::{COPY_PASSWORD, Supabase};
 
 /// A request's headers, with their names in lower case.
 type Headers = BTreeMap<String, String>;
@@ -36,6 +41,8 @@ pub struct Script {
     offered: Arc<Mutex<Vec<String>>>,
     /// Which model each request was for, in order.
     asked: Arc<Mutex<Vec<String>>>,
+    /// What Ollama says about its models, if the pretend model is one of them.
+    shown: Arc<Mutex<Option<Value>>>,
     /// What the search service finds, whatever the search.
     results: Arc<Mutex<Value>>,
     searches: Arc<Mutex<Vec<Value>>>,
@@ -101,6 +108,11 @@ impl Script {
     /// The names of the tools the model could use the last time it was asked.
     pub fn offered(&self) -> Vec<String> {
         self.offered.lock().unwrap().clone()
+    }
+
+    /// Be Ollama, which says this about each model.
+    pub fn show(&self, about: Value) {
+        *self.shown.lock().unwrap() = Some(about);
     }
 
     pub fn asked(&self) -> Vec<String> {
@@ -281,6 +293,12 @@ pub async fn fake_services(script: Script) -> u16 {
                         send(&mut stream, &status, &answer).await;
                         continue;
                     }
+                    if head.starts_with("POST /api/show ") {
+                        let shown = script.shown.lock().unwrap().clone();
+                        let status = shown.as_ref().map_or("404 Not Found", |_| "200 OK");
+                        send(&mut stream, status, &shown.unwrap_or_default().to_string()).await;
+                        continue;
+                    }
                     let request: Value = serde_json::from_slice(&body).unwrap();
                     if !is_search {
                         let model = request["model"].as_str().unwrap_or_default();
@@ -439,26 +457,56 @@ const PUSH_KEY: &str = "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc";
 /// What the backups of a scratch instance are encrypted with.
 pub const PASSPHRASE: &str = "seven lazy otters sing";
 
+/// Twelve hours that begin one to two hours after this one. With the usual ones, a plan depends on when the
+/// tests run: shortly before the end of the day, what's left of it gets half of a task.
+fn study_hours(now: u32) -> String {
+    format!("{:02}:00-{:02}:00", (now + 2) % 24, (now + 14) % 24)
+}
+
 /// A data folder and config of its own, pointed at a fake model.
 pub struct Scratch {
     pub dir: tempfile::TempDir,
     pub script: Script,
     /// How Outlook is signed in to, if not as the others.
     pub outlook: Option<String>,
+    /// The connection to the cloud copy, if this instance has one.
+    pub supabase: Option<String>,
 }
 
 impl Scratch {
     pub async fn new() -> Self {
         let script = Script::default();
         let port = fake_services(script.clone()).await;
+        let study_hours = study_hours(chrono::Local::now().hour());
         let config = format!(
-            "# my notes\ndefault_provider = \"fake\"\n\n[providers.fake]\nkind = \"openai_compatible\"\nbase_url = \"http://127.0.0.1:{port}/v1\"\nmodel = \"fake-1\" # the model\napi_key_env = \"FRIDAY_TEST_KEY\"\n\n[providers.private]\nkind = \"openai_compatible\"\nbase_url = \"http://127.0.0.1:{port}/v1\"\nmodel = \"private-1\"\napi_key_env = \"FRIDAY_TEST_KEY\"\n\n[search]\nbase_url = \"http://127.0.0.1:{port}\"\napi_key_env = \"FRIDAY_TEST_KEY\"\n\n[moodle]\nurl = \"http://127.0.0.1:{port}/moodle\"\ntoken_env = \"FRIDAY_TEST_KEY\"\n\n[google]\ntest_server = \"http://127.0.0.1:{port}/google\"\nsign_in_env = \"FRIDAY_TEST_SIGN_IN\"\nplan_sign_in_env = \"FRIDAY_TEST_SIGN_IN\"\n\n[outlook]\ntest_server = \"http://127.0.0.1:{port}/outlook\"\nsign_in_env = \"FRIDAY_TEST_OUTLOOK\"\n\n[planner]\nsuggest = false\n\n[backup]\npassphrase_env = \"FRIDAY_TEST_PASSPHRASE\"\n"
+            "# my notes\ndefault_provider = \"fake\"\n\n[providers.fake]\nkind = \"openai_compatible\"\nbase_url = \"http://127.0.0.1:{port}/v1\"\nmodel = \"fake-1\" # the model\napi_key_env = \"FRIDAY_TEST_KEY\"\n\n[providers.private]\nkind = \"openai_compatible\"\nbase_url = \"http://127.0.0.1:{port}/v1\"\nmodel = \"private-1\"\napi_key_env = \"FRIDAY_TEST_KEY\"\n\n[search]\nbase_url = \"http://127.0.0.1:{port}\"\napi_key_env = \"FRIDAY_TEST_KEY\"\n\n[moodle]\nurl = \"http://127.0.0.1:{port}/moodle\"\ntoken_env = \"FRIDAY_TEST_KEY\"\n\n[google]\ntest_server = \"http://127.0.0.1:{port}/google\"\nsign_in_env = \"FRIDAY_TEST_SIGN_IN\"\nplan_sign_in_env = \"FRIDAY_TEST_SIGN_IN\"\n\n[outlook]\ntest_server = \"http://127.0.0.1:{port}/outlook\"\nsign_in_env = \"FRIDAY_TEST_OUTLOOK\"\n\n[planner]\nsuggest = false\nstudy_hours = \"{study_hours}\"\n\n[backup]\npassphrase_env = \"FRIDAY_TEST_PASSPHRASE\"\n"
         );
         let scratch = Self::with_config(script, &config);
         // Always, so that no test can reach the Mail app of whoever runs it.
         let program = scratch.dir.path().join(PRETEND_OSASCRIPT);
         scratch.configure(&format!("[mail]\ntest_program = {program:?}\n"));
         scratch
+    }
+
+    /// The usual model and the private one are at the other end of a line that can be cut. A third one, on
+    /// this computer, stands in for them. They all read from the same script.
+    pub async fn with_local_model() -> (Self, Line) {
+        let scratch = Self::new().await;
+        let services = scratch.services();
+        let line = Line::to(services.rsplit_once(':').unwrap().1.parse().unwrap()).await;
+        let file = scratch.dir.path().join("friday.toml");
+        let config = std::fs::read_to_string(&file).unwrap();
+        let config = config
+            .replace(&format!("{services}/v1"), &format!("http://127.0.0.1:{}/v1", line.port))
+            .replace(
+                "default_provider = \"fake\"",
+                "default_provider = \"fake\"\nprivate_provider = \"private\"\noffline_provider = \"local\"",
+            );
+        std::fs::write(&file, config).unwrap();
+        scratch.configure(&format!(
+            "[providers.local]\nkind = \"openai_compatible\"\nbase_url = \"{services}/v1\"\nmodel = \"local-1\"\n"
+        ));
+        (scratch, line)
     }
 
     /// Outlook is read from a published calendar, at `/outlook/calendar.ics`.
@@ -478,6 +526,7 @@ impl Scratch {
             dir,
             script,
             outlook: None,
+            supabase: None,
         }
     }
 
@@ -491,6 +540,12 @@ impl Scratch {
         let config = std::fs::read_to_string(self.dir.path().join("friday.toml")).unwrap();
         let model = config.split('"').find_map(|part| part.strip_suffix("/v1"));
         model.unwrap().to_string()
+    }
+
+    /// Lets this instance keep its cloud copy there.
+    pub fn use_supabase(&mut self, supabase: &Supabase) {
+        self.supabase = Some(supabase.connection());
+        self.configure(&format!("[cloud]\ncertificate = {:?}\n", supabase.certificate));
     }
 
     /// Adds to `friday.toml`.
@@ -523,6 +578,7 @@ impl Scratch {
             // Set, so the keychain is never consulted.
             .env("FRIDAY_TEST_KEY", "not-a-real-key")
             .env("FRIDAY_TEST_PASSPHRASE", PASSPHRASE)
+            .env("FRIDAY_SUPABASE", self.supabase.as_deref().unwrap_or("none"))
             .env("FRIDAY_TEST_PUSH_KEY", PUSH_KEY)
             .env("FRIDAY_TEST_SIGN_IN", SIGN_IN)
             .env("FRIDAY_TEST_OUTLOOK", self.outlook.as_deref().unwrap_or(SIGN_IN));
@@ -636,6 +692,14 @@ impl Client {
     pub async fn request(&mut self, message: Value) -> Value {
         self.send(message).await;
         self.next().await
+    }
+
+    /// As [`Client::request`], for a daemon that may be about to start again. `None` if it did.
+    pub async fn ask(&mut self, message: Value) -> Option<Value> {
+        self.writer.write_all(format!("{message}\n").as_bytes()).await.ok()?;
+        let mut line = String::new();
+        self.reader.read_line(&mut line).await.ok()?;
+        serde_json::from_str(&line).ok()
     }
 
     /// Reads until a message whose `type` (or an event whose `kind`) is `wanted`.

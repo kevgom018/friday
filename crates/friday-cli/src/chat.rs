@@ -9,7 +9,7 @@ use tokio::sync::mpsc;
 
 use crate::args::ChatArgs;
 use crate::link::{Link, Place, SOURCE, unexpected};
-use crate::render::{dim, print_transcript, prompt};
+use crate::render::{dim, print_transcript, prompt, stands_in};
 
 /// How much of a continued conversation to show first.
 const RESUME_LINES: usize = 6;
@@ -214,6 +214,9 @@ impl Chat {
                     DaemonMessage::TurnStarted { conversation } => self.conversation = Some(conversation),
                     DaemonMessage::TextDelta { text } => prompt(&speech.piece(&text)),
                     DaemonMessage::Text { text } => prompt(&speech.whole(&text)),
+                    DaemonMessage::StandIn { model, instead_of } => {
+                        println!("{}", dim(&format!("  · {}", stands_in(&model, &instead_of))));
+                    }
                     DaemonMessage::ToolStarted { name, .. } => println!("{}", dim(&format!("  · {name}…"))),
                     DaemonMessage::ToolFinished { name, ok: false } => {
                         println!("{}", dim(&format!("  · {name} failed")));

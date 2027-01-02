@@ -10,11 +10,14 @@ use friday_application::planning::NewTime;
 use friday_application::refresh::refresh;
 use friday_domain::Title;
 use friday_domain::audit::AuditQuery;
+use friday_domain::cloud::Seen;
 use friday_domain::conversations::{ConversationQuery, PrivateSources, unfinished_question};
 use friday_infrastructure::accounts::Purpose;
+use friday_infrastructure::backups::PASSPHRASE;
+use friday_infrastructure::cloud::{CONNECTION, PASSPHRASE_TO_TAKE_OVER};
 use friday_protocol::{ActiveTurn, ClientMessage, DaemonMessage, PROTOCOL_VERSION};
 
-use crate::convert::{backups, devices, plan::plan_reply};
+use crate::convert::{backups, cloud, devices, plan::plan_reply};
 use crate::permissions::Caller;
 use crate::{Friday, convert};
 
@@ -31,12 +34,22 @@ pub async fn answer(friday: &Arc<Friday>, caller: &Caller, request: ClientMessag
                 provider: status.provider,
                 model: status.model,
                 used_up: status.used_up.into_iter().map(convert::used_up).collect(),
+                unreachable: status.unreachable,
                 key: status.key.map(convert::key_source),
                 search_key: status.search_key.map(convert::key_source),
                 backup: match caller.is_device() {
                     true => None,
                     false => friday.backups.summary().await.ok().map(backups::status),
                 },
+                cloud: friday
+                    .cloud
+                    .progress()
+                    .await
+                    .ok()
+                    .and_then(|progress| match caller.is_device() {
+                        true => cloud::status_for_device(progress),
+                        false => Some(cloud::status(progress)),
+                    }),
                 remote: match caller.is_device() {
                     true => None,
                     false => friday.devices.view().await.ok().map(devices::remote),
@@ -288,6 +301,12 @@ pub async fn answer(friday: &Arc<Friday>, caller: &Caller, request: ClientMessag
         ClientMessage::ReloadCredentials { name } => {
             friday.secrets.changed(name.as_deref());
             friday.backups.passphrase_changed();
+            if name
+                .as_deref()
+                .is_none_or(|name| [CONNECTION, PASSPHRASE, PASSPHRASE_TO_TAKE_OVER].contains(&name))
+            {
+                friday.cloud.credentials_changed();
+            }
             // `friday.toml` may have been edited too.
             friday.devices.settings_changed();
             friday.reload();
@@ -299,6 +318,23 @@ pub async fn answer(friday: &Arc<Friday>, caller: &Caller, request: ClientMessag
         ClientMessage::ApplyRestore => {
             friday.apply_restore()?;
             DaemonMessage::Ok
+        }
+        ClientMessage::GetCloud => cloud::reply(friday.cloud.view().await?),
+        ClientMessage::TurnOnCloud => cloud::reply(friday.cloud.turn_on().await?),
+        ClientMessage::TurnOffCloud { delete } => cloud::reply(friday.cloud.turn_off(delete).await?),
+        ClientMessage::CheckCloud => cloud::checked(&friday.cloud.check().await?),
+        ClientMessage::FindCloud => cloud::found(friday.cloud.find().await?),
+        ClientMessage::ListUnsent => cloud::unsent(friday.cloud.unsent().await?),
+        ClientMessage::TakeOverCloud { seen } => {
+            let taken = friday.cloud.take_over(Seen::parse(&seen)?).await?;
+            friday.apply_restore()?;
+            DaemonMessage::CloudTakenOver {
+                aside: taken.aside,
+                unsent: taken.unsent,
+            }
+        }
+        ClientMessage::ReplaceCloud { seen, delete_first } => {
+            cloud::reply(friday.cloud.replace(Seen::parse(&seen)?, delete_first).await?)
         }
         ClientMessage::ListDevices => devices::reply(friday.devices.view().await?),
         ClientMessage::PairDevice { name } => {

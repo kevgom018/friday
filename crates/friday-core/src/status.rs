@@ -6,7 +6,7 @@ use std::sync::{Arc, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use anyhow::Result;
 use friday_application::agent::Agent;
-use friday_application::ports::KeySource;
+use friday_application::ports::{KeySource, Models};
 use friday_application::web::WebService;
 use friday_domain::models::UsedUp;
 use friday_domain::settings::ProviderSettings;
@@ -28,6 +28,8 @@ enum State {
 #[derive(Clone)]
 pub struct Loaded {
     pub agent: Arc<Agent>,
+    /// The same without the local one that stands in. What Friday does by herself can wait for them.
+    pub usual_models: Models,
     pub web: Arc<WebService>,
     /// Where the key for searching the web was found.
     pub search_key: KeySource,
@@ -55,6 +57,8 @@ pub struct Status {
     /// The one that answers now.
     pub model: String,
     pub used_up: Vec<UsedUp>,
+    /// The usual one, if it couldn't be reached the last time and a local one answers.
+    pub unreachable: Option<String>,
     pub key: Option<KeySource>,
     pub search_key: Option<KeySource>,
 }
@@ -77,6 +81,13 @@ impl Assistant {
     pub fn web(&self) -> Option<Arc<WebService>> {
         match &self.read().state {
             State::Ready(loaded) => Some(loaded.web.clone()),
+            State::NotLoaded | State::Unavailable(_) => None,
+        }
+    }
+
+    pub fn usual_models(&self) -> Option<Models> {
+        match &self.read().state {
+            State::Ready(loaded) => Some(loaded.usual_models.clone()),
             State::NotLoaded | State::Unavailable(_) => None,
         }
     }
@@ -127,6 +138,7 @@ impl Friday {
             provider: String::new(),
             model: String::new(),
             used_up: Vec::new(),
+            unreachable: None,
             key: None,
             search_key: loaded.as_ref().map(|loaded| loaded.search_key),
         };
@@ -136,16 +148,18 @@ impl Friday {
             status.provider = provider.name().into();
             status.model = provider.model();
             status.used_up = provider.used_up();
+            status.unreachable = provider.unreachable();
             status.key = Some(provider.key_source());
             // It loads without a key, since a local server may not want one.
             let expects_key = settings.as_ref().is_ok_and(|settings| {
                 settings
-                    .provider(provider.name())
+                    .provider(&settings.default_provider)
                     .is_ok_and(ProviderSettings::expects_key)
             });
             if expects_key && provider.key_source() == KeySource::None {
                 status.state = AssistantState::NeedsSetup;
-                status.problem = Some(format!("no key is saved for `{}`", provider.name()));
+                let usual = settings.map(|settings| settings.default_provider).unwrap_or_default();
+                status.problem = Some(format!("no key is saved for `{usual}`"));
             }
         } else if let Ok(settings) = settings {
             status.model = settings

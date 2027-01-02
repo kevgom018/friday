@@ -631,6 +631,34 @@ test("the status says which model took over, and until when", async () => {
   await waitFor(() => expect(status.textContent).toMatch(/gemini-y.*gemini-x is used up until 4:00/));
 });
 
+test("a local model that stands in is named in the chat and in the status", async () => {
+  const friday = new FakeFriday();
+  start(friday, `/chats/${CHAT.id}`);
+  const status = await screen.findByRole("status", { name: "Friday’s status" });
+  await waitFor(() => expect(status.textContent).toMatch(/gemini-x/));
+  await friday.event({ kind: "turn_started", conversation: CHAT.id, text: "hi", source: "desktop" });
+  friday.status = { ...friday.status, provider: "ollama", model: "qwen3:8b", unreachable: "gemini-x" };
+  await friday.event({
+    kind: "stand_in",
+    conversation: CHAT.id,
+    model: "qwen3:8b",
+    instead_of: "gemini-x",
+  });
+  const said = (_: string, element: Element | null) =>
+    element?.tagName === "P" &&
+    element.textContent === "gemini-x can’t be reached, so qwen3:8b on this computer answers";
+  await screen.findByText(said);
+  await waitFor(() => expect(status.textContent).toMatch(/until gemini-x can be reached again/));
+});
+
+test("only a provider on this computer can stand in", async () => {
+  const friday = new FakeFriday();
+  const { user } = start(friday, "/settings");
+  await user.click(await screen.findByRole("button", { name: /When the internet is down/ }));
+  const offered = (await screen.findAllByRole("option")).map((option) => option.textContent);
+  expect(offered).toEqual(["Wait for it", "ollama (qwen3:8b)"]);
+});
+
 test("a provider that isn't set up doesn't block the rest", async () => {
   const friday = new FakeFriday();
   friday.status = { ...friday.status, state: "needs_setup", problem: "no key for gemini", key: "none" };

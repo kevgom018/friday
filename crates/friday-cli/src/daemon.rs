@@ -5,8 +5,8 @@ use friday_infrastructure::launch::{self, Launch};
 use friday_protocol::{AssistantState, ClientMessage, DaemonMessage, Event, KeySource, WorkItem};
 
 use crate::link::{Link, Place, expect_ok, unexpected};
-use crate::render::{dim, local_time, short};
-use crate::{backups, devices, integrations};
+use crate::render::{dim, local_time, short, stands_in};
+use crate::{backups, cloud, devices, integrations};
 
 pub async fn status(place: &Place) -> Result<()> {
     let Some(mut daemon) = Link::daemon(&place.socket).await? else {
@@ -20,11 +20,13 @@ pub async fn status(place: &Place) -> Result<()> {
             provider,
             model,
             used_up,
+            unreachable,
             version,
             protocol,
             search_key,
             planning,
             backup,
+            cloud,
             remote,
             ..
         } => {
@@ -33,6 +35,9 @@ pub async fn status(place: &Place) -> Result<()> {
                 AssistantState::Ready => {}
                 AssistantState::Loading => println!("Loading the model provider…"),
                 AssistantState::NeedsSetup => println!("Friday can't answer yet: {}", problem.unwrap_or_default()),
+            }
+            if let Some(usual) = &unreachable {
+                println!("note        {}; Friday keeps trying {usual}", stands_in(&model, usual));
             }
             for gone in &used_up {
                 println!(
@@ -54,6 +59,9 @@ pub async fn status(place: &Place) -> Result<()> {
             }
             if let Some(backup) = &backup {
                 println!("{}", backups::status_line(backup));
+            }
+            if let Some(cloud) = &cloud {
+                println!("{}", cloud::status_line(cloud));
             }
             if let Some(remote) = &remote {
                 println!("{}", devices::status_line(remote));
@@ -100,6 +108,11 @@ fn describe(event: &Event) -> Option<String> {
             source,
         } => said(conversation, format!("you ({source})> {text}")),
         Event::Text { conversation, text } => said(conversation, format!("friday> {text}")),
+        Event::StandIn {
+            conversation,
+            model,
+            instead_of,
+        } => said(conversation, dim(&stands_in(model, instead_of))),
         Event::ToolStarted {
             conversation,
             name,
@@ -166,6 +179,7 @@ fn describe(event: &Event) -> Option<String> {
         Event::PlanUpdated => "The plan changed; see `friday plan`.".into(),
         Event::DevicesUpdated => "Devices changed; see `friday devices`.".into(),
         Event::BackupsUpdated => "Backups changed; see `friday backup list`.".into(),
+        Event::CloudUpdated => "The cloud copy has news; see `friday cloud`.".into(),
         Event::SettingsUpdated => "The settings changed.".into(),
         Event::IntegrationUpdated { integration } => integrations::line(integration),
         Event::StatusUpdated { state } => match state {

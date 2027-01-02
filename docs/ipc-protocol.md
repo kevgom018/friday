@@ -30,7 +30,7 @@ Programs on this computer use a socket. A [paired device](#from-a-paired-device)
 
 | Client sends | Daemon replies |
 | --- | --- |
-| `chat` | `turn_started`, then any of `text_delta` / `text` / `tool_started` / `tool_finished` / `confirm_request` / `approval_resolved` / `rejected`, then `done`, `cancelled` or `error` |
+| `chat` | `turn_started`, then any of `stand_in` / `text_delta` / `text` / `tool_started` / `tool_finished` / `confirm_request` / `approval_resolved` / `rejected`, then `done`, `cancelled` or `error` |
 | `cancel_turn` | `ok` |
 | `list_conversations` | `conversations` |
 | `get_conversation` | `conversation` |
@@ -64,6 +64,11 @@ Programs on this computer use a socket. A [paired device](#from-a-paired-device)
 | `refresh_integration` | `integration` |
 | `get_backups`, `set_backups`, `make_backup` | `backups` |
 | `apply_restore` | `ok`, and then every connection closes |
+| `take_over_cloud` | `cloud_taken_over` |
+| `list_unsent` | `unsent` |
+| `get_cloud`, `turn_on_cloud`, `turn_off_cloud`, `replace_cloud` | `cloud` |
+| `find_cloud` | `cloud_found` |
+| `check_cloud` | `cloud_checked` |
 | `list_devices`, `set_remote`, `revoke_device` | `devices` |
 | `pair_device` | `pairing` |
 | `cancel_pairing` | `ok` |
@@ -110,6 +115,8 @@ The daemon replies, in order:
 {"type": "done", "text": "You have two things due: ..."}
 ```
 
+- `{"type": "stand_in", "model": "qwen3:8b", "instead_of": "gemini-helium"}` comes before the first answer of a model on
+  this computer, while the usual one can't be reached. At most once in a turn for the same pair.
 - `turn_started` always comes first and carries the full conversation id; keep it to
   continue the conversation.
 - `text_delta` is a piece of the text being written. The `text` that follows has the whole
@@ -437,8 +444,9 @@ page, send the last `id` as `before`.
 {"type": "get_settings"}
 {"type": "settings", "settings": {
   "location": "/Users/me/Library/Application Support/friday/friday.toml", "exists": true,
-  "default_provider": "gemini", "providers": [{"name": "gemini", "model": "gemini-helium", "fallback_models": ["gemini-3.8-flash"]}],
-  "private_provider": "ollama",
+  "default_provider": "gemini", "providers": [{"name": "gemini", "model": "gemini-helium", "fallback_models": ["gemini-3.8-flash"], "is_here": false},
+    {"name": "ollama", "model": "qwen3:8b", "fallback_models": [], "is_here": true}],
+  "private_provider": "ollama", "offline_provider": "ollama",
   "keys": [{"name": "gemini", "used_for": "model"}, {"name": "tavily", "used_for": "search"}],
   "assistant_name": "Friday", "user_name": "boss", "persona": null}}
 {"type": "update_settings", "default_provider": "claude", "models": {"claude": "claude-opus-5-5"},
@@ -446,8 +454,8 @@ page, send the last `id` as `before`.
 ```
 
 `update_settings` edits `friday.toml`, keeping its comments, and applies the change at once
-(running turns finish as they began). An empty string clears `private_provider`, `user_name` or
-`persona`. `fallback_models` replaces the whole list of a provider; a provider without that field can't have one. `planner` has the [preferences for planning](configuration.md#planner), and in an update
+(running turns finish as they began). An empty string clears `private_provider`, `offline_provider`, `user_name` or
+`persona`. Only a provider that `is_here`, on this computer, can be the `offline_provider`. `fallback_models` replaces the whole list of a provider; a provider without that field can't have one. `planner` has the [preferences for planning](configuration.md#planner), and in an update
 only those that change; an empty string in its `days` makes that day like the others. `keys` lists what a key can be saved for, not whether there is one.
 Unknown fields are refused: in particular a provider's address can only be changed in the
 file, because pointing a provider at another server would send it the user's key.
@@ -547,6 +555,43 @@ Restoring is mostly the client's work, because it replaces what the daemon runs 
 data folder, and sends `apply_restore`. The daemon replies `ok`, starts again with them, and answers on the same socket
 a moment later. With nothing ready it replies `error`.
 
+### get_cloud, turn_on_cloud, turn_off_cloud, check_cloud, find_cloud, replace_cloud, take_over_cloud, list_unsent
+
+```json
+{"type": "get_cloud"}
+{"type": "cloud", "cloud": {"state": "on", "is_whole": true, "waiting": 3, "arrived_at": "2027-01-12T15:00:00Z",
+ "problem": "Supabase can't be reached", "bytes": 61000000, "space": 500000000, "room": "plenty",
+ "has_connection": true, "has_passphrase": true}}
+{"type": "turn_off_cloud", "delete": false}
+{"type": "check_cloud"}
+{"type": "cloud_checked", "items": [{"what": "chats", "same": 40, "different": 0, "only_here": 0, "only_there": 0, "waiting": 1}]}
+{"type": "find_cloud"}
+{"type": "cloud_found", "found": {"here": [{"what": "chats", "count": 41}], "seen": "...",
+ "there": {"changed_at": "2027-01-12T15:00:00Z", "counts": [{"what": "chats", "count": 40}], "bytes": 61000000}}}
+{"type": "replace_cloud", "seen": "...", "delete_first": false}
+{"type": "take_over_cloud", "seen": "..."}
+{"type": "cloud_taken_over", "aside": "/.../before-takeover-20270112T150000Z"}
+{"type": "list_unsent"}
+{"type": "unsent", "items": [{"what": "tasks", "label": "Read chapter 4", "is_deleted": false, "count": 1}]}
+```
+
+The encrypted copy ([ADR 0047](decisions/0047-an-encrypted-copy-in-supabase.md)). `state` is `off`, `on`, `asks` (nothing is sent until the user
+decides) or `taken` (another computer has taken over), and `why` says why for the last two: `found`, `restored`, `set_back`, `claimed` or `cloned`. `is_whole` says whether
+everything arrived once, `waiting` how many changes are still to be sent, and `problem` why they can't be now. `room` is `plenty`, `filling`, `nearly_full` or `full`.
+
+Turning it on needs the passphrase of the backups and the connection in the keychain (`supabase`), which the client saves there before it
+sends `reload_credentials`. It replies at once, and the first copy follows in the background. If there's a copy already that isn't this
+computer's, the state becomes `asks`. `check_cloud` downloads the whole copy, so it takes a while, and replies `error` if anything in it was
+changed or is missing. What's `waiting` is no difference. `find_cloud` compares the two in counts; without `counts`, the passphrase doesn't open the one
+there. `replace_cloud` writes a new copy with a new key, and is refused if what's there isn't what the user `seen` any more.
+
+`take_over_cloud` downloads and checks the copy, and makes this computer the one that writes ([ADR 0048](decisions/0048-taking-over-on-another-computer.md)). It's refused if another computer took over since
+`seen`. If the passphrase here doesn't open the copy, the client first saves the right one in the keychain as `cloud-passphrase`, and sends `reload_credentials`. `aside` is the folder with what was here
+before, and `unsent` the file with what was never sent from here, if there was anything. Then the daemon starts again, as after `apply_restore`, so the connection closes.
+`list_unsent` is empty except while the state is `taken`. In `get_cloud`, `set_aside` is the file from the last time.
+
+While the state is `taken`, everything that changes something is answered with `error`, or with `rejected` during a turn.
+
 ### list_devices, set_remote, pair_device, cancel_pairing, revoke_device
 
 ```json
@@ -580,6 +625,7 @@ those.
 | `turn_started` | `conversation`, `text`, `source` | A client sent `chat` |
 | `text_delta` | `conversation`, `text` | A piece of the text being written |
 | `text` | `conversation`, `text` | A whole block of text; replaces the pieces |
+| `stand_in` | `conversation`, `model`, `instead_of` | `instead_of` can't be reached, so `model` on this computer answers |
 | `tool_started` | `conversation`, `name`, `input` | A tool began |
 | `tool_finished` | `conversation`, `name`, `ok` | A tool ended |
 | `confirm_requested` | `approval` (as in `list_approvals`) | A turn is waiting for a yes or no, from any client |
@@ -590,6 +636,7 @@ those.
 | `plan_updated` | | A block changed, or what's proposed |
 | `settings_updated` | | `friday.toml` was edited through the daemon |
 | `backups_updated` | | A backup was made or couldn't be, or how they're made changed |
+| `cloud_updated` | | Something about the cloud copy changed: read it again |
 | `devices_updated` | | A device was paired, connected, left or lost its access, or remote access changed |
 | `work_imported` | | An account's tasks were copied, and some are new or different |
 | `integration_updated` | `integration` (as in `list_integrations`) | Connected, disconnected, refreshed or failing |
@@ -619,11 +666,13 @@ Example:
 | `state` | `loading` (macOS may be asking about the key), `ready`, or `needs_setup`: everything but `chat` works |
 | `model` | The model that answers now |
 | `used_up` | Models that would answer first, if their requests for the day weren't used up: `[{"model": "...", "until": "..."}]`. Left out when there are none |
+| `unreachable` | The usual model, if it couldn't be reached the last time. Then `provider` and `model` are those on this computer that answer instead. Otherwise left out |
 | `problem` | What's missing, when `state` is `needs_setup` |
 | `key` | Where the key was found: `keychain`, `environment` or `none`. Missing until loaded |
 | `search_key` | The same, for the key to search the web |
 | `planning` | When Friday last looked at the plan for the night (`reviewed_at`), and what has to wait (`problem`) |
 | `backup` | Whether backups are made every night (`nightly`), when the last one was made (`made_at`), and why the last try didn't work (`problem`) |
+| `cloud` | How the cloud copy is doing: `state`, `waiting`, `arrived_at`, `problem` and `room`, as in `get_cloud`. Left out while it's off |
 | `remote` | Whether remote access is on, and the devices: as in `list_devices` |
 
 Answers at once, even while loading.
@@ -666,8 +715,9 @@ gives up on a device that's silent for 60. It closes with a code of its own:
 | 4003 | It sent something that isn't a message, or too much |
 
 **What it may not do** gets `error`: `update_settings`, `init_config`, `reload_credentials`, `connect_integration`,
-`preview_disconnect`, `disconnect_integration`, `choose_calendars`, `list_mail_accounts`, `choose_mail_account`, `set_plan_calendar`, and everything about backups and
-devices. It doesn't get the events `backups_updated` and `devices_updated`, and `status` leaves out `backup` and `remote`. The list
+`preview_disconnect`, `disconnect_integration`, `choose_calendars`, `list_mail_accounts`, `choose_mail_account`, `set_plan_calendar`, and everything about backups, the
+cloud copy and devices. It doesn't get the events `backups_updated`, `cloud_updated` and `devices_updated`. `status` leaves out `backup` and `remote`, and has `cloud` only
+if the copy is behind or the user has to do something. The list
 is in `crates/friday-core/src/permissions.rs`.
 
 ## Versioning
@@ -681,7 +731,7 @@ is in `crates/friday-core/src/permissions.rs`.
 | --- | --- |
 | 1 | Phase 1: `chat` with a client-chosen session name, `reset`, `status`. |
 | 2 | Phase 2: stored conversations (`turn_started`, `list_conversations`, `get_conversation`, `rename_conversation`, `archive_conversation`), `subscribe` and events, `protocol` in `status`; `reset` removed. |
-| 3 | Phase 3: approvals have ids and can be answered from any connection (`answer_approval` replaces `confirm`); turns outlive their client; `cancel_turn`, `text_delta`, work board, schedule, audit and settings requests; `status` has a `state`; a malformed line gets `error` instead of closing the connection. Added since: `delete_conversation`, `conversation_deleted`; in Phase 4 the integration requests, `integration_updated`, an optional `reason` on approvals and `confirm_request`, `private_provider` and `keys` in the settings, and `search_key` in `status`; in Phase 5 the requests about [the plan](#the-plan), `plan_updated`, `set_event_busy`, milestones (`parent_id` on goals) and study material (`material` on tasks), `planner` in the settings, and `planning` in `status`; `fallback_models` in the settings and `used_up` in `status`; after it, `plan_calendar` in `integration`, `place_task`, `sort_tasks` and `placed` on tasks, `list_leftovers`, `delete_leftover`, `answer_leftover`, `leftovers` and `asking` in the plan's `calendar`, `choose_calendars`, `preview_disconnect`, `disconnect_preview`, and `calendars` and `held_back` on integrations; in Phase 10 the requests about backups, `backups_updated`, and `backup` in `status`; paired devices: their requests, `devices_updated`, `remote` in `status`, `key` in `chat` and `already_started`, and `source` and `answered_by` in `list_audit`; `is_notified` on devices; `stops_plan_copy` in `disconnect_preview`; `list_mail_accounts`, `mail_accounts`, `choose_mail_account`, and `mail_account` on integrations. |
+| 3 | Phase 3: approvals have ids and can be answered from any connection (`answer_approval` replaces `confirm`); turns outlive their client; `cancel_turn`, `text_delta`, work board, schedule, audit and settings requests; `status` has a `state`; a malformed line gets `error` instead of closing the connection. Added since: `delete_conversation`, `conversation_deleted`; in Phase 4 the integration requests, `integration_updated`, an optional `reason` on approvals and `confirm_request`, `private_provider` and `keys` in the settings, and `search_key` in `status`; in Phase 5 the requests about [the plan](#the-plan), `plan_updated`, `set_event_busy`, milestones (`parent_id` on goals) and study material (`material` on tasks), `planner` in the settings, and `planning` in `status`; `fallback_models` in the settings and `used_up` in `status`; after it, `plan_calendar` in `integration`, `place_task`, `sort_tasks` and `placed` on tasks, `list_leftovers`, `delete_leftover`, `answer_leftover`, `leftovers` and `asking` in the plan's `calendar`, `choose_calendars`, `preview_disconnect`, `disconnect_preview`, and `calendars` and `held_back` on integrations; in Phase 10 the requests about backups, `backups_updated`, and `backup` in `status`; paired devices: their requests, `devices_updated`, `remote` in `status`, `key` in `chat` and `already_started`, and `source` and `answered_by` in `list_audit`; `is_notified` on devices; `stops_plan_copy` in `disconnect_preview`; `list_mail_accounts`, `mail_accounts`, `choose_mail_account`, and `mail_account` on integrations; in Phase 11 the requests about the cloud copy, `cloud_updated`, and `cloud` in `status`; `offline_provider` and `is_here` in the settings, `stand_in`, and `unreachable` in `status`. |
 
 ## Adding a message
 

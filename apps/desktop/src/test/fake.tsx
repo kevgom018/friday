@@ -12,6 +12,7 @@ import type {
   Block,
   CalendarEvent,
   ClientMessage,
+  Cloud,
   ConversationSummary,
   DaemonMessage,
   Device,
@@ -253,6 +254,17 @@ export class FakeFriday implements Transport, Host, Phone {
     made_at: AT,
     items: [{ name: "friday-20270105T070000Z.tar.age", made_at: "2027-01-05T07:00:00Z", bytes: 1_200_000 }],
   };
+  cloud: Cloud = {
+    state: "on",
+    is_whole: true,
+    waiting: 0,
+    arrived_at: AT,
+    bytes: 62_000_000,
+    space: 500_000_000,
+    room: "plenty",
+    has_connection: true,
+    has_passphrase: true,
+  };
   remote: Remote = {
     enabled: true,
     address: "https://mac.example",
@@ -260,6 +272,8 @@ export class FakeFriday implements Transport, Host, Phone {
     is_listening: true,
     devices: [IPAD],
   };
+  /** Whether this computer's passphrase is the one of the cloud copy. */
+  opensCopy = true;
   leftovers: Leftover[] = [];
   /** Google asks it about everything that's deleted. */
   question: Question | undefined;
@@ -268,8 +282,8 @@ export class FakeFriday implements Transport, Host, Phone {
     exists: true,
     default_provider: "gemini",
     providers: [
-      { name: "gemini", model: "gemini-x", fallback_models: [] },
-      { name: "ollama", model: "qwen3:8b", fallback_models: ["old"] },
+      { name: "gemini", model: "gemini-x", fallback_models: [], is_here: false },
+      { name: "ollama", model: "qwen3:8b", fallback_models: ["old"], is_here: true },
     ],
     keys: [
       { name: "gemini", used_for: "model" },
@@ -381,6 +395,51 @@ export class FakeFriday implements Transport, Host, Phone {
         this.backups = { ...this.backups, ...changes, ...(folder && { folder, is_chosen: true }) };
         return { type: "backups", backups: this.backups };
       }
+      case "get_cloud":
+        return { type: "cloud", cloud: this.cloud };
+      case "turn_on_cloud":
+      case "replace_cloud":
+        this.cloud = { ...this.cloud, state: "on", why: undefined };
+        return { type: "cloud", cloud: this.cloud };
+      case "turn_off_cloud":
+        this.cloud = { ...this.cloud, state: "off" };
+        return { type: "cloud", cloud: this.cloud };
+      case "take_over_cloud":
+        return {
+          type: "cloud_taken_over",
+          aside: "/scratch/before-takeover-20270106T000000Z",
+          unsent: "/scratch/unsent-20270106T000000Z.json",
+        };
+      case "list_unsent":
+        return {
+          type: "unsent",
+          items: [
+            { what: "tasks", label: "Read chapter 3", is_deleted: false, count: 1 },
+            { what: "messages", label: "Exam prep", is_deleted: false, count: 2 },
+            { what: "chats", is_deleted: true, count: 1 },
+          ],
+        };
+      case "check_cloud":
+        return {
+          type: "cloud_checked",
+          items: [
+            { what: "chats", same: 12, different: 0, only_here: 0, only_there: 0, waiting: 1 },
+            { what: "tasks", same: 4, different: 1, only_here: 0, only_there: 2, waiting: 0 },
+          ],
+        };
+      case "find_cloud":
+        return {
+          type: "cloud_found",
+          found: {
+            there: {
+              changed_at: AT,
+              ...(this.opensCopy && { counts: [{ what: "chats", count: 12 }] }),
+              bytes: 62_000_000,
+            },
+            here: [{ what: "chats", count: 3 }],
+            seen: "1:abc",
+          },
+        };
       case "list_devices":
         return { type: "devices", remote: this.remote };
       case "set_remote": {
@@ -556,6 +615,17 @@ export class FakeFriday implements Transport, Host, Phone {
     this.hosted.push(`save a passphrase (${passphrase.length} characters)`);
     this.backups = { ...this.backups, has_passphrase: true };
     await this.request({ type: "reload_credentials" });
+  }
+
+  async cloudScript(password: string, again: string) {
+    if (password !== again) throw new Failure("failed", "the two aren't the same; type it again");
+    this.hosted.push(`make a script (${password.length} characters)`);
+    return "-- the script";
+  }
+
+  async cloudPassphrase(passphrase?: string) {
+    this.hosted.push(passphrase ? `copy's passphrase (${passphrase.length} characters)` : "forget it");
+    this.opensCopy = passphrase === "otters";
   }
 
   async openBackup(file: string, passphrase: string) {

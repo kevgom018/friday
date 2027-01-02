@@ -20,6 +20,10 @@ npm run check      # lint, typecheck and tests
 npm run format     # fix formatting
 ```
 
+The tests of the cloud copy start a Postgres in Docker, with the official `postgres:17` image, on a port of `127.0.0.1`. The container
+is called `friday-test-postgres` and removes itself ten minutes after its last use. Without Docker these tests end at once and pass. To be
+sure that they ran, set `FRIDAY_NEEDS_DOCKER=1`, as CI does on Linux.
+
 CI runs all of these on macOS and Linux, and they must pass. Run them before every commit.
 On Linux, building the workspace needs the packages listed in
 [operations.md](operations.md#install).
@@ -170,6 +174,12 @@ during a test to have it closed, refusing or hanging; what it was asked is in th
 `mail.applescript`: tests only compile that one, on a Mac, and check that it changes nothing. After you change the script, run
 `fridayd check-mail` ([how](operations.md#connect-mail-on-this-mac)) on your own account, with its owner's permission.
 
+### Test without internet
+
+`Scratch::with_local_model` puts the usual model and the private one at the other end of a `Line` that a test can `cut`, and adds a third
+on this computer that stands in. `Script::show` makes the pretend server Ollama, and says what it tells about its models.
+`Supabase::cut` does the same to the line of the cloud copy. `fridayd/tests/offline.rs` cuts both.
+
 ### Test something that uses the web
 
 `friday-testkit` answers searches at `POST /search` with what the `Script` was given, and never
@@ -196,8 +206,10 @@ Most servers speak the OpenAI chat-completions API: add a `[providers.NAME]` ent
 
 1. Add `NNNN_description.sql` to `crates/friday-infrastructure/src/sqlite/migrations/` and
    append it to `MIGRATIONS` in `sqlite/mod.rs`. Never edit a shipped migration.
-2. Update the repositories and their tests; `migrations_apply_once` covers the mechanics.
-3. Update [data-model.md](data-model.md), including its version table.
+2. A new table goes in `COPIED` or `KEPT` in `sqlite/cloud.rs`: does the encrypted copy have it? A copied
+   one needs three triggers, which a test spells out. Never `INSERT OR REPLACE` into one.
+3. Update the repositories and their tests; `migrations_apply_once` covers the mechanics.
+4. Update [data-model.md](data-model.md), including its version table.
 
 ### Change the daemon protocol
 

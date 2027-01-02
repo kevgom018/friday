@@ -16,6 +16,7 @@ use tokio::time::timeout;
 
 use super::guard::{Guard, Inside};
 use super::{read_at_most, text};
+use crate::llm::CONNECT;
 
 const MOST_REDIRECTS: usize = 5;
 /// For the whole fetch, redirects included.
@@ -42,6 +43,7 @@ impl HttpPageReader {
     pub(super) fn with(guard: Guard) -> Result<Self> {
         Ok(Self {
             http: Client::builder()
+                .connect_timeout(CONNECT)
                 .dns_resolver(Arc::new(guard))
                 // A proxy would do the resolving and connecting, unchecked.
                 .no_proxy()

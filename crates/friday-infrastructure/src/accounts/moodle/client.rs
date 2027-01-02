@@ -13,6 +13,7 @@ use serde_json::Value;
 
 use super::Site;
 use crate::accounts::how_to_sign_in;
+use crate::llm::CONNECT;
 
 const PATIENCE: Duration = Duration::from_secs(30);
 const LARGEST_ANSWER: usize = 20 * 1024 * 1024;
@@ -65,6 +66,7 @@ pub struct Client {
 impl Client {
     pub fn new(site: Site, token: String) -> Result<Self> {
         let http = reqwest::Client::builder()
+            .connect_timeout(CONNECT)
             .timeout(PATIENCE)
             // Following one could send the token somewhere else.
             .redirect(Policy::none())
@@ -86,10 +88,13 @@ impl Client {
         ];
         form.extend_from_slice(input);
         let request = self.http.post(self.site.page("webservice/rest/server.php")).form(&form);
-        let mut response = request.send().await.map_err(|err| match err.is_timeout() {
-            true => anyhow!("Moodle didn't answer in time; Friday will try again later"),
-            false => anyhow!("Friday couldn't reach Moodle; check the internet connection"),
-        })?;
+        let mut response = request
+            .send()
+            .await
+            .map_err(|err| match err.is_timeout() && !err.is_connect() {
+                true => anyhow!("Moodle didn't answer in time; Friday will try again later"),
+                false => anyhow!("Friday couldn't reach Moodle; check the internet connection"),
+            })?;
         match response.status() {
             StatusCode::OK => {}
             status if status.is_server_error() => {

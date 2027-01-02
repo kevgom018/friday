@@ -84,6 +84,7 @@ impl PlanService {
                 messages: &[Message::user(vec![ContentBlock::Text { text: item.to_string() }])],
                 tools: &[],
                 max_tokens: MAX_TOKENS,
+                on_stand_in: None,
             })
             .await
             .context(NoAnswer)?;

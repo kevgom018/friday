@@ -460,8 +460,8 @@ async fn settings_apply_at_once_and_never_include_addresses() {
     assert_eq!(
         before["settings"]["providers"],
         json!([
-            {"name": "fake", "model": "fake-1", "fallback_models": []},
-            {"name": "private", "model": "private-1", "fallback_models": []}
+            {"name": "fake", "model": "fake-1", "fallback_models": [], "is_here": true},
+            {"name": "private", "model": "private-1", "fallback_models": [], "is_here": true}
         ])
     );
     let edit = json!({"type": "update_settings", "models": {"fake": "fake-2"}, "user_name": "boss"});

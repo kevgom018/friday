@@ -25,6 +25,7 @@ use tokio::time::timeout;
 use url::Url;
 
 use super::{Purpose, how_to_sign_in};
+use crate::llm::CONNECT;
 
 const PATIENCE: Duration = Duration::from_secs(30);
 /// How long the user has to agree in the browser.
@@ -338,7 +339,10 @@ struct Http(reqwest::Client);
 impl Http {
     fn new() -> Result<Self> {
         // Following a redirect could send a secret somewhere else.
-        let client = reqwest::Client::builder().timeout(PATIENCE).redirect(Policy::none());
+        let client = reqwest::Client::builder()
+            .connect_timeout(CONNECT)
+            .timeout(PATIENCE)
+            .redirect(Policy::none());
         Ok(Self(client.build()?))
     }
 }

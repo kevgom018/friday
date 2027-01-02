@@ -20,6 +20,7 @@ use crate::sqlite::Database;
 use crate::{files, secrets};
 
 pub use archive::Contents;
+pub(crate) use archive::{NOTES, SETTINGS};
 
 /// What the passphrase is saved as in the keychain.
 pub const PASSPHRASE: &str = "backup-passphrase";

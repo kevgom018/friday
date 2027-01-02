@@ -26,5 +26,6 @@ base64.workspace = true
 chrono.workspace = true
 friday-testkit.workspace = true
 p256.workspace = true
+rusqlite.workspace = true
 tokio-tungstenite.workspace = true
 web-push-native.workspace = true

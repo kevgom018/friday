@@ -52,6 +52,7 @@ api_key_env = "GEMINI_API_KEY"
 | --- | --- | --- |
 | `default_provider` | `"gemini"` | The provider Friday uses. Must name an entry under `[providers]`, or loading fails. |
 | `private_provider` | none | The provider for conversations with private content in them, such as email or grades. Without it, that's `default_provider` too. If it fails, Friday doesn't fall back to the other one ([ADR 0023](decisions/0023-private-conversations.md)). |
+| `offline_provider` | none | The provider that answers while the one that should can't be reached, also in private conversations. Its `base_url` has to be on this computer (`localhost`, `127.0.0.1` or `[::1]`), and its model can't be one of Ollama's cloud, or loading fails. Without it, Friday waits for the internet ([ADR 0049](decisions/0049-a-local-model-without-internet.md), [setting it up](operations.md#a-local-model-for-when-the-internet-is-down)). |
 
 ### [assistant]
 
@@ -164,6 +165,17 @@ Change it with `friday backup on` and `off`, or in Settings → Backups.
 
 With `FRIDAY_DATA_DIR` set, the usual folder is `backups` in there.
 
+### [cloud]
+
+The encrypted copy in Supabase ([setting it up](operations.md#the-cloud-copy)). Whether it's on isn't here but in the database, since it
+says what this computer has sent: `friday cloud on` and `off`, or Settings → Cloud copy.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `space_mb` | `500` | How big the database there may get, at least 100. 500 is Supabase's Free plan. Friday warns at 60 % and 80 %, and at 95 % sends only deletions. |
+| `connection_env` | `"FRIDAY_SUPABASE"` | An environment variable with the connection string, for computers without a keychain. |
+| `certificate` | none | A file with the certificate of the server's authority, for a Postgres that isn't Supabase's. Friday has Supabase's. The server's certificate is always checked. |
+
 ### [remote]
 
 Change it with `friday remote on` and `off`, or in Settings → Devices. [Setting it up](operations.md#use-friday-from-your-phone)
@@ -223,7 +235,10 @@ Or in the app: **Settings → Keys**.
 | `google` | Google Calendar and Gmail. The same | Phase 4 |
 | `google-client` | The Google Cloud client you created. It stays after disconnecting; `friday auth remove google-client` removes it | Phase 4 |
 | `outlook` | UPR Outlook: the calendar link, or Microsoft's sign-in. As `moodle` | Phase 4 |
-| `backup-passphrase` | Backups. **Keep it somewhere else too**: without it they can't be opened. `friday backup passphrase` changes it | Phase 10 |
+| `cloud-copy-key` | The cloud copy. Friday makes this key herself, and the copy has it too, encrypted with your passphrase | Phase 11 |
+| `backup-passphrase` | Backups and the cloud copy. **Keep it somewhere else too**: without it they can't be opened. `friday backup passphrase` changes it | Phase 10 |
+| `cloud-passphrase` | The passphrase of a copy that this computer is taking over, if it isn't the one here. Becomes `backup-passphrase` when that's done | Phase 11 |
+| `supabase` | The connection of the cloud copy, with the password of the role `friday_copy` | Phase 11 |
 | `outlook-client` | The client you registered with Microsoft. As `google-client` | Phase 4 |
 
 On macOS, look for them in the Keychain Access app (search "friday"). The first time

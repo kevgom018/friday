@@ -75,7 +75,7 @@ test("nothing is offered that Friday would refuse a phone", async () => {
     .getAllByRole("button")
     .map((button) => button.getAttribute("aria-label") ?? button.textContent);
   for (const name of names) expect(name).toMatch(/^(Refresh .*|Old events|.*Appearance)$/);
-  for (const heading of ["Assistant", "Planning", "Keys", "Devices", "Backups"]) {
+  for (const heading of ["Assistant", "Planning", "Keys", "Devices", "Backups", "Cloud copy"]) {
     expect(screen.queryByRole("heading", { name: heading })).toBeNull();
   }
   within(screen.getByRole("listitem", { name: "Mail on your Mac" })).getByText(/Reading School/);

@@ -1,7 +1,7 @@
 //! The agent loop: send the conversation to the model, run the tools it asks for,
 //! send the results back, and repeat until it answers.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use anyhow::{Result, bail};
 use chrono::Local;
@@ -11,6 +11,7 @@ use friday_domain::assistant::{FinishedTurn, NextStep, ToolCall, Turn, TurnedDow
 use friday_domain::audit::{AuditLog, AuditOutcome, ToolRecord};
 use friday_domain::conversations::{ConversationId, PrivateSources};
 use friday_domain::messages::{ContentBlock, Message, RUNTIME_CONTEXT_TAG, is_runtime_context};
+use friday_domain::models::StandIn;
 use friday_domain::settings::AssistantSettings;
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
@@ -41,6 +42,8 @@ pub enum AgentEvent {
         approval: Approval,
         decision: Option<Decision>,
     },
+    /// The usual model can't be reached, so one on this computer answers.
+    StandIn(StandIn),
     Usage(Usage),
 }
 
@@ -66,6 +69,8 @@ impl std::error::Error for Stopped {}
 pub struct Outcome {
     pub turn: FinishedTurn,
     pub private: PrivateSources,
+    /// The provider that answered last.
+    pub provider: String,
 }
 
 /// A turn that ended without an answer.
@@ -75,6 +80,8 @@ pub struct FailedTurn {
     /// the user stopped the turn, or if the same request can't work a second time.
     pub progress: Vec<Message>,
     pub private: PrivateSources,
+    /// The provider that answered last, or would have.
+    pub provider: String,
 }
 
 /// What a turn is for.
@@ -178,10 +185,13 @@ impl Agent {
             }
             Task::CarryOn => Turn::resume(context, runtime, max_steps),
         };
-        match self.work(&mut turn, &mut place, observer, stop).await {
+        let mut provider = self.models.for_content(&place.private).name().to_string();
+        let result = self.work(&mut turn, &mut place, &mut provider, observer, stop).await;
+        match result {
             Ok(()) => Ok(Outcome {
                 turn: turn.finish(),
                 private: place.private,
+                provider,
             }),
             Err(error) => Err(FailedTurn {
                 progress: match error.is::<Stopped>() || error.is::<TurnedDown>() {
@@ -189,6 +199,7 @@ impl Agent {
                     false => turn.progress(),
                 },
                 private: place.private,
+                provider,
                 error,
             }),
         }
@@ -200,6 +211,7 @@ impl Agent {
         &self,
         turn: &mut Turn,
         place: &mut ToolContext,
+        answered_by: &mut String,
         observer: &dyn TurnObserver,
         stop: &CancellationToken,
     ) -> Result<()> {
@@ -207,13 +219,23 @@ impl Agent {
         let registry = self.toolbox.added_to(&self.tools);
         let tools = registry.specs();
         let on_text = |piece: &str| observer.event(AgentEvent::TextDelta(piece.to_string()));
+        let mut announced = None;
         loop {
             turn.take_step()?;
+            let stand_in = Mutex::new(None);
+            let on_stand_in = |found: StandIn| {
+                // Once is enough, however many steps the turn has.
+                if announced.as_ref() != Some(&found) {
+                    observer.event(AgentEvent::StandIn(found.clone()));
+                }
+                *stand_in.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(found);
+            };
             let request = ChatRequest {
                 system: &self.system_prompt,
                 messages: turn.messages(),
                 tools: &tools,
                 max_tokens: self.settings.max_tokens,
+                on_stand_in: Some(&on_stand_in),
             };
             // Chosen again at every step: a tool may just have brought in something private.
             let provider = self.models.for_content(&place.private);
@@ -222,6 +244,12 @@ impl Agent {
                 () = stop.cancelled() => bail!(Stopped),
             };
             observer.event(AgentEvent::Usage(response.usage));
+            let stood_in = stand_in.into_inner().unwrap_or_else(|poisoned| poisoned.into_inner());
+            *answered_by = match &stood_in {
+                Some(local) => local.provider.clone(),
+                None => provider.name().into(),
+            };
+            announced = stood_in.or(announced);
 
             let mut content = response.content;
             // The Claude API rejects empty text blocks in a request.

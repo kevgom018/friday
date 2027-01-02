@@ -1,6 +1,6 @@
 # 0023. A conversation with private content in it stays private
 
-- **Status**: Accepted (Phase 4)
+- **Status**: Accepted (Phase 4); changed by [ADR 0049](0049-a-local-model-without-internet.md): a model on this computer may stand in
 - **Date**: 2026-12-30
 - **Requirements**: FR-10, FR-24, FR-25, FR-27, NFR-4
 
@@ -25,7 +25,8 @@ model at home.
 - `private_provider` in `friday.toml` optionally names the model provider for these
   conversations. Friday switches as soon as a tool brings private content in, before any model
   sees it, and titles follow the same rule. If that provider fails, the turn fails; it never
-  falls back to the usual one.
+  falls back to the usual one. (Since ADR 0049, a model on this computer can stand in for it
+  while it can't be reached, if the user turned that on.)
 
 ## Consequences
 

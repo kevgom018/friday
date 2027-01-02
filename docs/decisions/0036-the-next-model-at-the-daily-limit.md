@@ -22,7 +22,7 @@ times, as before. Google answers both with status 429, and even for a used-up da
 seconds. The name of the allowance (`quotaId`) tells them apart.
 
 **Only within one provider.** Private content never goes to another company because an allowance ran out
-([ADR 0023](0023-private-conversations.md)).
+([ADR 0023](0023-private-conversations.md)). Without a connection, [ADR 0049](0049-a-local-model-without-internet.md) applies instead.
 
 **The user can see it.** `friday status` and the app name the model that answers now, and which are used up until
 when.

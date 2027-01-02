@@ -21,6 +21,7 @@ use p256::ecdsa::{Signature, SigningKey};
 use reqwest::{Client, StatusCode, redirect};
 use serde_json::{Value, json};
 
+use crate::llm::CONNECT;
 use crate::secrets;
 
 /// The keychain's name for the signing key. It has to stay the same: devices take notifications from
@@ -54,6 +55,7 @@ pub struct WebPush {
 impl WebPush {
     pub fn new(secrets: Arc<dyn SecretStore>, clock: Arc<dyn Clock>) -> Result<Self> {
         let http = Client::builder()
+            .connect_timeout(CONNECT)
             .timeout(PATIENCE)
             // Only the service that was checked gets it.
             .redirect(redirect::Policy::none())

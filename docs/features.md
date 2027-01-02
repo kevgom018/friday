@@ -51,7 +51,7 @@ each thing is done in the app, to see that it sends these messages.
 | Move a planned block | `friday plan move ab12 --start 2027-01-15T16:00 --minutes 60` | Schedule → drag a block or its edge, or a block → Move | `move_block` |
 | See everything Friday did, filtered and page by page | `friday audit`<br>`friday audit --outcome declined --conversation ab12 --before 40 -n 10` | Audit, filters, Show older | `list_audit` |
 | See the settings and where they are | `friday settings show`<br>`friday config path` | Settings | `get_settings` |
-| Change provider, provider for private content, model, names, persona, and how to plan | `friday settings set --provider claude --private-provider ollama --model claude-x --fallback-models claude-y,claude-z --name Friday --user-name boss --persona ''`<br>`friday settings set --study-hours 09:00-21:00 --study-on sat=10:00-14:00 --study-on sun=off --longest-block 90 --shortest-block 30 --break 15 --daily-limit 180 --buffer 24 --suggest off` | Settings | `update_settings` |
+| Change provider, provider for private content, the one for when the internet is down, model, names, persona, and how to plan | `friday settings set --provider claude --private-provider ollama --offline-provider ollama --model claude-x --fallback-models claude-y,claude-z --name Friday --user-name boss --persona ''`<br>`friday settings set --study-hours 09:00-21:00 --study-on sat=10:00-14:00 --study-on sun=off --longest-block 90 --shortest-block 30 --break 15 --daily-limit 180 --buffer 24 --suggest off` | Settings | `update_settings` |
 | Create the annotated friday.toml | `friday config init` | Settings → Create friday.toml (when there is none) | `init_config` |
 | Save a key in the OS keychain, for a model provider or web search | `friday auth set gemini`<br>`friday auth set tavily` | Settings → Keys → Save | `reload_credentials` |
 | Remove a saved key | `friday auth remove gemini` | Settings → Keys → Remove | `reload_credentials` |
@@ -65,8 +65,16 @@ each thing is done in the app, to see that it sends these messages.
 | See your backups, and how the last one went | `friday backup list` | Settings → Backups | `get_backups` |
 | Make an encrypted backup now | `friday backup` | Settings → Backups → Back up now | `make_backup` |
 | Back up every night or stop, and choose the folder and how many to keep | `friday backup on --folder ~/Documents/Friday --keep 7`<br>`friday backup off` | Settings → Backups → Back up every night, Folder, Keep | `set_backups` |
-| Choose the passphrase that backups are encrypted with | `friday backup passphrase` | Settings → Backups → Choose a passphrase | `reload_credentials` |
+| Choose the passphrase that backups and the cloud copy are encrypted with | `friday backup passphrase` | Settings → Backups → Choose a passphrase | `reload_credentials` |
 | Go back to a backup, on this computer or another one | `friday restore friday-20270112T070000Z.tar.age` | Settings → Backups → Restore | `apply_restore` |
+| See how the encrypted copy in the cloud is doing | `friday cloud` | Settings → Cloud copy | `get_cloud` |
+| Get the script that prepares your Supabase project, and save the connection | `friday cloud script`<br>`friday auth set supabase` | Settings → Cloud copy → Set up | `reload_credentials` |
+| Keep an encrypted copy of everything in Supabase | `friday cloud on` | Settings → Cloud copy → Keep a copy in the cloud | `turn_on_cloud` |
+| Stop sending to the cloud copy, and delete it there if you want | `friday cloud off`<br>`friday cloud off --delete --yes` | Settings → Cloud copy → Keep a copy in the cloud, Delete the copy | `turn_off_cloud` |
+| Download the cloud copy, and see whether it has exactly what's here | `friday cloud check` | Settings → Cloud copy → Check the copy | `check_cloud` |
+| Compare the cloud copy with what's here, and write a new one with a new key | `friday cloud replace --yes`<br>`friday cloud replace --delete-first --yes` | Settings → Cloud copy → Write a new copy | `find_cloud`, `replace_cloud` |
+| Go on with the cloud copy on this computer, so that the other one only reads | `friday cloud take-over --yes` | Settings → Cloud copy → Take over | `find_cloud`, `take_over_cloud` |
+| See what this computer hadn't sent when another one took over | `friday cloud unsent` | Settings → Cloud copy → What wasn't sent | `list_unsent` |
 | See whether your phone can reach Friday, and which devices may | `friday remote`<br>`friday devices` | Settings → Devices | `list_devices` |
 | Turn remote access on or off | `friday remote on --address https://mac.example --port 7433`<br>`friday remote off` | Settings → Devices → Let my devices reach Friday | `set_remote` |
 | Pair a device with a code, or take the code back | `friday devices add iPhone`<br>`friday devices cancel` | Settings → Devices → Pair a device | `pair_device`, `cancel_pairing` |
@@ -330,6 +338,24 @@ friday status                                                               # wh
 
 In the app it's Settings → Assistant → After its daily limit, and the status at the bottom left.
 
+### A local model when the internet is down
+
+*FR-66, NFR-4.* Off by default. A model on this computer, such as Ollama's, answers while the usual one can't be
+reached, also in private conversations ([ADR 0049](decisions/0049-a-local-model-without-internet.md),
+[how to set it up](operations.md#a-local-model-for-when-the-internet-is-down)):
+
+```sh
+friday settings set --offline-provider ollama    # "" waits for the internet
+friday status                                    # which one answers now
+```
+
+In the app it's Settings → Assistant → When the internet is down. The chat says when the local model answers, and the
+status until when. Friday keeps trying the usual model, and goes back to it by herself. No tool runs twice because of the change, and
+nothing that you've already read is said again. A busy model, a daily limit or a wrong key don't count.
+
+Without internet you can also read and change everything else as always. Searching the web and refreshing accounts fail within
+seconds, and say why.
+
 Provider-specific details are handled for you: Gemini's thought signatures are sent
 back, Claude's thinking blocks are preserved, and a conversation can switch providers.
 
@@ -456,7 +482,7 @@ comes from.
 *NFR-4.* When content from an account or another integration is in a conversation, Friday asks before each
 web search in it and shows the exact words, and before giving it to another integration. You
 can choose another model provider for such conversations, such as Ollama on this computer
-(Settings → For private content). See [ADR 0023](decisions/0023-private-conversations.md).
+(Settings → For private content), and a model on this computer can stand in when that one can't be reached. See [ADR 0023](decisions/0023-private-conversations.md).
 
 ### Install and update in one command
 
@@ -486,6 +512,49 @@ In the app it's all under **Settings → Backups**.
   to your accounts. Writing the plan to Google Calendar is off until you turn it on again.
 - `friday status` and the app say when the last one was made, and what went wrong if it wasn't.
 - Before an update changes the database, Friday also keeps a copy of it beside the original.
+
+### The cloud copy
+
+*FR-63, NFR-15.* An encrypted copy of all that, in your own Supabase project, a few seconds after something changes
+([ADR 0047](decisions/0047-an-encrypted-copy-in-supabase.md)). Off until you turn it on; [setting it up](operations.md#the-cloud-copy) takes a few steps
+in Supabase.
+
+```sh
+friday cloud script            # makes the script for your project, with a password you choose
+friday auth set supabase       # the connection, typed hidden
+friday cloud on
+friday cloud                   # how it's doing; also in `friday status`
+friday cloud check             # downloads the copy, and compares every record
+friday cloud replace           # compares both, and writes a new copy with a new key
+friday cloud take-over         # goes on with the copy on this computer
+friday cloud unsent            # what this computer hadn't sent when another one took over
+friday cloud off               # stops sending; --delete also deletes it there
+```
+
+In the app it's under **Settings → Cloud copy**.
+
+- **Friday doesn't need it.** She reads and writes only on this computer, so she's as fast as before, and works without internet.
+  Changes wait and go out later, and stopping her halfway loses and repeats nothing.
+- **Nobody can read it there**, not Supabase and not you. It has the passphrase of your backups; without that, it's lost.
+- It has your chats, work board, schedule, plan, audit log, notes and settings. It doesn't have keys, sign-ins, paired devices, or the account in
+  the Mail app.
+- Deleting a chat deletes it there too.
+- If there's no connection, or the project is paused or full, `friday status` and the app say so, and Friday goes on trying. She warns
+  you long before the space runs out.
+- **After restoring a backup**, nothing is sent until you decide: the copy may be newer than the backup. `friday cloud replace` or **Compare
+  both** shows how much is on each side first.
+- **Your backups stay as they are.** The copy has what you have now, mistakes included; backups have earlier days.
+- If you copy Friday's folder to another computer, that one notices that it's a copy, and doesn't write until it takes over.
+
+*FR-64, NFR-8.* **Another computer can take over** ([ADR 0048](decisions/0048-taking-over-on-another-computer.md)). It shows what's in the copy, asks, downloads and checks
+everything, and goes on with the same chats, board, plans, notes and settings; [how to do it](operations.md#take-over-on-another-computer).
+
+- **Only one computer writes at a time.** From then on the one before only reads, and Supabase itself refuses what it sends. Nothing runs there by itself any more: no
+  imports, no nightly review, no backups, and nothing in Google Calendar.
+- **It says what happened**, still shows everything it had, and lists what it hadn't sent. Nothing is merged: that stays there for you to read.
+- **It can take over again.** What it hadn't sent goes to a file first, which Friday never deletes.
+- What was on a computer before it took over is moved aside, not deleted.
+- Keys, sign-ins, the phone, the account in the Mail app, and writing to Google Calendar have to be set up again on the new computer.
 
 ### Devices
 
@@ -531,7 +600,6 @@ Service; `friday auth remove <name>` deletes it.
 
 | Feature | Phase | Requirements |
 | --- | --- | --- |
-| **Cloud storage** on Supabase Postgres, with a one-command migration; move the daemon to another machine without losing anything | 11 | FR-63, FR-64, NFR-15 |
 | **Voice**: wake word, local speech-to-text and text-to-speech, female voice | 6 | FR-42, NFR-4 |
 | Morning briefing, reminders, menu-bar icon, Today view | 7 | FR-34, FR-43 |
 | Long-term memory across conversations | 7 | FR-52 |

@@ -1,6 +1,6 @@
 # 0015. Move storage to Supabase Postgres
 
-- **Status**: Accepted (Phase 11); supersedes [0008](0008-sqlite-local-storage.md) from Phase 11
+- **Status**: Superseded by [0047](0047-an-encrypted-copy-in-supabase.md), before it was built
 - **Date**: 2026-12-29
 - **Requirements**: FR-62, FR-63, FR-64, NFR-4, NFR-8, NFR-15
 

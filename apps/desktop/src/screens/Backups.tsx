@@ -221,7 +221,9 @@ function Restore({ host, name, onClose }: SheetProps & { name: string }) {
           <Action
             tone="danger"
             isDisabled={busy}
-            onPress={() => run(async () => setRestored(await host.restoreBackup()))}
+            onPress={() =>
+              run(async () => setRestored({ from: "backup", folder: await host.restoreBackup() }))
+            }
           >
             {busy ? "Restoring…" : "Restore"}
           </Action>
@@ -268,13 +270,25 @@ export function Restored() {
   const { restored, setRestored } = useFriday();
   if (!restored) return null;
   const close = () => setRestored(undefined);
+  const { from, folder, unsent } = restored;
+  const isBackup = from === "backup";
   return (
-    <Sheet title="Restored" onClose={close}>
-      <p>Friday has what was in the backup. What was here before is in this folder:</p>
-      <p className="mono hint">{restored}</p>
+    <Sheet title={isBackup ? "Restored" : "This computer has taken over"} onClose={close}>
       <p>
-        On another computer, save your keys again and sign in to your accounts. Writing the plan to Google
-        Calendar is off until you turn it on again.
+        Friday has what was in the {isBackup ? "backup" : "cloud copy"}. What was here before is in this
+        folder:
+      </p>
+      <p className="mono hint">{folder}</p>
+      {unsent && (
+        <>
+          <p>What was never sent from here is in this file, which Friday never deletes:</p>
+          <p className="mono hint">{unsent}</p>
+        </>
+      )}
+      <p>
+        On another computer, save your keys again and sign in to your accounts.{" "}
+        {!isBackup && "Pair your phone again, choose the Mail account, and look at where backups go. "}
+        Writing the plan to Google Calendar is off until you turn it on again.
       </p>
       <footer>
         <Action tone="primary" onPress={close}>

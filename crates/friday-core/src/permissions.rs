@@ -1,8 +1,11 @@
-//! What a paired device may do. Keys, accounts, settings, devices and backups stay on the computer
+//! What a paired device may do. Keys, accounts, settings, devices, backups and the cloud copy stay on the computer
 //! that Friday runs on (docs/decisions/0042-paired-devices.md). Hiding a button isn't enough: whoever
 //! has the phone can send anything, so it's refused here.
 //!
-//! Both lists name every message, without a `_` that would let new ones through. A new message
+//! After another computer has taken over from the cloud copy, this one only reads
+//! (docs/decisions/0048-taking-over-on-another-computer.md). [`changes_something`] has what's refused then.
+//!
+//! All lists name every message, without a `_` that would let new ones through. A new message
 //! doesn't compile until someone has decided.
 
 use friday_domain::ClientSource;
@@ -127,6 +130,15 @@ fn device_may_send(message: &ClientMessage) -> bool {
         | ClientMessage::SetBackups(_)
         | ClientMessage::MakeBackup
         | ClientMessage::ApplyRestore
+        // The cloud copy. What a device may know of it is in `status`.
+        | ClientMessage::GetCloud
+        | ClientMessage::TurnOnCloud
+        | ClientMessage::TurnOffCloud { .. }
+        | ClientMessage::CheckCloud
+        | ClientMessage::TakeOverCloud { .. }
+        | ClientMessage::ListUnsent
+        | ClientMessage::FindCloud
+        | ClientMessage::ReplaceCloud { .. }
         // Devices: one that was stolen must not let another in, or keep itself in.
         | ClientMessage::ListDevices
         | ClientMessage::PairDevice { .. }
@@ -136,11 +148,90 @@ fn device_may_send(message: &ClientMessage) -> bool {
     }
 }
 
+/// Whether it's only for the computer that writes. The others still read, hand the copy on to themselves,
+/// restore a backup, and keep their own doors shut.
+pub fn changes_something(message: &ClientMessage) -> bool {
+    match message {
+        ClientMessage::CancelTurn { .. }
+        | ClientMessage::ListConversations { .. }
+        | ClientMessage::GetConversation { .. }
+        | ClientMessage::ListApprovals
+        | ClientMessage::ListWork { .. }
+        | ClientMessage::ListSchedule { .. }
+        | ClientMessage::GetPlan { .. }
+        | ClientMessage::ListLeftovers
+        | ClientMessage::ListAudit { .. }
+        | ClientMessage::GetSettings
+        | ClientMessage::ListIntegrations
+        | ClientMessage::ListMailAccounts
+        | ClientMessage::Subscribe
+        | ClientMessage::Status
+        // To take over, or to go on alone with a backup.
+        | ClientMessage::ReloadCredentials { .. }
+        | ClientMessage::GetBackups
+        | ClientMessage::ApplyRestore
+        | ClientMessage::GetCloud
+        | ClientMessage::FindCloud
+        | ClientMessage::CheckCloud
+        | ClientMessage::TakeOverCloud { .. }
+        | ClientMessage::ListUnsent
+        // Devices are this computer's own, and it must be possible to shut them out.
+        | ClientMessage::ListDevices
+        | ClientMessage::CancelPairing
+        | ClientMessage::RevokeDevice { .. }
+        | ClientMessage::SetRemote(_) => false,
+
+        ClientMessage::Chat { .. }
+        | ClientMessage::RenameConversation { .. }
+        | ClientMessage::ArchiveConversation { .. }
+        | ClientMessage::DeleteConversation { .. }
+        | ClientMessage::AnswerApproval { .. }
+        | ClientMessage::SaveGoal(_)
+        | ClientMessage::SaveTask(_)
+        | ClientMessage::PlaceTask { .. }
+        | ClientMessage::SortTasks { .. }
+        | ClientMessage::SuggestMilestones { .. }
+        | ClientMessage::SuggestSearches { .. }
+        | ClientMessage::FindMaterial { .. }
+        | ClientMessage::DropMaterial { .. }
+        | ClientMessage::SetEventBusy { .. }
+        | ClientMessage::MakePlan(_)
+        | ClientMessage::Prepare { .. }
+        | ClientMessage::EditSuggestion { .. }
+        | ClientMessage::EditPlan { .. }
+        | ClientMessage::ApprovePlan { .. }
+        | ClientMessage::DeclinePlan { .. }
+        | ClientMessage::UndoPlan
+        | ClientMessage::SetBlock { .. }
+        | ClientMessage::MoveBlock { .. }
+        // They delete events in Google Calendar.
+        | ClientMessage::DeleteLeftover { .. }
+        | ClientMessage::AnswerLeftover { .. }
+        | ClientMessage::RefreshIntegration { .. }
+        | ClientMessage::ConnectIntegration { .. }
+        | ClientMessage::PreviewDisconnect { .. }
+        | ClientMessage::DisconnectIntegration { .. }
+        | ClientMessage::ChooseCalendars { .. }
+        | ClientMessage::ChooseMailAccount { .. }
+        | ClientMessage::SetPlanCalendar { .. }
+        | ClientMessage::UpdateSettings(_)
+        | ClientMessage::InitConfig
+        // Its backups would push out those of the computer that writes, if they share a folder.
+        | ClientMessage::SetBackups(_)
+        | ClientMessage::MakeBackup
+        | ClientMessage::TurnOnCloud
+        | ClientMessage::TurnOffCloud { .. }
+        | ClientMessage::ReplaceCloud { .. }
+        | ClientMessage::PairDevice { .. } => true,
+    }
+}
+
 fn device_may_see(event: &Event) -> bool {
     match event {
         Event::TurnStarted { .. }
         | Event::TextDelta { .. }
         | Event::Text { .. }
+        | Event::StandIn { .. }
         | Event::ToolStarted { .. }
         | Event::ToolFinished { .. }
         | Event::ConfirmRequested { .. }
@@ -155,6 +246,8 @@ fn device_may_see(event: &Event) -> bool {
         | Event::SettingsUpdated
         | Event::IntegrationUpdated { .. }
         | Event::StatusUpdated { .. }
+        // Says nothing but that `status` may have another line.
+        | Event::CloudUpdated
         | Event::Lagged { .. } => true,
         Event::BackupsUpdated | Event::DevicesUpdated => false,
     }

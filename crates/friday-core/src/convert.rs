@@ -2,6 +2,7 @@
 //! value objects here, so a bad date or priority is refused before any use case runs.
 
 pub mod backups;
+pub mod cloud;
 pub mod devices;
 pub mod plan;
 
@@ -176,6 +177,7 @@ pub fn settings(settings: &domain_settings::Settings, location: String, exists: 
         exists,
         default_provider: settings.default_provider.clone(),
         private_provider: settings.private_provider.clone(),
+        offline_provider: settings.offline_provider.clone(),
         providers: settings
             .providers
             .iter()
@@ -183,6 +185,7 @@ pub fn settings(settings: &domain_settings::Settings, location: String, exists: 
                 name: name.clone(),
                 model: provider.model().to_string(),
                 fallback_models: provider.fallback_models().map(<[String]>::to_vec),
+                is_here: provider.is_here(),
             })
             .collect(),
         keys: settings
@@ -233,6 +236,7 @@ pub fn settings_changes(wire: SettingsChanges) -> domain_settings::SettingsChang
     domain_settings::SettingsChanges {
         default_provider: wire.default_provider,
         private_provider: text_change(wire.private_provider),
+        offline_provider: text_change(wire.offline_provider),
         models: wire.models,
         fallback_models: wire.fallback_models,
         assistant_name: wire.assistant_name,

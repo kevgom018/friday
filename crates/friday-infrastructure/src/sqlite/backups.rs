@@ -20,6 +20,15 @@ use super::{Database, MIGRATIONS, read_optional};
 const LEFT_OUT: &str = "DELETE FROM plan_calendar; DELETE FROM push_subscriptions; DELETE FROM devices;
     UPDATE backup_state SET night = NULL, made_at = NULL, problem = NULL;";
 
+/// The copy in the cloud may be newer than what's restored later, so the user is asked before anything
+/// is sent.
+const CLOUD_ASKS: &str = "DELETE FROM cloud_outbox; DELETE FROM cloud_batch; DELETE FROM cloud_sent;
+    INSERT OR REPLACE INTO cloud_copy (only, state, why)
+        SELECT 1, iif(state = 'off', 'off', 'asks'), iif(state = 'off', NULL, 'restored') FROM cloud_copy;";
+
+/// The schema that the cloud copy came with.
+pub(super) const CLOUD: i64 = 20;
+
 /// Copies from before an upgrade that are kept.
 const KEPT_COPIES: usize = 2;
 
@@ -48,8 +57,29 @@ impl Database {
         // SQLite may use a file of its own while it tidies up, and this isn't to be on the disk.
         memory.pragma_update(None, "temp_store", "MEMORY")?;
         // What's deleted would stay in the free pages without VACUUM.
-        memory.execute_batch(&format!("{LEFT_OUT} VACUUM;"))?;
+        memory.execute_batch(&format!("{LEFT_OUT} {CLOUD_ASKS} VACUUM;"))?;
         Ok(memory.serialize("main")?.to_vec())
+    }
+}
+
+/// Whether the cloud copy is in use in the database in this file, which nobody has open. An old one
+/// doesn't know of it yet.
+pub fn has_cloud_copy(path: &Path) -> Result<bool> {
+    let conn = Connection::open(path).with_context(|| format!("could not open {}", path.display()))?;
+    let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+    if version < CLOUD {
+        return Ok(false);
+    }
+    Ok(conn.query_row("SELECT state <> 'off' FROM cloud_copy", [], |row| row.get(0))?)
+}
+
+impl Database {
+    /// This was restored on a computer that kept a cloud copy, though the backup knows nothing of it: the
+    /// user decides what happens to it.
+    pub fn ask_about_cloud(&self) -> Result<()> {
+        let sql = "UPDATE cloud_copy SET state = 'asks', why = 'restored' WHERE state = 'off'";
+        self.db().execute(sql, [])?;
+        Ok(())
     }
 }
 
@@ -117,6 +147,9 @@ pub(super) fn copy_before_upgrade(conn: &Connection, path: &Path) -> Result<()> 
     crate::files::create_private(&draft)?;
     let mut to = Connection::open(&draft)?;
     copy(conn, &mut to)?;
+    if version >= CLOUD {
+        to.execute_batch(CLOUD_ASKS)?;
+    }
     to.close().map_err(|(_, err)| err)?;
     std::fs::File::open(&draft)?.sync_all()?;
     std::fs::rename(&draft, &copied)?;
@@ -191,6 +224,37 @@ mod tests {
         let restored = Database::open(&restored).unwrap();
         assert_eq!(restored.load().await.unwrap(), BackupRecord::default());
         assert_eq!(database.load().await.unwrap(), record);
+    }
+
+    #[test]
+    fn a_snapshot_asks_before_it_touches_the_copy_in_the_cloud() {
+        let database = Database::open_in_memory().unwrap();
+        let restored = |database: &Database| -> (String, Option<String>, i64, i64) {
+            let bytes = database.snapshot().unwrap();
+            let mut conn = Connection::open_in_memory().unwrap();
+            conn.deserialize_read_exact("main", bytes.as_slice(), bytes.len(), true)
+                .unwrap();
+            let sql = "SELECT state, why, writer IS NULL AND token IS NULL AND wrapped_key IS NULL,
+                 (SELECT count(*) FROM cloud_outbox) + (SELECT count(*) FROM cloud_sent)
+                     + (SELECT count(*) FROM cloud_batch) FROM cloud_copy";
+            conn.query_row(sql, [], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)))
+                .unwrap()
+        };
+        assert_eq!(restored(&database), ("off".into(), None, 1, 0));
+        let fill = "UPDATE cloud_copy SET writer = 'w', token = 't', wrapped_key = x'00', state = 'on';
+             INSERT INTO plan_known VALUES ('task a');
+             INSERT INTO cloud_batch (name, kind, key) VALUES (x'00', 'tasks', '[]');
+             INSERT INTO cloud_sent VALUES (x'00', 'tasks', '[]', 1, x'00', x'00', 1);";
+        database.db().execute_batch(fill).unwrap();
+        for state in ["on", "asks", "taken"] {
+            let sql = "UPDATE cloud_copy SET state = ?1";
+            database.db().execute(sql, [state]).unwrap();
+            assert_eq!(
+                restored(&database),
+                ("asks".into(), Some("restored".into()), 1, 0),
+                "{state}"
+            );
+        }
     }
 
     #[test]

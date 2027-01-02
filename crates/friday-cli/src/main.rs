@@ -8,6 +8,7 @@ mod approvals;
 mod args;
 mod backups;
 mod chat;
+mod cloud;
 mod conversations;
 mod daemon;
 mod devices;
@@ -100,6 +101,7 @@ async fn run(cli: Cli) -> Result<()> {
         Command::Config(command) => settings::config(place, command).await,
         Command::Backup { command } => backups::backup(place, command).await,
         Command::Restore { backup } => backups::restore(place, &backup).await,
+        Command::Cloud { command } => cloud::cloud(place, command).await,
         Command::Remote { command } => devices::remote(place, command).await,
         Command::Devices { command } => devices::devices(place, command).await,
         Command::Status => daemon::status(place).await,

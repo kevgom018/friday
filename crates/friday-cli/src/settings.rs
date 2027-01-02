@@ -2,10 +2,10 @@
 
 use std::collections::BTreeMap;
 
-use anyhow::{Result, bail};
+use anyhow::Result;
 use friday_application::ports::SecretStore;
 use friday_domain::settings::SettingsRepository;
-use friday_infrastructure::secrets::Keychain;
+use friday_infrastructure::secrets::{Keychain, save_key};
 use friday_infrastructure::settings::TomlSettings;
 use friday_protocol::{ClientMessage, DaemonMessage, PlannerChanges, Settings, SettingsChanges};
 
@@ -40,6 +40,7 @@ pub async fn settings(place: &Place, command: SettingsCommand) -> Result<()> {
     let update = ClientMessage::UpdateSettings(SettingsChanges {
         default_provider: fields.provider,
         private_provider: fields.private_provider,
+        offline_provider: fields.offline_provider,
         models,
         fallback_models,
         assistant_name: fields.name,
@@ -94,6 +95,9 @@ fn print(settings: &Settings) {
     if let Some(name) = &settings.private_provider {
         println!("private     {name} (for conversations with private content)");
     }
+    if let Some(name) = &settings.offline_provider {
+        println!("offline     {name} (on this computer, while the usual one can't be reached)");
+    }
     println!("name        {}", settings.assistant_name);
     println!("user name   {}", settings.user_name.as_deref().unwrap_or("(not set)"));
     println!("persona     {}", settings.persona.as_deref().unwrap_or("(not set)"));
@@ -119,11 +123,7 @@ pub async fn auth(place: &Place, command: AuthCommand) -> Result<()> {
     let name = match command {
         AuthCommand::Set { name } => {
             let key = secret(&format!("Key for `{name}` (input hidden): "))?;
-            let key = key.trim();
-            if key.is_empty() {
-                bail!("no key entered");
-            }
-            Keychain::open().set(&name, key)?;
+            save_key(&Keychain::open(), &name, &key)?;
             println!("Saved in the OS keychain.");
             name
         }

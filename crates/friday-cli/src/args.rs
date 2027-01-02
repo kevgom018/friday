@@ -159,6 +159,11 @@ pub enum Command {
         /// A backup file, or the name of one from `friday backup list`.
         backup: String,
     },
+    /// Show how the encrypted copy in the cloud is doing, or turn it on or off.
+    Cloud {
+        #[command(subcommand)]
+        command: Option<CloudCommand>,
+    },
     /// Show whether your phone can reach Friday, or turn that on or off.
     Remote {
         #[command(subcommand)]
@@ -456,6 +461,10 @@ pub struct SettingsFields {
     /// usual one.
     #[arg(long)]
     pub private_provider: Option<String>,
+    /// Use this provider while the usual one can't be reached. It has to be on this computer, such as
+    /// ollama. "" waits for the internet.
+    #[arg(long)]
+    pub offline_provider: Option<String>,
     /// The model of that provider, or of the current one.
     #[arg(long)]
     pub model: Option<String>,
@@ -590,6 +599,42 @@ pub enum BackupCommand {
     Off,
     /// Choose the passphrase that backups are encrypted with.
     Passphrase,
+}
+
+#[derive(Subcommand)]
+pub enum CloudCommand {
+    /// Print the script that prepares a Supabase project, to paste in its SQL Editor.
+    Script,
+    /// Keep an encrypted copy of everything, as soon as something changes.
+    On,
+    /// Stop sending. The copy stays there.
+    Off {
+        /// Delete the copy there too.
+        #[arg(long)]
+        delete: bool,
+        /// Don't ask first.
+        #[arg(long, short)]
+        yes: bool,
+    },
+    /// Download the copy, and see whether it has exactly what's here.
+    Check,
+    /// Go on with the copy on this computer. The one that wrote it until now only reads after that.
+    TakeOver {
+        /// Don't ask first.
+        #[arg(long, short)]
+        yes: bool,
+    },
+    /// What this computer hadn't sent when another one took over.
+    Unsent,
+    /// Write a new copy, with a new key, in the place of the one that's there.
+    Replace {
+        /// Delete the old one first, if there's no room for both.
+        #[arg(long)]
+        delete_first: bool,
+        /// Don't ask first.
+        #[arg(long, short)]
+        yes: bool,
+    },
 }
 
 #[derive(Subcommand)]

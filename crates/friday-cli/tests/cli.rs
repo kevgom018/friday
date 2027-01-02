@@ -227,6 +227,27 @@ async fn settings_are_changed_and_a_missing_config_created() {
 }
 
 #[tokio::test]
+async fn a_local_model_that_answers_is_named() {
+    let (scratch, line) = Scratch::with_local_model().await;
+    let daemon = Daemon::start_in(scratch).await;
+    line.cut(true);
+    daemon.script.push([text("Hello.")]);
+    let (_, said) = friday(&daemon, &["ask", "hi"], "").await;
+    let notice = "fake-1 can't be reached, so local-1 on this computer answers";
+    assert!(said.contains(notice) && said.contains("Hello."), "{said}");
+    let (_, status) = friday(&daemon, &["status"], "").await;
+    assert!(
+        status.contains("(local / local-1") && status.contains(notice),
+        "{status}"
+    );
+
+    let (_, shown) = friday(&daemon, &["settings", "set", "--offline-provider", ""], "").await;
+    assert!(!shown.contains("offline "), "{shown}");
+    let (_, shown) = friday(&daemon, &["settings", "set", "--offline-provider", "local"], "").await;
+    assert!(shown.contains("offline     local"), "{shown}");
+}
+
+#[tokio::test]
 async fn the_daemon_is_started_on_request() {
     program("fridayd"); // `friday daemon start` looks for it beside itself
     let scratch = Scratch::new().await;

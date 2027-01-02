@@ -16,8 +16,8 @@ use crate::sqlite::backups::{Counts, inspect};
 const FORMAT: u32 = 1;
 const ABOUT: &str = "backup.json";
 pub(super) const DATABASE: &str = "friday.db";
-pub(super) const NOTES: &str = "notes.md";
-pub(super) const SETTINGS: &str = "friday.toml";
+pub(crate) const NOTES: &str = "notes.md";
+pub(crate) const SETTINGS: &str = "friday.toml";
 
 /// How much work each guess at the passphrase takes: 2^18 rounds of scrypt, about a second and
 /// 256 MB of memory. The `age` program uses the same.

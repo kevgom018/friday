@@ -37,6 +37,11 @@ pub fn dim(text: &str) -> String {
     }
 }
 
+/// What to say when a model on this computer answers.
+pub fn stands_in(model: &str, instead_of: &str) -> String {
+    format!("{instead_of} can't be reached, so {model} on this computer answers")
+}
+
 /// The start of an id: enough to be unique, short enough to type.
 pub fn short(id: &str) -> &str {
     id.get(..8).unwrap_or(id)

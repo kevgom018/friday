@@ -237,6 +237,13 @@ function LivePart({ part }: { part: Part }) {
       );
     case "tool":
       return <Tool name={part.name} input={part.input} ok={part.ok} />;
+    case "stand_in":
+      return (
+        <p className="hint">
+          <span className="mono">{part.insteadOf}</span> can’t be reached, so{" "}
+          <span className="mono">{part.model}</span> on this computer answers
+        </p>
+      );
     case "approval": {
       if (!part.answer) return <ApprovalCard approval={part.approval} />;
       const { approved, by } = part.answer;

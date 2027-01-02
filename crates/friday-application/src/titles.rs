@@ -52,6 +52,7 @@ impl TitleService {
                 messages: &[Message::user(vec![ContentBlock::Text { text: opening }])],
                 tools: &[],
                 max_tokens: MAX_TOKENS,
+                on_stand_in: None,
             })
             .await?;
         if matches!(reply.stop_reason, StopReason::MaxTokens | StopReason::Refusal) {

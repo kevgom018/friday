@@ -12,6 +12,7 @@ use serde::Deserialize;
 use serde_json::json;
 
 use super::read_at_most;
+use crate::llm::CONNECT;
 use crate::secrets::find_key;
 
 const RESULTS: usize = 6;
@@ -47,6 +48,7 @@ impl Tavily {
         let (key, key_source) = find_key(settings.kind.account(), settings.api_key_env.as_deref(), secrets);
         Ok(Self {
             http: reqwest::Client::builder()
+                .connect_timeout(CONNECT)
                 .timeout(Duration::from_secs(30))
                 // The key goes to this address and nowhere else.
                 .redirect(Policy::none())
@@ -88,7 +90,7 @@ impl WebSearch for Tavily {
         let sent = self.http.post(&self.endpoint).bearer_auth(key).json(&body).send().await;
         // Not the error itself: it isn't useful to the user.
         let Ok(response) = sent else {
-            bail!("could not reach Tavily; this computer may be offline");
+            bail!("could not reach Tavily; the internet connection may be down");
         };
         match response.status().as_u16() {
             200 => {}

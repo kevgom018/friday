@@ -130,6 +130,143 @@ isn't encrypted, just as the database isn't.
 
 **Without Friday**, a backup opens with [age](https://age-encryption.org): `age --decrypt FILE | tar -x`.
 
+## The cloud copy
+
+An encrypted copy in a Supabase project of your own ([what it does](features.md#the-cloud-copy)). You do these steps once. Friday never
+needs your Supabase account, and no key or password goes anywhere but your keychain.
+
+1. **Make a backup**, and check that you have its passphrase somewhere else than on this computer. The cloud copy uses the same one.
+
+   ```sh
+   friday backup passphrase      # only if you don't have one yet
+   friday backup
+   ```
+
+2. **Create a project** in [Supabase's dashboard](https://supabase.com/dashboard), only for this, on the Free plan. Choose a region near you.
+   Supabase asks for a database password: let it make one and save it in your password manager. Friday doesn't use that one.
+   If it offers to turn off the Data API, do: Friday doesn't need it.
+3. **Make the script.** `friday cloud script` asks for a password for Friday's own role, twice: at least 16 letters and digits. Your
+   password manager can make one. The script only has what tells whether it's right.
+
+   ```sh
+   friday cloud script | pbcopy          # on a Mac, straight to the clipboard
+   ```
+
+4. **Run it**: in the project, open **SQL Editor**, paste all of it, and press **Run**. It should say "Success". Running it
+   again is harmless. If Supabase warns that it changes roles or rights, that's what it's for.
+5. **Get the connection**: press **Connect** at the top of the project and choose **Session pooler**. (The direct connection only works with IPv6,
+   and the transaction pooler, port 6543, doesn't work for this.) It looks like this:
+
+   ```text
+   postgresql://postgres.abcdefghijklmnop:[YOUR-PASSWORD]@aws-0-us-east-1.pooler.supabase.com:5432/postgres
+   ```
+
+   Change two things: `postgres.` before the project's name becomes `friday_copy.`, and `[YOUR-PASSWORD]` becomes the password of step 3.
+   Do it in your password manager, not in a file.
+6. **Save it**, typed or pasted into a hidden field:
+
+   ```sh
+   friday auth set supabase
+   ```
+
+7. **Turn it on**, and look how it's going:
+
+   ```sh
+   friday cloud on
+   friday cloud
+   ```
+
+   The first copy takes from seconds to a few minutes. You can use Friday meanwhile, and stop her.
+
+In the app, **Settings → Cloud copy → Set up** does steps 3 to 7.
+
+**Is it really Supabase?** Friday only sends to a server whose certificate comes from Supabase's own authority, which she has inside
+(`crates/friday-infrastructure/src/cloud/supabase-root-2021.crt`). You can compare it with the one in the dashboard, under Database Settings → SSL
+Configuration. Its SHA-256 fingerprint is
+`80:70:25:AD:50:D4:ED:21:9D:2C:9C:7D:29:9C:00:4F:82:4E:B0:0C:F7:F6:5A:FE:F6:07:D0:7B:72:E6:CA:FA`, and it's valid until April 26, 2031.
+
+**Can others read it?** In the dashboard, the table `friday.records` has only names and contents that look like noise. Supabase's public keys don't reach
+it at all.
+
+**Is it all there?** `friday cloud check`, or **Check the copy** in the app, downloads the copy, opens every record and compares it with what's here. Do it once
+after the first copy, and when you feel like it. Supabase's Free plan lets you download 5 GB a month.
+
+**After restoring a backup**, Friday sends nothing until you've decided, as the copy may be newer. `friday cloud replace` shows both sides in numbers and writes what's here in
+the place of the copy. `friday cloud take-over` goes back to what the copy has instead.
+
+**Another passphrase**: `friday backup passphrase` changes it for the next backups and for the cloud copy. If somebody knew the old one,
+also run `friday cloud replace`, which makes a new key.
+
+**Another password for the role**: make the script again with the new password, run it, and save the new connection.
+
+**Turning it off**: `friday cloud off` stops sending, and the copy stays as it is. `friday cloud off --delete` deletes it there first. Then you can delete the
+project in the dashboard too.
+
+**Pausing**: Supabase pauses a free project after a week with little activity, and writes an email first. Friday visits it several times a day, which should be
+enough while the computer is on. If it was paused, restore it in the dashboard; Friday goes on by herself.
+
+**An update of Friday that changes the database** keeps `friday.db.before-N` beside it, as always. To go back to the older Friday with that file, run `friday
+cloud` afterwards: the copy is newer than that file, so Friday asks before she sends anything.
+
+### Take over on another computer
+
+For a new computer, or to change between two. On the old one, if it still runs, first look at `friday cloud`: it should say that everything was sent.
+
+1. **Install the same Friday**, or a newer one, and open it once. An older one refuses the copy.
+2. **Save the connection**, the same one as on the old computer, from your password manager:
+
+   ```sh
+   friday auth set supabase
+   ```
+
+3. **Take over**:
+
+   ```sh
+   friday cloud take-over
+   ```
+
+   It asks for the passphrase of the copy if this computer has another one or none. Then it shows when the copy last changed and how much there is on each side. **Look
+   at the time and the numbers**: nothing else can tell you whether it's the newest. After your yes it downloads, checks, and starts again with everything in
+   place. What was on this computer before is in `before-takeover-…` in the data folder.
+4. **Do again what belongs to one computer**:
+   - Keys: `friday auth set gemini`, `tavily` and the others that you use
+   - Accounts: `friday integrations connect moodle`, and so on. For Outlook through the Mail app, choose the account again.
+   - Google Calendar: writing the plan is off. Turn it on here only after the old computer has noticed, or two of them write there.
+   - Your phone: `friday remote on` with this computer's address, and pair it again
+   - Backups: `friday backup list` says where they go. Both computers may use the same folder, since the old one makes none any more.
+
+In the app: **Settings → Cloud copy**, save the connection, then **Take over**.
+
+**The old computer** notices at its next visit, within four hours or as soon as it has something to send, and only reads from then on. Without internet it doesn't know yet, so don't go on
+working there. `friday cloud unsent` lists what it hadn't sent. Nothing merges that: read it there, and do again what matters on the new one.
+
+**To go back**, run `friday cloud take-over` on the old computer. What it never sent is first written to `unsent-….json` in the data folder, and both the command and **Settings → Cloud
+copy** say where. Friday never deletes that file. It isn't encrypted; delete it yourself when you don't need it.
+
+**If Supabase is gone** and the computer you have only reads: `friday restore` with the newest backup makes it write again, and `friday cloud off` stops the questions. What happened
+since that backup is still in `before-restore-…`.
+
+**To take back a takeover**, move the files of `before-takeover-…` back as [after a restore](#backups). The copy stays with the last one who took it, so Friday only reads until
+you take over or restore a backup.
+
+## A local model for when the internet is down
+
+Friday can go on with a model on this computer while the usual one can't be reached
+([ADR 0049](decisions/0049-a-local-model-without-internet.md)). With [Ollama](https://ollama.com):
+
+1. Choose a model that [can use tools](https://ollama.com/search?c=tools) and fits in the memory, and get it while there's internet: `ollama pull qwen3:8b`.
+2. **Give it enough context.** With little memory for the model, Ollama uses only 4,096 tokens
+   ([its rules](https://docs.ollama.com/context-length)) and quietly leaves out the rest. Friday's instructions and
+   tools need about that much before you've said anything. 32,768 is a good start: in Ollama's app, move the slider for the context length in the settings. If you
+   start it in a terminal: `OLLAMA_CONTEXT_LENGTH=32768 ollama serve`. More context needs more memory.
+3. Check that `friday.toml` has it under `[providers.ollama]` with that model; the example file does.
+4. Turn it on: `friday settings set --offline-provider ollama`, or Settings → Assistant → When the internet is down.
+5. Try it: turn off Wi-Fi and ask something. The chat says which model answers. `ollama ps` shows the context that it got, and whether it
+   runs on the graphics processor.
+
+Ollama has to be running when you need it, so let it start at login. To make sure that it never uses its own cloud, set
+`OLLAMA_NO_CLOUD=1` ([its FAQ](https://docs.ollama.com/faq)). Friday refuses such models anyway.
+
 ## Connect Google
 
 Once, about five minutes ([why a client of your own](decisions/0026-google-sign-in.md)):
@@ -385,10 +522,20 @@ The app uses the same variables, and may run next to your usual one:
 | Friday can't read a page that opens in your browser | Some sites refuse programs, and some build their text in the browser. PDFs aren't read either. |
 | "macOS doesn't let Friday into …" for a backup | macOS protects iCloud Drive and some other folders. In System Settings → Privacy & Security → Files & Folders (or Full Disk Access), allow `fridayd`, or choose another folder: `friday backup on --folder ~/Documents/…`. A folder in your home that isn't Documents, Desktop or Downloads needs no permission. |
 | "that isn't its passphrase, or the file is damaged" | A backup keeps the passphrase it was made with, also after you change it. |
+| The cloud copy "has to wait" because Supabase can't be reached | Nothing is lost. Without internet that's normal. Otherwise look at [Supabase's status](https://status.supabase.com), or whether the project is paused. |
+| "Supabase refused the sign-in of `friday_copy`" | The password in the connection isn't the one of the script. Make the script again, run it, and save the connection with that password. |
+| "the project isn't set up for Friday" | The script didn't run in this project. `friday cloud script`, and run all of it in the SQL Editor. |
+| "the server couldn't prove that it's Supabase's" | Something between you and Supabase answers in its place, such as a school's or company's network that reads along. Try another network. Nothing was sent. |
+| The cloud copy is nearly full | Delete long chats that you don't need, or get a bigger plan and set `space_mb` in `friday.toml`. Postgres gives the room back after a while. |
 | "couldn't listen on port 7433" for remote access | Another program has it. Choose one with `friday remote on --port 7434`, and publish that one instead. If you don't know that program, revoke your devices and pair them again: while Friday was off, it could have been given what they sign in with. |
 | The phone says that it can't reach the Mac | Is the Mac awake, plugged in and logged in? Is Tailscale on in both? Then `friday status` on the Mac: remote access has to be on, with the address that the phone opens. |
 | The phone gets no notifications | Settings on the phone says whether they're on. Turn them off and on again: one comes at once. If it doesn't, look in the iPhone's Settings → Notifications → Friday, and whether a Focus is on. An approval that's answered within 20 seconds sends none. |
 | The phone says that it isn't paired any more | Its access was taken away, it wasn't used for 90 days, or a backup was restored. Pair it again. |
-| `fridayd` doesn't start after a restore | Its log says why. The backup is in `restoring` in the data folder, and the old files are there or in `before-restore-…`. Starting it again goes on where it stopped. |
+| "another computer has taken over, so Friday only reads here" | That's what happened, or this folder was copied from another computer. [Take over here](#take-over-on-another-computer), or use the other one. |
+| `fridayd` doesn't start after a restore or a takeover | Its log says why. The backup is in `restoring` in the data folder, and the old files are there or in `before-restore-…` (or `before-takeover-…`). Starting it again goes on where it stopped. |
+| "can't be reached, and neither can … on this computer" | There's no internet, and the local model's server isn't running. Start Ollama. |
+| The local model "can't use tools" or "runs in Ollama's cloud" | Choose [another model](#a-local-model-for-when-the-internet-is-down): `friday settings set --provider ollama --model …`, and then set the usual provider again. |
+| The local model forgets what you said, or ignores its tools | It probably has too little context: `ollama ps` shows how much. [Give it more](#a-local-model-for-when-the-internet-is-down). |
+| `friday status` says that the usual model can't be reached, but there's internet | Ask something: a minute after the last failure, Friday tries it again. If it stays like this, the model's server is down. |
 | qwen3 on Ollama takes minutes to answer | It's thinking silently. Set `reasoning_effort = "none"` for that provider. |
 | A key in the shell profile isn't picked up by the service | launchd and systemd don't read your shell profile. Use `friday auth set` instead. |

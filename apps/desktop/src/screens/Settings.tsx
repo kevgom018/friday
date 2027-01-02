@@ -10,6 +10,7 @@ import { APPEARANCES, type Appearance } from "../state/appearance";
 import { useChange, useFriday, useRead } from "../state/friday";
 import { Action, Badge, Choice, Field, Problem, ScreenHeader, Toggle } from "../ui/parts";
 import { Backups } from "./Backups";
+import { Cloud } from "./Cloud";
 import { Connections } from "./Connections";
 import { Devices } from "./Devices";
 import { Notifications } from "./Notifications";
@@ -43,6 +44,7 @@ export function Settings({ appearance, onAppearance }: Props) {
             <Keys keys={settings.keys} />
             <Devices />
             <Backups host={host} />
+            <Cloud host={host} />
           </>
         )}
         <section className="panel" aria-labelledby="appearance">
@@ -76,7 +78,9 @@ function Elsewhere({ settings }: { settings: SettingsRecord }) {
           <dd className="mono">{settings.planner.study_hours}</dd>
         </div>
       </dl>
-      <p className="hint">Settings, keys, accounts, devices and backups are changed on your Mac.</p>
+      <p className="hint">
+        Settings, keys, accounts, devices, backups and the cloud copy are changed on your Mac.
+      </p>
       <a href="#/audit">What Friday did</a>
     </section>
   );
@@ -108,6 +112,7 @@ function Assistant({ settings }: { settings: SettingsRecord }) {
   const [model, setModel] = useState(modelOf(settings.default_provider));
   const [then, setThen] = useState(thenOf(settings.default_provider));
   const [privately, setPrivately] = useState(settings.private_provider ?? "");
+  const [offline, setOffline] = useState(settings.offline_provider ?? "");
   const [name, setName] = useState(settings.assistant_name);
   const [user, setUser] = useState(settings.user_name ?? "");
   const [persona, setPersona] = useState(settings.persona ?? "");
@@ -116,6 +121,7 @@ function Assistant({ settings }: { settings: SettingsRecord }) {
   const changes = {
     default_provider: ifChanged(provider, settings.default_provider),
     private_provider: ifChanged(privately, settings.private_provider ?? null),
+    offline_provider: ifChanged(offline, settings.offline_provider ?? null),
     models: model === modelOf(provider) ? {} : { [provider]: model },
     fallback_models:
       then === thenOf(provider) ? undefined : { [provider]: then.split(",").map((it) => it.trim()) },
@@ -169,6 +175,21 @@ function Assistant({ settings }: { settings: SettingsRecord }) {
         <p className="hint">
           Used once a conversation has email, grades, calendars or another service’s content in it. One that
           runs on this computer keeps them here.
+        </p>
+        <Choice
+          label="When the internet is down"
+          value={offline}
+          options={[
+            { id: "", label: "Wait for it" },
+            ...settings.providers
+              .filter(({ is_here }) => is_here)
+              .map(({ name, model }) => ({ id: name, label: `${name} (${model})` })),
+          ]}
+          onChange={setOffline}
+        />
+        <p className="hint">
+          A model on this computer, such as Ollama’s, that answers while the usual one can’t be reached. Also
+          in private conversations, since nothing leaves the computer.
         </p>
         <div className="field-row">
           <Field label="Assistant’s name" value={name} onChange={setName} />

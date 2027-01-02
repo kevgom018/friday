@@ -316,7 +316,9 @@ const WAYS: Record<keyof typeof CAPABILITIES, Way> = {
   ViewPlan: {
     at: "/work",
     given: (friday) => {
-      friday.plan = { ...friday.plan, blocks: [{ ...BLOCK, end: new Date(Date.now() + 9e6).toISOString() }] };
+      // The plan only has what isn't over yet. Past midnight it would be in the schedule twice, once a day.
+      const end = new Date(new Date().setHours(23, 59, 59)).toISOString();
+      friday.plan = { ...friday.plan, blocks: [{ ...BLOCK, end }] };
     },
     do: async ({ user }) => {
       expect((await screen.findByRole("region", { name: "Plan" })).textContent).toContain("Read chapter 7");
@@ -585,6 +587,7 @@ const WAYS: Record<keyof typeof CAPABILITIES, Way> = {
       await app.user.clear(then);
       await app.user.type(then, "llama-2, llama-3");
       await pick(app, /For private content/, "ollama");
+      await pick(app, /When the internet is down/, "ollama (qwen3:8b)");
       await app.user.type(await field("What it calls you"), "boss");
       await app.user.type(await field("Persona"), "Dry humor");
       await app.user.type(await field(/Assistant.s name/), "!");
@@ -595,6 +598,7 @@ const WAYS: Record<keyof typeof CAPABILITIES, Way> = {
           type: "update_settings",
           default_provider: "ollama",
           private_provider: "ollama",
+          offline_provider: "ollama",
           models: { ollama: "llama" },
           fallback_models: { ollama: ["llama-2", "llama-3"] },
           assistant_name: "Friday!",
@@ -829,6 +833,139 @@ const WAYS: Record<keyof typeof CAPABILITIES, Way> = {
       await friday.lose();
       await screen.findByRole("dialog", { name: "Restored" }, { timeout: 4000 });
       screen.getByText("/scratch/before-restore-20270106T000000Z");
+    },
+  },
+  ViewCloud: {
+    at: "/settings",
+    given: (friday) => {
+      friday.cloud = {
+        ...friday.cloud,
+        waiting: 3,
+        problem: "Supabase can't be reached",
+        room: "nearly_full",
+      };
+    },
+    do: async () => {
+      const panel = within(await screen.findByRole("region", { name: "Cloud copy" }));
+      await panel.findByText(/3 changes still to send.*62 of 500 MB/);
+      panel.getByText(/It has to wait: Supabase can't be reached\. Nothing is lost/);
+      panel.getByText(/It’s nearly full/);
+    },
+  },
+  SetUpCloud: {
+    at: "/settings",
+    given: (friday) => {
+      friday.cloud = { ...friday.cloud, state: "off", has_connection: false };
+    },
+    do: async ({ user, friday }) => {
+      // Without a connection, turning it on asks for one first.
+      await user.click(await screen.findByRole("switch", { name: "Keep a copy in the cloud" }));
+      const sheet = within(await screen.findByRole("dialog", { name: "Set up the cloud copy" }));
+      await user.type(sheet.getByLabelText("Password for the role"), "abcdefgh12345678");
+      await user.type(sheet.getByLabelText("The password again"), "abcdefgh12345678{Enter}");
+      expect((await sheet.findByLabelText<HTMLTextAreaElement>("Script")).value).toBe("-- the script");
+      await user.click(sheet.getByRole("button", { name: "Copy the script" }));
+      expect(await navigator.clipboard.readText()).toBe("-- the script");
+      const connection = sheet.getByLabelText<HTMLInputElement>("Connection");
+      expect(connection.type).toBe("password");
+      await user.type(connection, "postgresql://x{Enter}");
+      await waitFor(() =>
+        expect(friday.hosted).toEqual(["make a script (16 characters)", "save supabase (14 characters)"]),
+      );
+      await waitFor(() => expect(friday.all("turn_on_cloud")).toHaveLength(1));
+    },
+  },
+  TurnOnCloud: {
+    at: "/settings",
+    given: (friday) => {
+      friday.cloud = { ...friday.cloud, state: "off" };
+    },
+    do: async ({ user }) =>
+      user.click(await screen.findByRole("switch", { name: "Keep a copy in the cloud" })),
+  },
+  TurnOffCloud: {
+    at: "/settings",
+    do: async ({ user, friday }) => {
+      await user.click(await button("Delete the copy"));
+      const sheet = within(await screen.findByRole("dialog", { name: "Delete the cloud copy?" }));
+      expect(friday.all("turn_off_cloud")).toEqual([]);
+      await user.click(sheet.getByRole("button", { name: "Delete the copy" }));
+      await waitFor(() =>
+        expect(friday.all("turn_off_cloud")).toEqual([{ type: "turn_off_cloud", delete: true }]),
+      );
+    },
+  },
+  CheckCloud: {
+    at: "/settings",
+    do: async ({ user }) => {
+      await user.click(await button("Check the copy"));
+      const sheet = within(await screen.findByRole("dialog", { name: "Check the cloud copy" }));
+      await user.click(sheet.getByRole("button", { name: "Download and check" }));
+      await sheet.findByText("12 the same, 1 still to be sent");
+      sheet.getByText("4 the same, 1 different, 2 only in the cloud");
+      sheet.getByText(/doesn’t have exactly what’s here/);
+    },
+  },
+  ReplaceCloud: {
+    at: "/settings",
+    given: (friday) => {
+      friday.cloud = { ...friday.cloud, state: "asks", why: "found" };
+    },
+    do: async ({ user, friday }) => {
+      await screen.findByText(/There’s a copy already that this computer didn’t write/);
+      await user.click(await button("Compare both"));
+      await user.click(await button("Look at both"));
+      const sheet = within(await screen.findByRole("dialog", { name: "Replace the cloud copy?" }));
+      sheet.getByText(/12 chats, last changed/);
+      sheet.getByText("3 chats");
+      await user.click(sheet.getByRole("switch", { name: /Delete the old one first/ }));
+      sheet.getByText(/you only have your backups/);
+      await user.click(sheet.getByRole("button", { name: "Write the new copy" }));
+      await waitFor(() =>
+        expect(friday.all("replace_cloud")).toEqual([
+          { type: "replace_cloud", seen: "1:abc", delete_first: true },
+        ]),
+      );
+    },
+  },
+  TakeOverCloud: {
+    at: "/settings",
+    given: (friday) => {
+      friday.cloud = { ...friday.cloud, state: "off", has_connection: false, has_passphrase: false };
+      friday.opensCopy = false;
+    },
+    do: async ({ user, friday }) => {
+      await user.click(await button("Take over from another computer"));
+      const sheet = within(await screen.findByRole("dialog", { name: "Take over from the cloud copy" }));
+      await user.type(sheet.getByLabelText("Connection"), "postgresql://x");
+      await user.type(sheet.getByLabelText("The copy’s passphrase"), "lions{Enter}");
+      await sheet.findByText(/doesn’t open the copy/);
+      await user.clear(sheet.getByLabelText("The copy’s passphrase"));
+      await user.type(sheet.getByLabelText("The copy’s passphrase"), "otters{Enter}");
+      await sheet.findByText(/12 chats, last changed/);
+      expect(friday.all("take_over_cloud")).toEqual([]);
+      await user.click(sheet.getByRole("button", { name: "Take over" }));
+      await waitFor(() =>
+        expect(friday.all("take_over_cloud")).toEqual([{ type: "take_over_cloud", seen: "1:abc" }]),
+      );
+      await friday.lose();
+      await screen.findByRole("dialog", { name: "This computer has taken over" }, { timeout: 4000 });
+      screen.getByText("/scratch/before-takeover-20270106T000000Z");
+      screen.getByText("/scratch/unsent-20270106T000000Z.json");
+    },
+  },
+  ViewUnsent: {
+    at: "/settings",
+    given: (friday) => {
+      friday.cloud = { ...friday.cloud, state: "taken", why: "claimed", waiting: 4 };
+    },
+    do: async ({ user }) => {
+      await screen.findByText(/Another computer has taken over, so Friday only reads here/);
+      await user.click(await button("What wasn’t sent"));
+      const list = await screen.findByRole("list", { name: "What wasn’t sent" });
+      expect(list.textContent).toMatch(
+        /tasks: Read chapter 3.*messages: Exam prep \(2\).*chats, deleted here/,
+      );
     },
   },
   ViewDevices: {
