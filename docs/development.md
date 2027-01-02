@@ -232,6 +232,9 @@ Every capability ships in both clients at once
 3. Add the command to `friday-cli` until `cargo test -p friday-cli --test parity` passes.
 4. Add it to a screen, and to `WAYS` in `apps/desktop/src/parity.test.tsx`, which does it the
    way a user would. `npm run check` passes when it sends its messages.
+5. Only if the screen needs something of this computer, such as the keychain, it needs a command of its own in
+   `apps/desktop/src-tauri/src/commands.rs`. List it in `main.rs`, `build.rs` and `capabilities/main.json` there, or
+   the window may not call it. `cargo test -p friday-desktop` says which one is missing.
 
 ## Commits and branches
 

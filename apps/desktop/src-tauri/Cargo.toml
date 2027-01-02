@@ -26,6 +26,7 @@ tracing-subscriber.workspace = true
 [dev-dependencies]
 friday-testkit.workspace = true
 serde_json.workspace = true
+tauri = { workspace = true, features = ["test"] }
 
 [features]
 # `tauri build` turns this on: the interface is built into the program instead of coming
