@@ -316,7 +316,9 @@ const WAYS: Record<keyof typeof CAPABILITIES, Way> = {
   ViewPlan: {
     at: "/work",
     given: (friday) => {
-      friday.plan = { ...friday.plan, blocks: [{ ...BLOCK, end: new Date(Date.now() + 9e6).toISOString() }] };
+      // The plan only has what isn't over yet. Past midnight it would be in the schedule twice, once a day.
+      const end = new Date(new Date().setHours(23, 59, 59)).toISOString();
+      friday.plan = { ...friday.plan, blocks: [{ ...BLOCK, end }] };
     },
     do: async ({ user }) => {
       expect((await screen.findByRole("region", { name: "Plan" })).textContent).toContain("Read chapter 7");

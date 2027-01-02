@@ -190,8 +190,9 @@ impl Supabase {
         let script = script.replace("connection limit 10 ", "connection limit 200 ");
         let ready = tokio::task::spawn_blocking(move || {
             if !is_there() {
+                // Empty is no: CI can't leave it out on the machines without Docker, only leave it empty.
                 assert!(
-                    std::env::var_os("FRIDAY_NEEDS_DOCKER").is_none(),
+                    std::env::var_os("FRIDAY_NEEDS_DOCKER").is_none_or(|needs| needs.is_empty()),
                     "Docker isn't running, and FRIDAY_NEEDS_DOCKER is set"
                 );
                 eprintln!("skipped: this test needs Docker");
