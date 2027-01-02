@@ -56,18 +56,15 @@ fn a_tool() -> Vec<ToolSpec> {
     }]
 }
 
-/// An address where nobody listens: the port was free a moment ago.
-async fn nobody() -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    listener.local_addr().unwrap().to_string()
-}
+/// An address where nobody listens. Not a port that was free a moment ago: another test may have it by now.
+const NOBODY: &str = "127.0.0.1:1";
 
 #[tokio::test]
 async fn a_closed_door_and_a_silent_one_are_not_reached() {
     // The second address is reserved for documentation, so nothing ever answers there.
-    for server in [nobody().await, "192.0.2.1:9".into()] {
+    for server in [NOBODY, "192.0.2.1:9"] {
         let began = Instant::now();
-        let failed = usual(&server).chat(asking(&question(), &[])).await.unwrap_err();
+        let failed = usual(server).chat(asking(&question(), &[])).await.unwrap_err();
         assert!(failed.is::<NotReached>(), "{failed:#}");
         assert!(format!("{failed:#}").contains("could not reach"), "{failed:#}");
         assert!(began.elapsed() < Duration::from_secs(9), "{:?}", began.elapsed());
@@ -146,7 +143,7 @@ async fn a_model_without_tools_says_so_and_others_answer() {
     let said = model.chat(asking(&question(), &a_tool())).await.unwrap();
     assert_eq!(text_of(&said.content), "Hello too");
 
-    let failed = local(&nobody().await).chat(asking(&question(), &[])).await.unwrap_err();
+    let failed = local(NOBODY).chat(asking(&question(), &[])).await.unwrap_err();
     assert!(failed.is::<NotReached>(), "{failed:#}");
 }
 
